@@ -266,7 +266,13 @@ button{background:none;border:0;cursor:pointer}
 .player{position:fixed;inset:0;background:#000;z-index:60}
 .player video{width:100%;height:100%;object-fit:contain;background:#000}
 .player.idle{cursor:none}
-.pl-top{position:absolute;top:0;left:0;right:0;padding:18px 22px;display:flex;align-items:center;gap:14px;background:linear-gradient(to bottom,rgba(0,0,0,.72),transparent);opacity:0;transition:opacity .2s;-webkit-app-region:drag;z-index:3}
+.pl-top{position:absolute;top:0;left:0;right:0;padding:18px 22px;display:flex;align-items:center;gap:14px;background:transparent;transition:background .25s;-webkit-app-region:drag;z-index:3}
+/* The way out of the player is never hidden. The bottom bar and the title fade
+   with the pointer; the back button does not, because a player whose only exit
+   is Esc is a player with no exit. */
+.player.show-ui .pl-top{background:linear-gradient(to bottom,rgba(0,0,0,.72),transparent)}
+.pl-title{opacity:0;transition:opacity .2s}
+.player.show-ui .pl-title{opacity:1}
 .pl-top>*{-webkit-app-region:no-drag}
 .pl-title{display:flex;flex-direction:column;gap:3px;min-width:0;padding:5px 12px 5px 10px;border-radius:8px;
   background:linear-gradient(to right,rgba(0,0,0,.66),rgba(0,0,0,.3));backdrop-filter:blur(10px)}
@@ -275,10 +281,10 @@ button{background:none;border:0;cursor:pointer}
 .pl-actions{margin-left:auto;display:flex;gap:8px}
 /* The back button sits in its own circle, the way his player draws it, and the
    controls cluster bottom-right where the eye already is for the time. */
-.pl-top .pl-btn.stroke{border-radius:50%;width:38px;height:38px;background:rgba(0,0,0,.42);border:1px solid rgba(255,255,255,.22)}
+.pl-top .pl-btn.stroke{border-radius:50%;width:38px;height:38px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.26)}
 .pl-controls .pl-btn.stroke{border-radius:50%;width:34px;height:34px}
 .pl-bottom{position:absolute;left:0;right:0;bottom:0;padding:0 22px 16px;background:linear-gradient(to top,rgba(0,0,0,.85),transparent);opacity:0;transition:opacity .2s;z-index:3}
-.player.show-ui .pl-top,.player.show-ui .pl-bottom{opacity:1}
+.player.show-ui .pl-bottom{opacity:1}
 .pl-progress{position:relative;height:26px;display:flex;align-items:center;cursor:pointer}
 .pl-track{position:relative;height:4px;width:100%;background:rgba(255,255,255,.22);border-radius:3px;overflow:hidden;transition:height .12s}
 .pl-progress:hover .pl-track{height:6px}

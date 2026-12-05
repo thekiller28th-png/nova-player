@@ -87,7 +87,7 @@
         clearTimeout(this.hideTimer);
         this.hideTimer = setTimeout(() => {
           if (!video.paused) { host.classList.remove('show-ui'); host.classList.add('idle'); }
-        }, 2600);
+        }, 3200);
       };
       host.onmousemove = showUI;
       showUI();
