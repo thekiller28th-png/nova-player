@@ -130,29 +130,33 @@
       handle.host.appendChild(mount);
       handle.node = mount;
 
-      /* A player with no layout box constructs, accepts playVideo and then sits
-         at BUFFERING forever. Give the mount real pixels before anything is
-         asked of it, and keep them: the surface is hidden from the eye by the
-         poster painted over it, never by display/visibility/zero size. */
+      /* The player must be handed a laid-out box. Two things matter here:
+         (a) the mount gets explicit pixels, not a percentage of a host that
+         may itself be unlaid-out, and (b) we measure the mount *before*
+         YT.Player replaces it, because the API swaps that element for its
+         iframe - measuring it afterwards always reads 0x0 and tells us
+         nothing. The iframe is measured separately once it exists. */
       const hr = handle.host.getBoundingClientRect();
-      if (hr.width < 4 || hr.height < 4) {
-        mount.style.width = '640px';
-        mount.style.height = '360px';
-        mount.style.left = '0';
-        mount.style.top = '0';
-      }
-      const readBox = () => {
-        const r = mount.getBoundingClientRect();
-        const cs = window.getComputedStyle(mount);
+      let mw = Math.round(hr.width), mh = Math.round(hr.height);
+      if (!(mw > 8 && mh > 8)) { mw = 960; mh = 540; }
+      mount.style.cssText = 'position:absolute;left:0;top:0;width:' + mw + 'px;height:' + mh + 'px;';
+      const measure = (el) => {
+        if (!el || !el.isConnected) return { w: 0, h: 0, display: 'detached', vis: 'detached', why: 'not-in-document' };
+        const cs = window.getComputedStyle(el);
         let why = '';
-        for (let el = mount; el && el !== document.documentElement; el = el.parentElement) {
-          const s2 = window.getComputedStyle(el);
-          if (s2.display === 'none') { why = 'display:none on ' + (el.className || el.tagName); break; }
-          if (s2.visibility === 'hidden') { why = 'visibility:hidden on ' + (el.className || el.tagName); break; }
+        for (let a = el; a && a !== document.documentElement; a = a.parentElement) {
+          const s2 = window.getComputedStyle(a);
+          if (s2.display === 'none') { why = 'display:none on ' + (a.className || a.tagName); break; }
+          if (s2.visibility === 'hidden') { why = 'visibility:hidden on ' + (a.className || a.tagName); break; }
         }
-        return { w: Math.round(r.width), h: Math.round(r.height), display: cs.display, vis: cs.visibility, why };
+        return { w: el.offsetWidth, h: el.offsetHeight, display: cs.display, vis: cs.visibility, why };
       };
-      handle.box = readBox();
+      handle.box = measure(mount);
+      if (!(handle.box.w > 0 && handle.box.h > 0)) {
+        handle.boxError = 'mount had no box before construction: ' + JSON.stringify(handle.box);
+        console.error('[trailer] ' + handle.boxError);
+        try { throw new Error(handle.boxError); } catch (err) { console.error(err && err.stack); }
+      }
 
       /* The origin playerVar has to equal the page's own origin exactly. A
          file:// page has no origin at all, so it is omitted rather than
@@ -176,7 +180,21 @@
             }, pageOrigin ? { origin: pageOrigin, widget_referrer: pageOrigin + '/' } : {}),
             events: {
               onReady: (e) => {
-                handle.boxAtPlay = readBox();
+                const ifr = mount.querySelector('iframe') || handle.host.querySelector('iframe');
+                if (ifr) {
+                  ifr.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
+                  ifr.setAttribute('allowfullscreen', '');
+                }
+                handle.allow = ifr ? (ifr.getAttribute('allow') || '') : '';
+                handle.embedSrc = ifr ? (ifr.getAttribute('src') || '') : '';
+                handle.boxAtPlay = measure(ifr);
+                if (!(handle.boxAtPlay.w > 0 && handle.boxAtPlay.h > 0)) {
+                  handle.boxError = 'player iframe had no box at playVideo: ' + JSON.stringify(handle.boxAtPlay);
+                  console.error('[trailer] ' + handle.boxError);
+                  try { throw new Error(handle.boxError); } catch (err) { console.error(err && err.stack); }
+                  give(false);
+                  return;
+                }
                 try { o.muted ? e.target.mute() : e.target.unMute(); e.target.playVideo(); } catch (_) {}
                 if (o.selftest) {
                   handle.samples = [];
@@ -207,12 +225,17 @@
             }
           });
         } catch (e) { give(false); }
+        /* Belt and braces: the iframe can appear a tick after onReady. */
         setTimeout(() => {
           try {
-            const f = mount.querySelector('iframe');
-            if (f) { f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture'); f.setAttribute('allowfullscreen', ''); }
-            handle.allow = f ? f.getAttribute('allow') : '';
-            handle.embedSrc = f ? f.getAttribute('src') : '';
+            const f = mount.querySelector('iframe') || handle.host.querySelector('iframe');
+            if (f) {
+              if (!f.getAttribute('allow')) f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
+              f.setAttribute('allowfullscreen', '');
+              handle.allow = f.getAttribute('allow') || '';
+              handle.embedSrc = f.getAttribute('src') || '';
+              if (!handle.boxAtPlay) handle.boxAtPlay = measure(f);
+            }
           } catch (e) {}
         }, 300);
         setTimeout(() => give(false), o.selftest ? 30000 : 9000);

@@ -65,7 +65,7 @@ function startLoopback(cb) {
    a different cause from one that gets 200s and still will not play. */
 let netLog = null;
 function startNetLog(ses) {
-  netLog = { yt: { ok: 0, err: 0, codes: {} }, gv: { ok: 0, err: 0, codes: {} } };
+  netLog = { yt: { ok: 0, err: 0, codes: {} }, gv: { ok: 0, err: 0, codes: {} }, bad: [] };
   const bucket = (u) => (/googlevideo\.com/.test(u) ? 'gv' : /(youtube\.com|ytimg\.com|youtube-nocookie\.com)/.test(u) ? 'yt' : null);
   try {
     ses.webRequest.onCompleted((d) => {
@@ -73,6 +73,7 @@ function startNetLog(ses) {
       netLog[b].ok++;
       const c = String(d.statusCode);
       netLog[b].codes[c] = (netLog[b].codes[c] || 0) + 1;
+      if (d.statusCode >= 400 && netLog.bad.length < 6) netLog.bad.push(d.statusCode + ' ' + String(d.url).slice(0, 170));
     });
     ses.webRequest.onErrorOccurred((d) => { const b = bucket(d.url); if (b) netLog[b].err++; });
   } catch (e) {}
@@ -80,7 +81,8 @@ function startNetLog(ses) {
 function netSummary() {
   if (!netLog) return 'net=off';
   const f = (b) => b.ok + '/' + b.err + (Object.keys(b.codes).length ? JSON.stringify(b.codes) : '');
-  return 'net=yt:' + f(netLog.yt) + ' gv:' + f(netLog.gv);
+  return 'net=yt:' + f(netLog.yt) + ' gv:' + f(netLog.gv)
+    + (netLog.bad.length ? ' bad=' + JSON.stringify(netLog.bad) : ' bad=none');
 }
 
 let win = null;

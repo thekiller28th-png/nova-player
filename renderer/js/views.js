@@ -27,7 +27,7 @@
             <div class="cb-word">CINEMA</div>
             <p class="cb-lead">Everything your provider carries, in one window. Channels, films and series, with the player built in.</p>
             <ul class="cb-points">
-              <li><b>Live TV</b><span>What is on now, and what is next</span></li>
+              <li><b>Live TV</b><span>Channels, categories and favourites</span></li>
               <li><b>Films and series</b><span>Your provider's own catalogue, sorted and searchable</span></li>
               <li><b>On this PC</b><span>Your details stay here, encrypted</span></li>
             </ul>
