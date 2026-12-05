@@ -171,8 +171,10 @@
     if (featured.length) await fillHero(v, featured[0]);
     else { const h = $('#hero', v); if (h) h.remove(); }
 
+    API.bootMark && API.bootMark('home-t0');
     const shelves = [];
     const cont = continueList();
+    API.bootMark && API.bootMark('home-cont');
     if (cont.length) shelves.push(continueShelf(cont));
     /* Top 10 comes from the popularity row: already ranked, already deduped by
        resolved local id, and it never waits on the network. */
@@ -194,9 +196,13 @@
         return pool.length ? top10Shelf(pool.slice(0, 10), pop) : '';
       } catch (e) { return ''; }
     })();
+    API.bootMark && API.bootMark('home-top10sync');
     if (vod.length) shelves.push(shelf('Trending now', (full ? vod.slice().sort((a, b) => (b.added || 0) - (a.added || 0)) : vod).slice(0, 18), 'vod'));
+    API.bootMark && API.bootMark('home-trending');
     if (live.length) shelves.push(channelShelf('Live now', live.slice(0, 12)));
+    API.bootMark && API.bootMark('home-live');
     if (series.length) shelves.push(shelf('Series', series.slice(0, 18), 'series'));
+    API.bootMark && API.bootMark('home-series');
     if (App.library.favorites.length) shelves.push(shelf('My list', App.library.favorites.map(f => decorate(f)), 'favs'));
     /* Nothing to show means no billboard either: an empty hero is what put a
        blue wash behind the old copy. */
@@ -217,7 +223,9 @@
       cont.insertAdjacentHTML('afterbegin', html);
       API.bootMark && API.bootMark('home-top10');
     });
+    API.bootMark && API.bootMark('home-inner');
     bindEpgFor(v);
+    API.bootMark && API.bootMark('home-epg');
     Billboard.init($('#hero', v), featured);
   }
   function greeting() {

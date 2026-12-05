@@ -525,7 +525,7 @@ button{background:none;border:0;cursor:pointer}
 .ph-meta{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:1px 14px 0;font-size:10.5px;color:rgba(255,255,255,.68)}
 .ph-meta i{width:3px;height:3px;border-radius:50%;background:rgba(255,255,255,.32);display:inline-block}
 .ph-score{color:#8ee08e;font-weight:600}
-.ph-genres{display:flex;flex-wrap:wrap;gap:12px;padding:7px 14px 0;font-size:10.5px;color:rgba(255,255,255,.82)}
+.ph-genres{display:flex;flex-wrap:wrap;gap:12px;padding:7px 14px 12px;font-size:10.5px;color:rgba(255,255,255,.82)}
 .ph-genres span{position:relative}
 .ph-genres span + span::before{content:'';position:absolute;left:-7px;top:50%;width:3px;height:3px;border-radius:50%;background:rgba(255,255,255,.3);transform:translateY(-50%)}
 /* A strip, not a second poster. At 96 px this read as dead space under the
@@ -659,3 +659,30 @@ button{background:none;border:0;cursor:pointer}
   .actor-head{padding:64px 30px 0;grid-template-columns:96px minmax(0,1fr);gap:20px}
   .actor-face{width:96px;height:96px}
 }
+
+/* ---------- hero scrim ----------
+   Provider art is unpredictable: a bright poster, a face, a white sky. The text
+   block gets its own soft ground, anchored to the text and fading out, rather
+   than dimming the whole image, so the title and the description hold contrast
+   whatever lands behind them. */
+.hero-body::before{content:'';position:absolute;left:-40px;right:-40px;bottom:-30px;top:-30px;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(78% 118% at 6% 100%,rgba(4,5,8,.88) 0%,rgba(4,5,8,.62) 34%,rgba(4,5,8,.28) 58%,rgba(4,5,8,0) 78%),
+    linear-gradient(to top,rgba(4,5,8,.66) 0%,rgba(4,5,8,.34) 34%,rgba(4,5,8,0) 68%)}
+.hero.rtl .hero-body::before{background:
+    radial-gradient(78% 118% at 94% 100%,rgba(4,5,8,.88) 0%,rgba(4,5,8,.62) 34%,rgba(4,5,8,.28) 58%,rgba(4,5,8,0) 78%),
+    linear-gradient(to top,rgba(4,5,8,.66) 0%,rgba(4,5,8,.34) 34%,rgba(4,5,8,0) 68%)}
+.hero-body > *{position:relative;z-index:1}
+
+/* ---------- hit targets in the window chrome ----------
+   A 38px circle whose neighbour is drag region reads as a dead button: a near
+   miss moves the window instead of going back. Every chrome control gets a
+   clickable area larger than its drawn shape, and the drag region is kept off
+   the group rather than starting a few pixels away. */
+.pl-top{-webkit-app-region:no-drag}
+.pl-top .pl-title{-webkit-app-region:drag}
+.pl-btn.stroke{position:relative}
+.pl-btn.stroke::before{content:'';position:absolute;inset:-6px;border-radius:50%}
+.wctl{gap:0}
+.wctl button{width:36px;height:30px;position:relative}
+.wctl button::before{content:'';position:absolute;inset:-3px}

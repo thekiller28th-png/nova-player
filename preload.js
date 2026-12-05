@@ -40,10 +40,22 @@ contextBridge.exposeInMainWorld('nova', {
   catalogSync: () => ipcRenderer.invoke('catalog:sync'),
   indexGet: () => ipcRenderer.invoke('catalog:index-get'),
   indexPut: (data) => ipcRenderer.invoke('catalog:index-put', data),
-  bootMark: (name) => ipcRenderer.invoke('boot:mark', { name }),
+  /* Marks are timed in the renderer as well as sent to main: the main-process
+     log arrival time is not the paint time, and a busy main thread makes the
+     same boot look seconds slower than it is. */
+  bootMark: (name) => {
+    try { (window.__NOVA_MARKS = window.__NOVA_MARKS || []).push({ n: name, p: performance.now(), t: Date.now() }); } catch (e) {}
+    return ipcRenderer.invoke('boot:mark', { name });
+  },
   onEpgReady: (cb) => ipcRenderer.on('epg:ready', (_e, r) => cb(r)),
   onCatalogProgress: (cb) => ipcRenderer.on('catalog:progress', (_e, r) => cb(r)),
   onWinState: (cb) => ipcRenderer.on('win:state', (_e, r) => cb(r)),
   onPopularUpdated: (cb) => ipcRenderer.on('popular:updated', (_e, r) => cb(r)),
   onAuthReady: (cb) => ipcRenderer.on('auth:ready', (_e, r) => cb(r))
 });
+
+/* Renderer-timed boot marks, readable by the packaged probe. Read-only and
+   empty in normal use. */
+try {
+  contextBridge.exposeInMainWorld('__novaMarks', () => JSON.parse(JSON.stringify(window.__NOVA_MARKS || [])));
+} catch (e) {}

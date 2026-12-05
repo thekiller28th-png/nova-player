@@ -635,16 +635,43 @@
       fav.innerHTML = on ? ICONS.check : ICONS.plus;
       fav.classList.toggle('on', on);
       el.style.left = left + 'px';
-      /* Sit level with the card when there is room below it, and above the card
-         when there is not: a panel running off the bottom edge is unreadable. */
-      const ph = el.offsetHeight || 381;
-      const below = window.innerHeight - (r.top - 6);
-      const top = below >= ph + 12 ? r.top - 6 : Math.max(8, r.top + r.height - ph + 6);
-      el.style.top = Math.round(top) + 'px';
+      /* The panel never leaves the window. It sits level with the card when
+         there is room below it, flips above the card when there is not, and is
+         then clamped to the viewport, because a panel whose last control row
+         falls off the bottom edge is a panel with no controls. */
+      this.place(el, r);
       el.classList.add('on');
+      /* The content can settle after the first measure (an image, the genre
+         line): measure again on the next frame and re-clamp. */
+      requestAnimationFrame(() => { if (this.el === el && this.card === card) this.place(el, r); });
+      /* The panel grows after it opens (a still frame, the genre line), and a
+         height measured before that growth is what let the bottom edge hang a
+         few pixels past the window. Re-clamp whenever the panel's own size
+         changes, not only on the first frame. */
+      if (this._ro) this._ro.disconnect();
+      if (window.ResizeObserver) {
+        this._ro = new ResizeObserver(() => { if (this.el === el && this.card === card) this.place(el, r); });
+        this._ro.observe(el);
+      }
       clearTimeout(this.badgeT);
       this.badge();
       this.badgeT = setInterval(() => this.badge(), 700);
+    },
+
+    place(el, r) {
+      const margin = 12;
+      const ph = el.offsetHeight || 381;
+      const belowRoom = window.innerHeight - (r.top - 6) - margin;
+      let top;
+      if (belowRoom >= ph) top = r.top - 6;
+      else top = r.top + r.height - ph + 6;                 /* flip above the card */
+      top = Math.min(top, window.innerHeight - ph - margin);
+      top = Math.max(margin, top);
+      const width = el.offsetWidth || 338;
+      const left = Math.max(margin, Math.min(r.left - 10, window.innerWidth - width - margin));
+      el.style.left = Math.round(left) + 'px';
+      el.style.top = Math.round(top) + 'px';
+      el.classList.toggle('above', top < r.top - 6);
     },
 
     /* The badge says what is actually happening: a muted preview when one is

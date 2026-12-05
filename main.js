@@ -152,6 +152,10 @@ function createWindow() {
   }
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   }
+  /* Show on first paint of the document, not on the first painted frame: the
+     shell is a solid near-black and the sync screen fills it immediately, so
+     waiting for a full frame just delays the window appearing. */
+  win.webContents.once('dom-ready', () => { if (!win.isVisible()) win.show(); });
   win.once('ready-to-show', () => win.show());
   win.on('maximize', () => tellWindowState());
   win.on('unmaximize', () => tellWindowState());
