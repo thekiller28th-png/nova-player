@@ -59,6 +59,16 @@
     current: null,
     modal: null,
     lastError: '',
+    /* Whether this machine can play the YouTube embed at all. Learned from the
+       first attempt and remembered, so a machine where the embed is refused
+       never shows a button that cannot work. null = not tried yet. */
+    get embedOK() {
+      try { const v = localStorage.getItem('ce.embed'); return v === '1' ? true : v === '0' ? false : null; }
+      catch (e) { return null; }
+    },
+    setEmbedOK(ok) {
+      try { localStorage.setItem('ce.embed', ok ? '1' : '0'); } catch (e) {}
+    },
 
     busy() { return !!(this.current || this.modal); },
 
@@ -87,6 +97,10 @@
 
     async play(host, item, opts) {
       const o = opts || {};
+      /* An open modal owns the one video. The billboard and the card previews
+         both call play(), and without this guard their stop() tears the
+         modal's element out of the DOM a moment after it is mounted. */
+      if (this.modal && !o.fromModal) return null;
       this.stop();
       if (!host || !item) return null;
       if (window.P && P.open) return null;
@@ -104,6 +118,11 @@
       } catch (e) { this.lastError = e.message || 'lookup failed'; }
       if (this.current !== handle) return null;
 
+      if (found && this.embedOK === false && !o.selftest) {
+        console.info('[trailer] embed refused on this machine earlier, going straight to the preview');
+        handle.source = 'preview';
+        return handle;
+      }
       if (found) {
         const ok = await this._youtube(handle, found.key, { muted: o.muted !== false, controls: !!o.controls, onEnd: o.onEnd, onFail: o.onFail });
         if (ok) return handle;
@@ -218,7 +237,7 @@
                 handle.states.push([Math.round(performance.now()), e.data]);
                 // 1 = playing: only now do we accept the trailer, and only now
                 // does the surface become visible, so nothing composites early
-                if (e.data === 1) { handle.host.classList.add('has-video'); give(true); }
+                if (e.data === 1) { this.setEmbedOK(true); handle.host.classList.add('has-video'); give(true); }
                 if (e.data === 0 && o.onEnd) o.onEnd();
               },
               onError: (e) => { handle.ytError = e && e.data != null ? e.data : -1; give(false); }
@@ -238,7 +257,10 @@
             }
           } catch (e) {}
         }, 300);
-        setTimeout(() => give(false), o.selftest ? 30000 : 9000);
+        setTimeout(() => {
+          if (!o.selftest && (!handle.states || !handle.states.length)) this.setEmbedOK(false);
+          give(false);
+        }, o.selftest ? 30000 : 9000);
       });
     },
 
@@ -255,7 +277,7 @@
       wrap.innerHTML = `<div class="tm-box">
           <button class="tm-close" data-tm-close title="Close">${UI.ICONS.close}</button>
           <div class="tm-stage"></div>
-          <div class="tm-cap"><b>${UI.esc(item.name || '')}</b><span>Trailer</span></div>
+          <div class="tm-cap"><b>${UI.esc(item.name || '')}</b><span class="tm-kind">Trailer</span></div>
         </div>`;
       document.body.appendChild(wrap);
       this.modal = { node: wrap, item, handle: null };
@@ -265,12 +287,68 @@
       wrap._onKey = onKey;
 
       const stage = wrap.querySelector('.tm-stage');
-      const h = await this.play(stage, item, { muted: false, controls: true, maxSeconds: 90, onEnd: () => {} });
+      const kindEl = wrap.querySelector('.tm-kind');
+      const h = await this.play(stage, item, { fromModal: true, muted: false, controls: true, maxSeconds: 90, onEnd: () => {} });
+      if (h && h.source === 'preview') {
+        /* The embed cannot play here. Use the film itself, a third of the way
+           in, and say Preview rather than pretend it is a trailer. */
+        if (kindEl) kindEl.textContent = 'Preview';
+        const ph = await this.stagePreview(stage, item);
+        if (ph) { this.current = ph; this.modal.handle = ph; return; }
+      }
       if (!h) {
         // nothing playable: close quietly rather than show a broken player
         console.info('[trailer] nothing playable for', item.name || item.id);
         this.closeModal();
       }
+    },
+
+    /* A mid-film moment in the modal, using the same attach/seek path the card
+       preview uses so there is one implementation of "play from inside". */
+    async stagePreview(host, item) {
+      if (!host || !item) return null;
+      const v = document.createElement('video');
+      v.className = 'preview-video on';
+      v.playsInline = true; v.preload = 'auto'; v.controls = true;
+      v.muted = true;
+      host.appendChild(v);
+      const handle = { host, item, node: v, video: v, hls: null, mpeg: null, timer: null, source: 'preview' };
+      let url = null;
+      try {
+        const kind = item.kind === 'live' ? 'live' : item.kind === 'series' ? 'series' : 'movie';
+        const ext = item.kind === 'live' ? (App.settings.streamFormat === 'ts' ? 'ts' : 'm3u8') : (item.ext || 'mp4');
+        url = await API.streamUrl(kind, item.id, ext);
+      } catch (e) { url = null; }
+      if (!url) { try { v.remove(); } catch (e) {} return null; }
+      /* Self-contained on purpose: the card preview owns Preview.active and
+         calls Preview.stop() when a card is left, which would tear this
+         element out of the modal mid-film. */
+      const seekIn = () => {
+        if (isFinite(v.duration) && v.duration > 12) { try { v.currentTime = Math.round(v.duration / 3); } catch (e) {} }
+      };
+      v.addEventListener('loadedmetadata', seekIn, { once: true });
+      v.addEventListener('playing', () => {
+        v.classList.add('on');
+        /* The stage's black scrim keeps the player hidden until it is really
+           playing. A preview is playing, so drop it. */
+        try { host.classList.add('has-video'); } catch (e) {}
+        try { v.muted = false; } catch (e) {}
+      }, { once: true });
+      try {
+        if (/\.m3u8(\?|$)/i.test(url) && window.Hls && window.Hls.isSupported()) {
+          const hls = new window.Hls({ enableWorker: true, maxBufferLength: 8, manifestLoadingTimeOut: 8000 });
+          handle.hls = hls;
+          hls.on(window.Hls.Events.ERROR, (_e, d) => { if (d && d.fatal) window.__spDbg = 'hls: ' + d.type + '/' + d.details; });
+          hls.loadSource(url); hls.attachMedia(v);
+        } else if (/\.ts(\?|$)/i.test(url) && window.mpegts && window.mpegts.isSupported()) {
+          const mp = window.mpegts.createPlayer({ type: 'mpegts', isLive: item.kind === 'live', url }, { enableWorker: true, lazyLoad: false });
+          handle.mpeg = mp; mp.attachMediaElement(v); mp.load();
+        } else {
+          v.src = url;
+        }
+        const pr = v.play(); if (pr && pr.catch) pr.catch(() => {});
+      } catch (e) { try { v.remove(); } catch (_) {} return null; }
+      return handle;
     },
 
     closeModal() {
