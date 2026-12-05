@@ -151,3 +151,15 @@
 /* search: why a row matched */
 .why{font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:0 2px 6px}
 .srch-live{flex:0 0 auto}
+
+/* About / attribution: required, and less prominent than the Nova mark */
+.about-credit{display:flex;gap:10px;align-items:flex-start;max-width:520px;font-size:11px;line-height:1.6;color:var(--dim)}
+.about-credit a{color:var(--dim);text-decoration:underline}
+.about-credit a:hover{color:var(--text)}
+.tmdb-mark{flex:0 0 auto;font-size:9px;letter-spacing:.14em;font-weight:700;padding:3px 6px;border-radius:3px;
+  border:1px solid rgba(255,255,255,.28);color:rgba(255,255,255,.72);background:rgba(255,255,255,.04)}
+
+/* stacked rows for the key field and the attribution block */
+.set-row.key-row,.set-row.about-row{flex-direction:column;align-items:flex-start;gap:10px}
+.set-row.key-row .lbl,.set-row.about-row .lbl{max-width:560px}
+.about-credit{max-width:560px}

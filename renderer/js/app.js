@@ -170,6 +170,9 @@
       return;
     }
 
+    const extLink = e.target.closest('[data-external]');
+    if (extLink) { e.preventDefault(); window.nova.open(extLink.getAttribute('href')); return; }
+
     const openDetail = e.target.closest('[data-open-detail]');
     if (openDetail) { Views.Detail.open(openDetail.dataset.openDetail, openDetail.dataset.id); return; }
 

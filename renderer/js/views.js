@@ -543,14 +543,20 @@
         <h3>Playback</h3>
         <div class="set-row"><div class="lbl">Preferred stream format<small>HLS plays smoother; MPEG-TS starts faster on some servers</small></div>
           <select class="select" id="s-format"><option value="m3u8" ${App.settings.streamFormat === 'm3u8' ? 'selected' : ''}>HLS (.m3u8)</option><option value="ts" ${App.settings.streamFormat === 'ts' ? 'selected' : ''}>MPEG-TS (.ts)</option></select></div>
-        <div class="set-row"><div class="lbl">Trailer source key<small>TMDB API key. A key baked into the installer at build time is used automatically; this field overrides it. Stored encrypted on this PC and never shown again.</small></div>
+        <div class="set-row about-row"><div class="lbl">About<small>Nova is a player for your own IPTV provider. It is not affiliated with any provider, studio or service.</small></div>
+          <div class="about-credit">
+            <span class="tmdb-mark" aria-hidden="true">TMDB</span>
+            <span>This product uses the TMDB API but is not endorsed or certified by TMDB. Artwork, logos and trailers come from <a href="https://www.themoviedb.org/" data-external>themoviedb.org</a>.</span>
+          </div>
+        </div>
+        <div class="set-row key-row"><div class="lbl">Trailer source key<small>TMDB API key. A key baked into the installer at build time is used automatically; this field overrides it. Stored encrypted on this PC and never shown again.</small></div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <input class="select" id="s-tmdb" type="password" spellcheck="false" autocomplete="off" placeholder="${App.settings.tmdbKeySet ? 'A key is set' : 'Paste your TMDB API key'}" style="width:250px">
             <button class="btn btn-ghost" id="s-tmdb-test">Test</button>
           </div>
           <div id="s-tmdb-msg" style="font-size:11px;color:var(--dim);margin-top:6px"></div>
         </div>
-        <div class="set-row"><div class="lbl">Preview on hover<small>Plays 20 seconds of the title, muted, when you hover a card. Uses one provider connection while it plays.</small></div>
+        <div class="set-row"><div class="lbl">Preview on hover<small>Plays the title's trailer, muted, when you hover a card. If a title has no trailer it plays a few seconds from a third of the way in, which uses one provider connection; otherwise the poster stays still.</small></div>
           <select class="select" id="s-preview"><option value="1" ${App.settings.preview !== false ? 'selected' : ''}>On</option><option value="0" ${App.settings.preview === false ? 'selected' : ''}>Off</option></select></div>
         <div class="set-row"><div class="lbl">Subtitle size<small>Percentage of the default</small></div>
           <select class="select" id="s-subsize">${[80, 90, 100, 115, 130, 150].map(n => `<option value="${n}" ${App.settings.subtitleSize === n ? 'selected' : ''}>${n}%</option>`).join('')}</select></div>
