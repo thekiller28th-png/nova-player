@@ -643,6 +643,30 @@
   };
   window.HoverCard = HoverCard;
 
+  /* ---------- text direction ---------- */
+  /* The page stays left to right: navigation, rows and structure. Every piece
+     of provider text takes its direction from its own content through
+     dir="auto", so an Arabic title reads right to left and a Latin one stays
+     left to right, digits and mixed strings keep logical order, and a caption
+     that overflows is cut at the visual end of that string rather than always
+     at the right edge. Applied to the containers, not the leaves, so a title
+     and the line under it stay aligned with each other. */
+  const DIR_TEXT = '.hero h1, .hero .syn, .hero .eyebrow, .hero .meta, .poster-cap, .t10-cap, .chan-info, .ph-title, .ph-genres, .detail-body h1, .detail-plot, .detail-caps, .detail-meta, .detail-eyebrow, .ep-info, .ep-dur, .pl-title, .page-head h1, .page-head .sub, .shelf-head h2, .srch-live .why, .set-row .lbl, .empty h3, .empty p';
+  function markDir(root) {
+    if (!root || root.nodeType !== 1) return;
+    const list = [];
+    if (root.matches && root.matches(DIR_TEXT)) list.push(root);
+    if (root.querySelectorAll) for (const el of root.querySelectorAll(DIR_TEXT)) list.push(el);
+    for (const el of list) if (!el.hasAttribute('dir')) el.setAttribute('dir', 'auto');
+  }
+  window.markDir = markDir;
+  document.addEventListener('DOMContentLoaded', () => {
+    markDir(document.body);
+    new MutationObserver((muts) => {
+      for (const m of muts) for (const n of m.addedNodes) markDir(n);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+
   /* ---------- category dropdown ---------- */
   function closeDropdowns() {
     $$('.cat-dd.open').forEach((dd) => {

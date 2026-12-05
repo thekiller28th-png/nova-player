@@ -405,6 +405,10 @@ button{background:none;border:0;cursor:pointer}
 .vcell .poster,.vcell .chan-card{width:100%}
 .vcell .poster-art{height:auto;aspect-ratio:2/3}
 
+/* Text direction is set per element with dir="auto" from renderer/js/app.js:
+   the page stays left to right, each provider string takes its direction from
+   its own first strong character. */
+
 /* catalogue sync strip: real counts while the provider is still answering */
 .syncbar{flex:0 0 auto;display:flex;align-items:center;gap:12px;height:26px;padding:0 26px;font-size:10.5px;color:var(--dim);background:rgba(224,173,99,.045);border-bottom:1px solid var(--line)}
 .syncbar.hidden{display:none}
