@@ -401,8 +401,10 @@
   function top10Shelf(vod) {
     const cards = vod.slice(0, 10).map((m, i) => `<article class="t10-card" data-open="movie" data-id="${esc(m.id)}">
       <span class="t10-num">${i + 1}</span>
-      <div class="t10-art">${artInner(m)}</div>
-      <div class="t10-cap"><b>${esc(m.name)}</b><span>${esc(m.rating ? String(m.rating) + ' rating' : '')}</span></div>
+      <div class="t10-body">
+        <div class="t10-art">${artInner(m)}</div>
+        <div class="t10-cap"><b>${esc(m.name)}</b><span>${esc(m.rating ? String(m.rating) + ' rating' : '')}</span></div>
+      </div>
     </article>`).join('');
     return `<section class="shelf"><div class="shelf-head"><h2>Top 10 on your server today</h2><span class="more">Ranked by rating</span></div><div class="row t10-row">${cards}</div></section>`;
   }
