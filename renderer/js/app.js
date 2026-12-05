@@ -516,9 +516,11 @@
       if (item.audio) badges.push({ t: String(item.audio) });
       el.querySelector('.ph-meta').innerHTML = badges.map((b) => `<span${b.score ? ' class="ph-score"' : ''}>${esc(b.t)}</span>`).join('<i></i>');
       const genres = String(item.genre || '').split(/[,/|]/).map((g) => g.trim()).filter(Boolean).slice(0, 3);
-      el.querySelector('.ph-genres').innerHTML = genres.length
-        ? genres.map((g) => `<span>${esc(g)}</span>`).join('')
-        : `<span>${esc(item.kind === 'live' ? 'Live channel' : kindWord)}</span>`;
+      /* No genre from the provider means no genre line: the type badge above
+         already says Film or Series, and repeating it is noise. */
+      const genresEl = el.querySelector('.ph-genres');
+      genresEl.innerHTML = genres.map((g) => `<span>${esc(g)}</span>`).join('');
+      genresEl.style.display = genres.length ? '' : 'none';
       const still = item.backdrop || item.art || '';
       const stillEl = el.querySelector('.ph-still');
       stillEl.style.backgroundImage = still ? `url("${still}")` : '';
@@ -528,7 +530,12 @@
       fav.innerHTML = on ? ICONS.check : ICONS.plus;
       fav.classList.toggle('on', on);
       el.style.left = left + 'px';
-      el.style.top = Math.max(8, r.top - 6) + 'px';
+      /* Sit level with the card when there is room below it, and above the card
+         when there is not: a panel running off the bottom edge is unreadable. */
+      const ph = el.offsetHeight || 381;
+      const below = window.innerHeight - (r.top - 6);
+      const top = below >= ph + 12 ? r.top - 6 : Math.max(8, r.top + r.height - ph + 6);
+      el.style.top = Math.round(top) + 'px';
       el.classList.add('on');
       clearTimeout(this.badgeT);
       this.badge();
@@ -540,10 +547,13 @@
     badge() {
       if (!this.el || !this.item) return;
       const key = (this.item.kind || 'movie') + ':' + this.item.id;
-      const live = window.Preview && Preview.active && Preview.active.key === key;
+      const a = window.Preview && Preview.active;
+      const live = !!(a && a.key === key);
       const t = this.el.querySelector('.ph-badge-t');
-      if (t) t.textContent = live ? 'Preview muted' : 'Still frame';
-      this.el.classList.toggle('playing', !!live);
+      /* The badge names what is actually running: his own trailer, or a clip
+         from inside the title. Nothing running means the still frame. */
+      if (t) t.textContent = live ? (a.mode === 'trailer' ? 'Trailer' : 'Preview') : 'Still frame';
+      this.el.classList.toggle('playing', live);
     },
 
     hide() {
@@ -584,7 +594,7 @@
 
   let hoverTimer = null, hoverEl = null;
   document.addEventListener('mouseover', (e) => {
-    const card = e.target.closest && e.target.closest('.poster, .chan-card');
+    const card = e.target.closest && e.target.closest('.poster, .chan-card, .t10-card');
     if (!card || card === hoverEl) return;
     hoverEl = card;
     clearTimeout(hoverTimer);
@@ -599,7 +609,7 @@
     }, 450);
   });
   document.addEventListener('mouseout', (e) => {
-    const card = e.target.closest && e.target.closest('.poster, .chan-card');
+    const card = e.target.closest && e.target.closest('.poster, .chan-card, .t10-card');
     if (!card) return;
     const to = e.relatedTarget;
     if (to && card.contains(to)) return;

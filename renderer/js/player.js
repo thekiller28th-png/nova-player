@@ -410,11 +410,16 @@
     }
   };
 
-  /* ---------- hover preview ---------- */
-  /* 1. the title's trailer, muted, on a confident match: no provider connection;
-     2. otherwise a few seconds from a third of the way into the film itself,
-        muted, one connection, only when nothing else is streaming;
-     3. otherwise nothing at all: the poster stays still, no player element. */
+  /* ---------- hover preview ----------
+     1. the title's own trailer, muted, when TMDB has one for it;
+     2. otherwise a clip from inside the title's own stream, never from the
+        beginning: 30 percent of the runtime, clamped so it is never inside the
+        first three minutes and never past 40 percent, muted, fifteen seconds,
+        then it stops. The arithmetic is fixed, so the same title always shows
+        the same moment. When the runtime is unknown the fraction is not
+        guessed: the clip starts at a fixed 90 seconds instead, and if even that
+        cannot be reached the card keeps its still frame.
+     3. the badge names which of the two is running. */
   const Preview = {
     active: null, timer: null, failed: new Set(), pending: null, hls: null, mpeg: null,
 
@@ -426,7 +431,12 @@
       if (window.Trailer && Trailer.busy()) return;         // one video at a time
       const key = (item.kind || 'movie') + ':' + item.id;
       if (this.failed.has(key)) return;
-      const box = host.querySelector('.poster-art') || host.querySelector('.chan-logo') || host;
+      /* The preview belongs in the hover panel's artwork area: the panel is
+         what the eye is on, and a clip running in the card underneath it would
+         be hidden behind the panel. Fall back to the card when no panel is up. */
+      const panel = window.HoverCard && HoverCard.el && HoverCard.el.classList.contains('on') ? HoverCard.el : null;
+      const panelArt = panel ? panel.querySelector('.ph-art') : null;
+      const box = panelArt || host.querySelector('.poster-art') || host.querySelector('.t10-art') || host.querySelector('.chan-logo') || host;
       if (!box) return;
       this.pending = key;
 
@@ -438,19 +448,72 @@
         return;
       }
 
-      /* No trailer: no preview at all. Playing a random part of the film was
-         the wrong fallback, because it reads as a broken trailer. The card
-         stays still and says so. */
-      this.pending = null;
+      /* No trailer: a clip from inside the title's own stream. A live channel
+         has no runtime to seek into, so it keeps its still frame. */
+      if (P.open || this.active || item.kind === 'live') { this.pending = null; return; }
+      const v = document.createElement('video');
+      v.className = 'preview-video';
+      v.muted = true; v.playsInline = true; v.preload = 'auto';
+      box.appendChild(v);
+      try { box.classList.add('has-video'); } catch (e) {}
+      this.active = { key, box, video: v, mode: 'preview', target: null };
+      let url;
+      try {
+        const kind = item.kind === 'movie' ? 'movie' : 'series';
+        url = await API.streamUrl(kind, item.id, item.ext || 'mp4');
+      } catch (e) { this.fail(key); return; }
+      if (this.pending !== key || !this.active || this.active.video !== v) { this.fail(key); return; }
+      this.active.target = await this.previewTarget(item);
+      if (this.attach(v, url, item)) this.timer = setTimeout(() => this.stop(), 15000);
+    },
+
+    /* Where the clip starts, in seconds. Deterministic: a function of the
+       runtime alone, with no randomness and no dependence on what played
+       before. */
+    previewTarget(item) {
+      return this.runtimeSeconds(item).then((secs) => {
+        if (!secs || !isFinite(secs) || secs < 20) return 90;
+        const floor = Math.min(180, secs * 0.40);
+        return Math.min(Math.max(secs * 0.30, floor), secs * 0.40);
+      });
+    },
+
+    /* The runtime the provider gave us, from the catalogue row or from the
+       title's own info call. Zero means the provider did not say. */
+    async runtimeSeconds(item) {
+      const parse = (v) => {
+        if (v == null) return 0;
+        if (typeof v === 'number') return v > 0 ? v : 0;
+        const t = String(v).trim();
+        const clock = t.match(/^(\d+):(\d{2})(?::(\d{2}))?$/);
+        if (clock) return clock[3] != null ? (+clock[1]) * 3600 + (+clock[2]) * 60 + (+clock[3]) : (+clock[1]) * 60 + (+clock[2]);
+        const h = t.match(/(\d+)\s*h/i), m = t.match(/(\d+)\s*(m|min)/i), sec = t.match(/(\d+)\s*s/i);
+        if (h || m || sec) return (h ? +h[1] * 3600 : 0) + (m ? +m[1] * 60 : 0) + (sec ? +sec[1] : 0);
+        return 0;
+      };
+      let secs = parse(item.duration || item.runtime || item.episode_run_time);
+      if (secs) return secs;
+      if (item.kind === 'movie') {
+        try {
+          const info = await API.vodInfo(item.id);
+          secs = parse(info && (info.duration || info.runtime));
+        } catch (e) {}
+      }
+      return secs || 0;
     },
 
     /* Attach a stream, seek a third of the way in, and start. Returns false and
        cleans up silently if the provider refuses. */
     attach(v, url, item) {
+      const key = item.kind + ':' + item.id;
       const seekTo = (dur) => {
-        if (!isFinite(dur) || dur < 12) return;
-        const target = Math.round(dur / 3);
-        try { v.currentTime = target; } catch (e) {}
+        const want = Number(this.active && this.active.target) || 90;
+        /* No usable runtime, or the offset is past the end of the file: the
+           card keeps its still frame instead of playing from the top, which is
+           the one thing the clip must never do. */
+        if (!isFinite(dur) || dur < 8 || want >= dur - 5) { this.fail(key); return; }
+        const target = Math.round(want);
+        try { v.currentTime = target; } catch (e) { this.fail(key); return; }
         this.checkDark(v, target, dur);
       };
       v.addEventListener('loadedmetadata', () => seekTo(v.duration), { once: true });
