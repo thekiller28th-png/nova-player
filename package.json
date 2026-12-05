@@ -1,7 +1,7 @@
 {
   "name": "nova-player",
   "productName": "Cinema",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Nova - a premium IPTV player for Windows with Xtream Codes support",
   "main": "main.js",
   "author": "Cinema",
