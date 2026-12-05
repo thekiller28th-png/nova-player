@@ -17,7 +17,7 @@
   },
   "build": {
     "appId": "com.nova.player",
-    "productName": "Nova",
+    "productName": "Cinema",
     "copyright": "Copyright 2026 Cinema",
     "electronVersion": "45.6.1",
     "directories": {
@@ -71,10 +71,10 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "installerHeaderIcon": "build/icon.ico",
-      "artifactName": "Nova-Setup-${version}.${ext}"
+      "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "portable": {
-      "artifactName": "Nova-Portable-${version}.${ext}",
+      "artifactName": "${productName}-Portable-${version}.${ext}",
       "requestExecutionLevel": "user"
     }
   }
