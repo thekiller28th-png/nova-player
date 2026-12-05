@@ -313,8 +313,13 @@ try {
     # ---- play a title ------------------------------------------------------
     $st = Get-State
     if (-not $st.detailOpen) {
-      $hp = Px-Point $st.rects.heroMore
-      if ($hp) { [Ui3]::Click($hp.X, $hp.Y); Start-Sleep -Milliseconds 2500 }
+      $sc2 = Px-Frac $st.rects.searchCard0 0.5 0.18
+      if ($sc2) {
+        [Ui3]::Click($sc2.X, $sc2.Y)
+        [void](Wait-Until { param($s) $s.detailOpen } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+        Start-Sleep -Milliseconds 3000
+        [Ui3]::MoveTo(1010, 500)
+      }
       $st = Get-State
     }
     $pp = Px-Point $st.rects.detailPlay

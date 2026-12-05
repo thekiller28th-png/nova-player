@@ -24,6 +24,9 @@ const LIVE_CATS = Array.from({ length: 4 }, (_, i) => ({ category_id: String(60 
    something they can actually resolve; the rest is filler. */
 const REAL = ['Inception', 'The Wolf of Wall Street', 'Shutter Island', 'The Revenant', 'Django Unchained',
   'Interstellar', 'The Prestige', 'Whiplash', 'Arrival', 'Gravity', 'The Grand Budapest Hotel', 'Mad Max: Fury Road'];
+/* Real release years, so the app's TMDB lookup can match title and year the
+   way it does for a real provider. */
+const REAL_YEAR = ['2010', '2013', '2010', '2015', '2012', '2014', '2006', '2014', '2016', '2013', '2014', '2015'];
 
 const VOD = Array.from({ length: N_VOD }, (_, i) => ({
   num: i + 1, name: i < REAL.length ? REAL[i] : 'Title ' + String(i + 1).padStart(4, '0'), stream_type: 'movie', stream_id: 1000 + i,
@@ -88,10 +91,17 @@ const server = http.createServer((req, res) => {
       case 'get_series': return json(res, cat ? SERIES.filter((s) => s.category_id === cat) : SERIES);
       case 'get_vod_info': {
         const m = VOD.find((x) => String(x.stream_id) === String(q.get('vod_id'))) || VOD[0];
+        const realIdx = REAL.indexOf(m.name);
         return json(res, {
           info: { movie_image: m.stream_icon, backdrop_path: [m.stream_icon],
-            plot: m.name + ' - a mock title in the large catalogue.', cast: 'M. Okafor, L. Brandt, S. Reyes',
-            director: 'Ana Vidal', genre: 'Drama', releasedate: '2024-05-01', duration: '01:30:00', rating: m.rating,
+            plot: m.name + ' - a mock title in the large catalogue.',
+            /* A real film carries no provider cast, which is the case that has
+               to fall through to TMDB: that is what the cast and actor checks
+               are for. Filler titles keep a synthetic cast. */
+            cast: realIdx >= 0 ? '' : 'M. Okafor, L. Brandt, S. Reyes',
+            director: realIdx >= 0 ? '' : 'Ana Vidal', genre: 'Drama',
+            releasedate: realIdx >= 0 ? (REAL_YEAR[realIdx] + '-06-01') : '2024-05-01',
+            duration: '01:30:00', rating: m.rating,
             tmdb_id: '', subtitles: [{ language: 'English', url: '/subs/en.srt' }] },
           movie_data: { stream_id: m.stream_id, name: m.name, added: m.added, category_id: m.category_id,
             container_extension: 'mp4', custom_sid: '', direct_source: '' }

@@ -86,7 +86,7 @@ const PROBE = `(() => {
       poster0: r('#view-home .poster'), card0: card0,
       heroMore: r('#view-home [data-open-detail]'), heroPlay: r('#view-home [data-open]'),
       ph: r('.ph'), phPlay: r('.ph [data-ph="play"]'), phOpen: r('.ph [data-ph="open"]'),
-      detailPlay: r('[data-play="movie"]'), detailClose: r('[data-close-detail]'),
+      detailPlay: r('[data-play]'), detailClose: r('[data-close-detail]'),
       plBack: r('#pl-back'), plVideo: r('#pl-video'),
       catBtn: r('#view-movies .cat-dd .dd-btn'), ddOpt0: r('#view-movies .dd-opt'),
       castCard0: r('#cast-row .cast-card'), detailBack: r('[data-back-detail]'),
