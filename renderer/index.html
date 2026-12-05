@@ -10,22 +10,19 @@
 <body>
 <div id="boot" class="boot"><div class="boot-mark">CINEMA</div><div class="boot-bar"><i></i></div></div>
 <div id="shell" class="shell hidden">
-  <aside class="rail">
-    <div class="brand"><span class="brand-word">C</span></div>
+  <header class="topbar">
+    <div class="brand"><span class="brand-word">CINEMA</span></div>
     <nav class="nav" id="nav"></nav>
-    <div class="rail-foot"><button class="avatar" id="avatar" title="Account">M</button></div>
-  </aside>
+    <div class="searchbox" id="searchbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input id="search-input" placeholder="Search movies, series, channels" spellcheck="false"><kbd>Ctrl K</kbd></div>
+    <div class="account" id="account"><span class="acct-dot"></span><span id="account-text">Connecting</span></div>
+    <button class="avatar" id="avatar" title="Account">M</button>
+    <div class="wctl">
+      <button data-win="min" title="Minimise"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+      <button data-win="max" title="Maximise"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg></button>
+      <button data-win="close" class="close" title="Close"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
+    </div>
+  </header>
   <main class="main">
-    <header class="topbar">
-      <div class="crumbs" id="crumbs">Home</div>
-      <div class="searchbox" id="searchbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input id="search-input" placeholder="Search movies, series, channels" spellcheck="false"><kbd>Ctrl K</kbd></div>
-      <div class="account" id="account"><span class="acct-dot"></span><span id="account-text">Connecting</span></div>
-      <div class="wctl">
-        <button data-win="min" title="Minimise"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
-        <button data-win="max" title="Maximise"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg></button>
-        <button data-win="close" class="close" title="Close"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
-      </div>
-    </header>
     <div class="syncbar hidden" id="syncbar"><div class="sb-track"><i></i></div><span class="sb-text"></span></div>
     <div class="views" id="views">
       <section class="view" id="view-home"></section>

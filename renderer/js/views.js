@@ -41,6 +41,7 @@
             <div class="field"><label>Password</label><input id="c-pass" type="password" placeholder="Your password" autocomplete="off"></div>
             <button class="btn btn-primary" id="c-go">Connect</button>
             <div class="connect-err" id="c-err"></div>
+            <div class="connect-diag" id="c-diag"></div>
             <div class="connect-foot">Cinema never sends your details anywhere else.<br>You can sign out at any time from Settings.</div>
           </div>
         </div>`;
@@ -57,7 +58,23 @@
         try {
           const r = await API.connect({ server, username, password, remember: true });
           if (r && r.ok) { wrap.remove(); App.boot(r); }
-          else { err.textContent = (r && r.error) || 'The provider refused those details.'; }
+          else {
+            err.textContent = (r && r.error) || 'The provider refused those details.';
+            const box = $('#c-diag');
+            if (box && r && r.diag) {
+              box.innerHTML = diagHtml(r.diag);
+              const copy = document.createElement('button');
+              copy.className = 'btn btn-ghost';
+              copy.textContent = 'Copy report';
+              copy.style.marginTop = '10px';
+              copy.addEventListener('click', async () => {
+                await API.copy(diagText(r.diag));
+                copy.textContent = 'Copied';
+                setTimeout(() => { copy.textContent = 'Copy report'; }, 1600);
+              });
+              box.appendChild(copy);
+            }
+          }
         } catch (e) {
           err.textContent = e.message || 'Could not reach that server.';
         }
@@ -70,6 +87,71 @@
     },
     hide() { const c = $('#connect'); if (c) c.remove(); }
   };
+
+  /* An empty screen has two very different causes and the old copy blamed the
+     wrong one. A failed sync says what failed; only a successful, parseable,
+     genuinely empty answer is called empty. */
+  function emptyCopy() {
+    const m = App.meta || {};
+    const counts = m.counts || {};
+    const n = (counts.vod || 0) + (counts.series || 0) + (counts.live || 0);
+    if (n > 0) return '';
+    const failed = !!m.error || (m.complete && (m.complete.vod === false || m.complete.live === false || m.complete.series === false));
+    const never = !m.syncedAt && !m.error;
+    if (failed) {
+      let why = String(m.error || '').replace(/^\w+:\s*/, '');
+      if (/empty list/i.test(why)) why = 'The login worked, but every list came back empty.';
+      else if (why) why = why.replace(/[.\s]*$/, '.');
+      return `<div class="empty empty-page"><h3>Your provider did not send a library</h3>
+        <p>${esc(why || 'The last refresh did not finish.')} The diagnostics show the exact reply, which is what your provider will ask for.</p>
+        <button class="btn btn-ghost" id="h-diag">Open connection diagnostics</button></div>`;
+    }
+    if (never) {
+      return `<div class="empty empty-page"><h3>No library yet</h3>
+        <p>The catalogue has not been downloaded on this PC.</p>
+        <button class="btn btn-ghost" id="h-diag">Check the connection</button></div>`;
+    }
+    return `<div class="empty empty-page"><h3>Your provider sent an empty library</h3>
+      <p>The login worked and every list came back empty, so the account has no films, series or channels on it.</p>
+      <button class="btn btn-ghost" id="h-diag">Show what the server answered</button></div>`;
+  }
+
+  /* Plain-text version of a diagnostics run: what the user pastes to their
+     provider. No password ever reaches it. */
+  function diagText(r) {
+    const L = [];
+    L.push('Cinema connection diagnostics');
+    L.push(new Date().toLocaleString());
+    L.push('');
+    (r.notes || []).forEach((n) => L.push(n.label + ': ' + n.value));
+    L.push('');
+    L.push('Verdict: ' + (r.verdict || r.error || ''));
+    (r.calls || []).forEach((c) => {
+      L.push('');
+      L.push('--- ' + c.label);
+      L.push('URL: ' + c.url);
+      L.push('Status: ' + c.status + '   Type: ' + (c.type || 'none') + '   Bytes: ' + c.bytes + (c.gzip ? ' (gzip)' : '') + '   Items: ' + (c.items == null ? 'n/a' : c.items) + '   ' + c.ms + ' ms');
+      if (c.keys) L.push('Top-level keys: ' + c.keys.join(', '));
+      if (c.error) L.push('Error: ' + c.error);
+      if (c.head) L.push('Body starts: ' + String(c.head).replace(/\s+/g, ' '));
+    });
+    return L.join('\n');
+  }
+  function diagHtml(r) {
+    if (!r || !r.ok) return `<div class="diag-verdict bad">${esc((r && r.error) || 'Diagnostics could not run')}</div>`;
+    const notes = (r.notes || []).map((n) => `<div class="diag-line"><span>${esc(n.label)}</span><b>${esc(n.value)}</b></div>`).join('');
+    const rows = (r.calls || []).map((c) => `
+      <div class="diag-row">
+        <div class="diag-rowhead"><b>${esc(c.label)}</b><span class="diag-tag ${c.error ? 'bad' : 'good'}">${esc(c.error || ('HTTP ' + c.status))}</span></div>
+        <div class="diag-line"><span>Address</span><code>${esc(c.url)}</code></div>
+        <div class="diag-line"><span>Answer</span><b>HTTP ${esc(String(c.status))} · ${esc(c.type || 'no content type')}</b></div>
+        <div class="diag-line"><span>Size</span><b>${esc(Number(c.bytes).toLocaleString())} bytes${c.gzip ? ', gzipped' : ''}</b></div>
+        <div class="diag-line"><span>Items</span><b>${c.items == null ? 'not a list' : esc(String(c.items))}</b></div>
+        ${c.keys ? `<div class="diag-line"><span>Keys</span><b>${esc(c.keys.join(', '))}</b></div>` : ''}
+        ${c.head ? `<pre class="diag-pre">${esc(String(c.head).replace(/\s+/g, ' '))}</pre>` : ''}
+      </div>`).join('');
+    return `<div class="diag-verdict">${esc(r.verdict || '')}</div>${notes ? `<div class="diag-notes">${notes}</div>` : ''}${rows}`;
+  }
 
   /* ---------------- home ---------------- */
   async function home() {
@@ -95,7 +177,18 @@
     if (live.length) shelves.push(channelShelf('Live now', live.slice(0, 12)));
     if (series.length) shelves.push(shelf('Series', series.slice(0, 18), 'series'));
     if (App.library.favorites.length) shelves.push(shelf('My list', App.library.favorites.map(f => decorate(f)), 'favs'));
-    $('#h-shelves', v).innerHTML = shelves.join('') || emptyState('Nothing to show yet', 'Your provider returned an empty library.');
+    /* Nothing to show means no billboard either: an empty hero is what put a
+       blue wash behind the old copy. */
+    if (!shelves.length) {
+      const h = $('#hero', v);
+      if (h) h.remove();
+      $('#h-shelves', v).innerHTML = emptyCopy();
+      const db = $('#h-diag', v);
+      if (db) db.addEventListener('click', () => { App.diagAuto = true; App.setView('settings'); });
+      bindEpgFor(v);
+      return;
+    }
+    $('#h-shelves', v).innerHTML = shelves.join('');
     bindEpgFor(v);
     Billboard.init($('#hero', v), featured);
   }
@@ -492,7 +585,7 @@
     const mine = ++searchSeq;
     if (!Search.ready) v.innerHTML = `<div class="page-head"><div><h1>Search</h1><div class="sub">Preparing the index...</div></div></div>`;
     await Search.ensure(App.data);
-    const res = await Search.runAsync(raw, { limit: 60 });
+    const res = await Search.runAsync(raw);
     if (mine !== searchSeq) return;                 /* a newer keystroke won */
     const pick = (r) => ({ kind: r.k, item: (r.k === 'movie' ? App.data.vod : r.k === 'series' ? App.data.series : App.data.live)[r.i], why: r.why });
     const rows = (res.results || []).map(pick).filter((r) => r.item);
@@ -592,6 +685,15 @@
           </select></div>
         <div style="display:flex;gap:8px;margin-top:14px"><button class="btn btn-ghost" id="s-refresh">${ICONS.refresh}<span style="width:6px"></span>Refresh library now</button></div>
       </div>
+      <div class="set-card" id="diag-card">
+        <h3>Connection diagnostics</h3>
+        <p>Runs the same calls the library uses, one at a time, and shows exactly what your provider answered: the full address (password hidden), the HTTP status, the size, how many items came back and the first characters of the reply.</p>
+        <div style="display:flex;gap:8px;margin:14px 0 6px;align-items:center">
+          <button class="btn" id="s-diag">Run diagnostics</button>
+          <button class="btn btn-ghost" id="s-diag-copy" disabled>Copy report</button>
+        </div>
+        <div id="s-diag-out" class="diag-out"></div>
+      </div>
       <div class="set-card">
         <h3>About</h3>
         <p>Cinema ${esc(info.version || '1.0.0')} - a desktop player for Xtream Codes providers. Your subscription, channels and catalogue come from your provider; Cinema only plays them.</p>
@@ -607,6 +709,35 @@
       try { await API.epgRefresh(); App.toast('Programme data refreshed'); settings(); } catch (err) { App.toast('Refresh failed'); }
       b.disabled = false;
     });
+    /* Diagnostics: run on demand, and immediately when the home screen sent
+       the user here because the library came back empty. */
+    const diagOut = $('#s-diag-out');
+    const diagCopy = $('#s-diag-copy');
+    let lastReport = null;
+    async function runDiag() {
+      const btn = $('#s-diag');
+      btn.disabled = true; btn.textContent = 'Running...';
+      diagOut.innerHTML = '<div class="diag-verdict">Asking the server five questions. Large lists can take a few seconds.</div>';
+      try {
+        const r = await API.diag();
+        lastReport = r;
+        diagOut.innerHTML = diagHtml(r);
+        diagCopy.disabled = !(r && r.ok);
+      } catch (e) {
+        diagOut.innerHTML = `<div class="diag-verdict bad">${esc(e.message || 'Diagnostics failed')}</div>`;
+        diagCopy.disabled = true;
+      }
+      btn.disabled = false; btn.textContent = 'Run diagnostics';
+    }
+    $('#s-diag').addEventListener('click', runDiag);
+    diagCopy.addEventListener('click', async () => {
+      if (!lastReport) return;
+      await API.copy(diagText(lastReport));
+      diagCopy.textContent = 'Copied';
+      setTimeout(() => { diagCopy.textContent = 'Copy report'; }, 1600);
+    });
+    if (App.diagAuto) { App.diagAuto = false; runDiag(); }
+
     const tmdbBox = $('#s-tmdb');
     if (tmdbBox) {
       const msg = $('#s-tmdb-msg');

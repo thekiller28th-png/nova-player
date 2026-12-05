@@ -218,6 +218,7 @@
     App.user = { username: cat.username || '', status: '' };
     App.server = cat.server_url || '';
     App.cachedAt = (cat.meta && cat.meta.syncedAt) || 0;
+    App.meta = cat.meta || null;
     App.epgAvailable = !!(cat.meta && cat.meta.epg);
     await loadPrefs();
     showShell();
@@ -231,6 +232,10 @@
   async function boot(result) {
     App.user = result.user || null;
     App.server = result.server_url || '';
+    try {
+      const cat = await API.catalogOpen({});
+      if (cat && cat.meta) App.meta = cat.meta;
+    } catch (e) {}
     await loadPrefs();
     showShell();
     await setView('home');
@@ -440,6 +445,16 @@
       Object.assign(App.sync, p);
       if (p.phase === 'done' && p.section && p.section !== '*') App.sync.done[p.section] = true;
       if (p.phase === 'error' && p.section) App.sync.error = p.error || 'error';
+      /* The empty screen reads App.meta to tell "provider sent nothing" apart
+         from "the call failed", so keep it current as the sync reports. */
+      if (p.phase === 'error' && p.section) {
+        App.meta = Object.assign({}, App.meta || {}, { error: (p.section + ': ' + (p.error || 'failed')) });
+        /* A failed section must not leave the screen on skeletons until the
+           20 second safety net: settle it now so the screen can say why. */
+        App.setSection(p.section, App.data[p.section] || []);
+      }
+      if (p.counts) App.meta = Object.assign({}, App.meta || {}, { counts: p.counts });
+      if (p.phase === 'done' && !p.section) App.meta = Object.assign({}, App.meta || {}, { syncedAt: Date.now(), error: p.error || null });
       if (p.counts) App.sync.counts = p.counts;
       if (p.epg !== undefined) App.epgAvailable = !!p.epg;
       renderSync();

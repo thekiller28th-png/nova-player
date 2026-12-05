@@ -1,10 +1,11 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const crypto = require('crypto');
-const { Xtream, request } = require('./lib/xtream');
+const { Xtream, request, normalizeServer, altScheme, looksLikePlaylist, probeCall } = require('./lib/xtream');
+const m3u = require('./lib/m3u');
 const { Store } = require('./lib/store');
 const { Epg } = require('./lib/epg');
 const { Catalog } = require('./lib/catalog');
@@ -155,6 +156,32 @@ app.whenReady().then(() => {
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 
+/* ---------------- M3U playlists ----------------
+   A provider that hands out a playlist link needs no panel calls: the account
+   travels inside the link. Same catalogue files, same screens. */
+async function readPlaylist(server) {
+  const src = String(server || '');
+  const text = /^#EXTM3U/i.test(src) ? src : (await request(src, { timeout: 45000 })).body.toString('utf8');
+  const p = m3u.parse(text);
+  if (!p.channels.length) throw new Error('That playlist has no channels in it');
+  return p;
+}
+function writePlaylistCatalog(key, p) {
+  const meta = catalog.readMeta(key) || {};
+  meta.counts = { live: p.channels.length, vod: 0, series: 0, cats: p.cats.length };
+  meta.complete = { cats: true, live: true, vod: true, series: true };
+  meta.completeAll = true;
+  meta.epg = false;
+  meta.playlist = true;
+  meta.startedAt = meta.startedAt || Date.now();
+  meta.syncedAt = Date.now();
+  meta.error = null;
+  catalog.writeMeta(key, meta);
+  fs.writeFileSync(catalog.file(key, 'live', 'json'), JSON.stringify(p.channels));
+  fs.writeFileSync(catalog.file(key, 'cats', 'json'), JSON.stringify({ live: p.cats, vod: [], series: [] }));
+  return meta;
+}
+
 function ensureSession() {
   if (!session) {
     const creds = store.getCreds();
@@ -183,7 +210,8 @@ function publicUserInfo(ui) {
 function credsKey() {
   const creds = store.getCreds();
   if (!creds) return null;
-  return { creds, key: catalog.key(creds.server, creds.username) };
+  const key = looksLikePlaylist(creds.server) ? catalog.key('m3u', creds.username || 'playlist') : catalog.key(creds.server, creds.username);
+  return { creds, key };
 }
 
 ipcMain.handle('catalog:open', async (_e, arg) => {
@@ -228,6 +256,19 @@ ipcMain.handle('catalog:sync', async () => {
   if (syncState.running) return { started: false, running: true };
   const creds = store.getCreds();
   if (!creds) return { started: false, error: 'Not signed in' };
+  if (looksLikePlaylist(creds.server)) {
+    syncState = { running: true, phase: 'playlist', section: null, count: 0, total: 0, error: null, startedAt: Date.now() };
+    try {
+      const p = await readPlaylist(creds.server);
+      const meta = writePlaylistCatalog(catalog.key('m3u', creds.username || 'playlist'), p);
+      session = { playlist: true, urls: new Map(p.channels.map((c) => [c.id, c.url])), userInfo: { username: creds.username, status: 'Active' }, serverInfo: null };
+      syncState = { running: false, phase: 'done', section: null, count: p.channels.length, total: p.channels.length, counts: meta.counts, complete: true, error: null, startedAt: syncState.startedAt };
+      return { started: true, playlist: true, meta };
+    } catch (e) {
+      syncState = { running: false, phase: 'error', section: null, count: 0, total: 0, error: e.message, startedAt: syncState.startedAt };
+      return { started: true, error: e.message };
+    }
+  }
   syncState = { running: true, phase: 'auth', section: null, count: 0, total: 0, error: null, startedAt: Date.now() };
   const send = () => { if (win && !win.isDestroyed()) win.webContents.send('catalog:progress', Object.assign({}, syncState)); };
   send();
@@ -236,7 +277,7 @@ ipcMain.handle('catalog:sync', async () => {
   const emit = (p) => { Object.assign(syncState, p); send(); };
   (async () => {
     try {
-      const data = await xt.auth();
+      const data = (await xt.authWithFallback()).data;
       session = { xtream: xt, userInfo: data.user_info, serverInfo: data.server_info };
       if (win && !win.isDestroyed()) win.webContents.send('auth:ready', { ok: true, user: publicUserInfo(data.user_info), server: data.server_info, server_url: xt.server });
 
@@ -267,22 +308,50 @@ ipcMain.handle('win:action', (_e, action) => {
 });
 
 ipcMain.handle('auth:connect', async (_e, { server, username, password, remember }) => {
-  const xt = new Xtream(server, username, password);
-  const data = await xt.auth();
-  session = { xtream: xt, userInfo: data.user_info, serverInfo: data.server_info };
-  if (remember !== false) store.setCreds({ server: xt.server, username: xt.username, password: xt.password });
-
-  return { ok: true, user: publicUserInfo(data.user_info), server: data.server_info, server_url: xt.server };
+  const fail = async (e) => {
+    /* Keep the details so the diagnostics can ask the same server the same
+       questions, and hand the verdict back with the failure. */
+    try { store.setCreds({ server: String(server || '').trim(), username: username || '', password: password || '' }); } catch (e2) {}
+    lastDiag = await diagReport();
+    return { ok: false, error: e.message || 'Could not connect', diag: lastDiag };
+  };
+  try {
+    if (looksLikePlaylist(server)) {
+      const p = await readPlaylist(server);
+      session = { playlist: true, urls: new Map(p.channels.map((c) => [c.id, c.url])), userInfo: { username: username || 'playlist', status: 'Active' }, serverInfo: null };
+      if (remember !== false) store.setCreds({ server: String(server).trim(), username: username || 'playlist', password: password || '' });
+      return { ok: true, playlist: true, user: publicUserInfo(session.userInfo), server: null, server_url: 'M3U playlist', channels: p.channels.length };
+    }
+    const xt = new Xtream(server, username, password);
+    const data = (await xt.authWithFallback()).data;
+    session = { xtream: xt, userInfo: data.user_info, serverInfo: data.server_info };
+    if (remember !== false) store.setCreds({ server: xt.server, username: xt.username, password: xt.password });
+    /* One run at connect, kept for Settings and for the empty screen. */
+    diagReport().then((d) => { lastDiag = d; }).catch(() => {});
+    return { ok: true, user: publicUserInfo(data.user_info), server: data.server_info, server_url: xt.server };
+  } catch (e) {
+    return fail(e);
+  }
 });
 
 ipcMain.handle('auth:auto', async () => {
   const creds = store.getCreds();
   if (!creds) return { ok: false };
+  if (looksLikePlaylist(creds.server)) {
+    try {
+      const p = await readPlaylist(creds.server);
+      session = { playlist: true, urls: new Map(p.channels.map((c) => [c.id, c.url])), userInfo: { username: creds.username, status: 'Active' }, serverInfo: null };
+      writePlaylistCatalog(catalog.key('m3u', creds.username || 'playlist'), p);
+      return { ok: true, playlist: true, user: publicUserInfo(session.userInfo), server: null, server_url: 'M3U playlist', channels: p.channels.length };
+    } catch (e) {
+      return { ok: false, error: e.message, server_url: creds.server, username: creds.username };
+    }
+  }
   try {
     const xt = new Xtream(creds.server, creds.username, creds.password);
-    const data = await xt.auth();
+    const data = (await xt.authWithFallback()).data;
     session = { xtream: xt, userInfo: data.user_info, serverInfo: data.server_info };
-
+    if (xt.server !== creds.server) store.setCreds({ server: xt.server, username: creds.username, password: creds.password });
     return { ok: true, user: publicUserInfo(data.user_info), server: data.server_info, server_url: xt.server };
   } catch (e) {
     return { ok: false, error: e.message, server_url: creds.server, username: creds.username };
@@ -314,7 +383,15 @@ ipcMain.handle('info:series', async (_e, { id }) => cachedInfo('s', id, 'get_ser
 ipcMain.handle('info:vod', async (_e, { id }) => cachedInfo('v', id, 'get_vod_info', { vod_id: id }));
 
 ipcMain.handle('xtream:call', async (_e, { action, params }) => ensureSession().xtream.call(action, params || {}));
-ipcMain.handle('stream:url', async (_e, { kind, id, ext }) => ensureSession().xtream.streamUrl(kind, id, ext));
+ipcMain.handle('stream:url', async (_e, { kind, id, ext }) => {
+  const s = ensureSession();
+  if (s.playlist) {
+    const u = s.urls.get(String(id));
+    if (!u) throw new Error('That channel is not in the playlist');
+    return u;
+  }
+  return s.xtream.streamUrl(kind, id, ext);
+});
 
 function srtToVtt(srt) {
   const body = srt.replace(/\r+/g, '').replace(/^\d+\s*$/gm, '').trim();
@@ -435,6 +512,112 @@ ipcMain.handle('trailer:test', async () => {
   try { await tmdb.verify(key); return { ok: true }; }
   catch (e) { return { ok: false, error: e.message || 'The key was refused.' }; }
 });
+/* ---------------- connection diagnostics ----------------
+   The four calls the sync makes, run one at a time and reported in a form a
+   person can read back to their provider. Passwords never reach the output. */
+ipcMain.handle('clipboard:write', (_e, text) => { clipboard.writeText(String(text == null ? '' : text)); return true; });
+
+let lastDiag = null;
+async function diagReport() {
+  const creds = store.getCreds();
+  if (!creds) return { ok: false, error: 'Not signed in', calls: [], notes: [] };
+  const typed = String(creds.server || '');
+  const notes = [];
+  let used = typed;
+  try { used = normalizeServer(typed); }
+  catch (e) { return { ok: false, error: e.message, calls: [], notes: [{ label: 'Server address', value: typed }] }; }
+
+  notes.push({ label: 'Address as typed', value: typed });
+  notes.push({ label: 'Address used', value: used });
+  notes.push({ label: 'Username', value: creds.username || '(none)' });
+  notes.push({ label: 'Password', value: '*** (never printed)' });
+
+  const calls = [];
+  if (looksLikePlaylist(typed)) {
+    notes.push({ label: 'Mode', value: 'M3U playlist - the panel API is not used' });
+    if (/^#EXTM3U/i.test(typed)) {
+      const p = m3u.parse(typed);
+      calls.push({ label: 'pasted playlist text', url: '(pasted, not a URL)', status: 200, bytes: typed.length, gzip: false, type: 'text/plain', items: p.channels.length, keys: ['#EXTM3U'], head: typed.slice(0, 300), error: p.channels.length ? null : 'No channels in it', ms: 0 });
+    } else {
+      const r = await probeCall('playlist', used);
+      try {
+        const full = await request(used, { timeout: 45000 });
+        const text = full.body.toString('utf8');
+        r.items = m3u.parse(text).channels.length;
+        r.head = text.slice(0, 300);
+        if (!/^#EXTM3U/i.test(text.trim())) r.error = 'That address answered, but not with an M3U playlist';
+      } catch (e) { if (!r.error) r.error = e.message; }
+      calls.push(r);
+    }
+    const c = calls[0];
+    const verdict = c.error ? 'The playlist could not be read: ' + c.error + '.' : 'The playlist answered with ' + c.items + ' entries.';
+    return { ok: true, verdict, calls, notes, at: Date.now() };
+  }
+
+  /* Try the address as typed, then the other scheme. Panels move between http
+     and https, and the one that answers is the one the app should keep. */
+  const q = (base, extra) => `${base}/player_api.php?username=${encodeURIComponent(creds.username || '')}&password=${encodeURIComponent(creds.password || '')}${extra ? '&' + extra : ''}`;
+  const alt = altScheme(used);
+  const bases = alt ? [used, alt] : [used];
+  let winner = null;
+  for (const base of bases) {
+    const r = await probeCall(base === used ? 'player_api.php (no action)' : 'player_api.php on ' + base.split('//')[0] + '// (fallback)', q(base, ''), { keepData: true });
+    calls.push(r);
+    const ui = r.data && r.data.user_info;
+    const usable = !r.error && r.status === 200 && ui && String(ui.auth) !== '0';
+    if (usable) { winner = base; break; }
+    /* Only a dead connection, a page where data should be, or a server fault
+       is worth trying the other scheme for. A 404 or a rejected login answers
+       the same way over https. */
+    const worthRetry = r.status === null || (r.status >= 500) || /HTML|Not JSON|TLS|refused|resolve|reset|time/i.test(String(r.error || ''));
+    if (!worthRetry) break;
+  }
+  if (winner && winner !== used) {
+    notes.push({ label: 'Working address', value: winner });
+    notes.push({ label: 'Note', value: used + ' did not answer; ' + winner + ' did. The app will use and remember that one.' });
+  } else if (winner) {
+    notes.push({ label: 'Working address', value: winner });
+  }
+
+  if (winner) {
+    calls.push(await probeCall('get_live_categories', q(winner, 'action=get_live_categories')));
+    calls.push(await probeCall('get_live_streams', q(winner, 'action=get_live_streams')));
+    calls.push(await probeCall('get_vod_streams', q(winner, 'action=get_vod_streams')));
+    calls.push(await probeCall('get_series', q(winner, 'action=get_series')));
+  }
+  calls.forEach((c) => { delete c.data; });
+
+  const auth = calls[0];
+  const okJson = (c) => c && !c.error && c.status === 200;
+  let verdict;
+  if (!winner) {
+    const c = auth;
+    if (c.status === null) verdict = 'The server could not be reached at all (' + (c.error || 'no answer') + '). Check the address and the port.';
+    else if (/html/i.test(c.type || '') || /^\s*</.test(c.head || '')) verdict = 'The provider returned a web page, not data (HTTP ' + c.status + '). That address is answering with an error page rather than the API: usually a CDN or firewall block, a wrong path, or the provider website instead of the panel. Nothing was downloaded.';
+    else if (c.status === 404) verdict = 'The server answered 404: that address has no player_api.php. Try the plain host and port.';
+    else if (c.status === 401 || c.status === 403) verdict = 'The server refused the request (HTTP ' + c.status + ') before it looked at the account. That is usually a firewall, a CDN block or a country restriction on the provider side.';
+    else if (c.error) verdict = 'The server answered, but not with readable data: ' + c.error + '.';
+    else verdict = 'The server answered HTTP ' + c.status + ' with no usable account data.';
+    const ui = (auth.data && auth.data.user_info) || null;
+    if (ui && (String(ui.auth) === '0')) verdict = 'The server is reachable but rejected the username or password.';
+  } else {
+    const ui = auth.data ? auth.data.user_info : null;
+    const live = calls.find((c) => c.label === 'get_live_streams');
+    const vod = calls.find((c) => c.label === 'get_vod_streams');
+    const ser = calls.find((c) => c.label === 'get_series');
+    const parts = [live, vod, ser].filter((c) => c && c.items);
+    const total = parts.reduce((n, c) => n + c.items, 0);
+    const broken = [live, vod, ser].filter((c) => c && !okJson(c));
+    if (ui && ui.status && String(ui.status).toLowerCase() !== 'active') verdict = 'The login was accepted but the account status is "' + ui.status + '".';
+    else if (total > 0) verdict = 'The provider is answering: ' + parts.map((c) => c.label + ' ' + c.items).join(', ') + '.';
+    else if (broken.length) verdict = 'The login works, but the library calls did not return usable data: ' + broken.map((c) => c.label + ' (' + (c.error || ('HTTP ' + c.status)) + ')').join(', ') + '.';
+    else verdict = 'The login works and every library call returned a successful, readable answer with zero items. Nothing is wrong on this PC: the account has no content, or the provider serves it under a different panel.';
+  }
+  return { ok: true, verdict, calls, notes, at: Date.now() };
+}
+ipcMain.handle('diag:run', async () => { lastDiag = await diagReport(); return lastDiag; });
+ipcMain.handle('diag:last', async () => lastDiag);
+
 ipcMain.handle('app:info', async () => ({ version: app.getVersion(), platform: process.platform, userData: app.getPath('userData') }));
 ipcMain.handle('open:external', async (_e, url) => { if (/^https?:/.test(url)) shell.openExternal(url); });
 ipcMain.handle('app:quit', async () => app.quit());
