@@ -652,12 +652,32 @@
      at the right edge. Applied to the containers, not the leaves, so a title
      and the line under it stay aligned with each other. */
   const DIR_TEXT = '.hero h1, .hero .syn, .hero .eyebrow, .hero .meta, .poster-cap, .t10-cap, .chan-info, .ph-title, .ph-genres, .detail-body h1, .detail-plot, .detail-caps, .detail-meta, .detail-eyebrow, .ep-info, .ep-dur, .pl-title, .page-head h1, .page-head .sub, .shelf-head h2, .srch-live .why, .set-row .lbl, .empty h3, .empty p';
+  /* Direction from the string's own script, by count rather than by the first
+     strong character: a synopsis that opens with an Arabic title and then runs
+     in English is English, and its ellipsis belongs on the right. */
+  function dirOf(text) {
+    const ar = (String(text).match(/[\u0600-\u06FF]/g) || []).length;
+    const la = (String(text).match(/[A-Za-z]/g) || []).length;
+    if (!ar && !la) return '';
+    return ar > la ? 'rtl' : 'ltr';
+  }
   function markDir(root) {
     if (!root || root.nodeType !== 1) return;
     const list = [];
     if (root.matches && root.matches(DIR_TEXT)) list.push(root);
     if (root.querySelectorAll) for (const el of root.querySelectorAll(DIR_TEXT)) list.push(el);
-    for (const el of list) if (!el.hasAttribute('dir')) el.setAttribute('dir', 'auto');
+    for (const el of list) {
+      const d = dirOf(el.textContent);
+      if (!d) continue;
+      if (el.getAttribute('dir') !== d) el.setAttribute('dir', d);
+      /* An Arabic featured title mirrors the hero's text column as one block:
+         eyebrow, title, meta, synopsis and buttons all anchored right. A Latin
+         title keeps the left-anchored column exactly as it was. */
+      if (el.matches('.hero h1')) {
+        const hero = el.closest('.hero');
+        if (hero) hero.classList.toggle('rtl', d === 'rtl');
+      }
+    }
   }
   window.markDir = markDir;
   document.addEventListener('DOMContentLoaded', () => {
