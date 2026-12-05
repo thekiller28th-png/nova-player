@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('nova', {
   setLibrary: (l) => ipcRenderer.invoke('lib:set', l),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (s) => ipcRenderer.invoke('settings:set', s),
+  trailerFind: (item) => ipcRenderer.invoke('trailer:find', item),
+  trailerTest: () => ipcRenderer.invoke('trailer:test'),
   info: () => ipcRenderer.invoke('app:info'),
   open: (u) => ipcRenderer.invoke('open:external', u),
   quit: () => ipcRenderer.invoke('app:quit'),

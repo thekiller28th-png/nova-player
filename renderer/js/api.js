@@ -13,7 +13,15 @@
     return dflt;
   }
   function num(v, d) { const n = Number(v); return Number.isFinite(n) ? n : d; }
-  function absArt(v) { const s = String(v || '').trim(); return /^https?:\/\//i.test(s) ? s : ''; }
+  let SERVER = '';
+  function setServer(url) { SERVER = String(url || '').replace(/\/+$/, ''); }
+  function absArt(v) {
+    const s = String(v || '').trim();
+    if (!s) return '';
+    if (/^https?:\/\//i.test(s)) return s;
+    if (/^\//.test(s) && SERVER) return SERVER + s;
+    return '';
+  }
 
   async function cached(key, fn) {
     const hit = cache.get(key);
@@ -26,11 +34,18 @@
     for (const k of [...cache.keys()]) if (!prefix || k.startsWith(prefix)) cache.delete(k);
   }
 
+  function epgNorm(p) {
+    if (!p) return null;
+    const raw = { start: p.s != null ? p.s : p.start, stop: p.e != null ? p.e : p.stop };
+    const toS = v => (v != null && v > 1e11 ? Math.round(v / 1000) : v);
+    return { start: toS(raw.start), stop: toS(raw.stop), title: p.t || p.title || '', desc: p.d || p.desc || '' };
+  }
+
   const API = {
     clearCache,
     // ---- auth
-    connect: (p) => nova.connect(p),
-    autoConnect: () => nova.autoConnect(),
+    connect: async (p) => { const r = await nova.connect(p); if (r && r.server_url) setServer(r.server_url); return r; },
+    autoConnect: async () => { const r = await nova.autoConnect(); if (r && r.server_url) setServer(r.server_url); return r; },
     logout: () => nova.logout(),
     user: () => nova.user(),
 
@@ -153,15 +168,25 @@
       };
     }),
 
-    // ---- epg helpers
+    // ---- epg helpers (the parser emits compact keys: s/e/t/d)
     shortEpg: (channelId) => nova.call('get_short_epg', { stream_id: channelId, limit: 6 }).catch(() => null),
-    nowNext: (epgId) => nova.epgNowNext(epgId),
-    epgWindow: (ids, from, to) => nova.epgWindow(ids, from, to),
+    nowNext: async (epgId) => {
+      const r = await nova.epgNowNext(epgId).catch(() => null);
+      return r ? { now: epgNorm(r.now), next: epgNorm(r.next) } : { now: null, next: null };
+    },
+    epgWindow: async (ids, from, to) => {
+      const r = await nova.epgWindow(ids, from, to).catch(() => ({}));
+      const out = {};
+      for (const k of Object.keys(r || {})) out[k] = (r[k] || []).map(epgNorm);
+      return out;
+    },
     epgStatus: () => nova.epgStatus(),
     epgRefresh: () => nova.epgRefresh(),
 
     // ---- streams
     streamUrl: (kind, id, ext) => nova.streamUrl(kind, id, ext),
+    trailerFind: (item) => cached('trailer:' + (item.kind || 'movie') + ':' + item.id, () => nova.trailerFind(item)),
+    trailerTest: () => nova.trailerTest(),
     subtitles: (url) => nova.subs(url),
 
     // ---- library
@@ -169,7 +194,8 @@
     setLibrary: (l) => nova.setLibrary(l),
     getSettings: () => nova.getSettings(),
     setSettings: (s) => nova.setSettings(s),
-    info: () => nova.info()
+    info: () => nova.info(),
+    clearCache: (prefix) => clearCache(prefix)
   };
 
   window.API = API;

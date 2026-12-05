@@ -18,6 +18,9 @@
   }
 
   async function setView(name) {
+    if (window.Preview) Preview.stop();
+    if (name !== 'home' && window.Billboard) Billboard.stop();
+    if (name === 'home' && window.Billboard && !Billboard.hero) Billboard.init(document.querySelector('#view-home .hero'), Billboard.items);
     App.view = name;
     $$('.nav-item').forEach(b => b.classList.toggle('on', b.dataset.view === name));
     $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
@@ -80,7 +83,7 @@
       const info = await API.vodInfo(id).catch(() => null);
       if (info && info.ext) ext = info.ext;
       const prog = App.getProgress('movie:' + id);
-      Player.play({ item: Object.assign({}, m, { kind: 'movie' }), kind: 'movie', id, name: (info && info.name) || m.name, ext, art: m.art, subs: (info && info.subs) || [], resume: prog && prog.dur && prog.pos < prog.dur - 30 ? prog.pos : 0 });
+      Player.play({ item: Object.assign({}, m, { kind: 'movie' }), kind: 'movie', id, name: (info && info.name) || m.name, ext, art: m.art, subs: ((info && info.subs) || []).map(x => Object.assign({}, x, { url: /^https?:/i.test(x.url) ? x.url : (App.server || '') + x.url })), resume: prog && prog.dur && prog.pos < prog.dur - 30 ? prog.pos : 0 });
       return;
     }
     if (kind === 'episode') {
@@ -152,17 +155,18 @@
       return;
     }
 
-    const moreBtn = e.target.closest('[data-more]');
-    if (moreBtn) {
-      const name = moreBtn.dataset.more;
-      const host = document.getElementById(name + '-body');
-      const items = host._items || [];
-      const shown = host._shown || 400;
-      const next = items.slice(shown, shown + 400);
-      moreBtn.parentElement.remove();
-      host.querySelector('.grid').insertAdjacentHTML('beforeend', next.map(i => UI.posterCard(i)).join(''));
-      host._shown = shown + 400;
-      if (items.length > host._shown) host.insertAdjacentHTML('beforeend', `<div style="text-align:center;padding:22px"><button class="btn btn-ghost" data-more="${name}">Load more</button></div>`);
+    const trBtn = e.target.closest('[data-trailer]');
+    if (trBtn) {
+      const kind = trBtn.dataset.trailer, id = trBtn.dataset.id;
+      const pool = kind === 'live' ? App.data.live : kind === 'movie' ? App.data.vod : App.data.series;
+      let item = (pool || []).find(x => String(x.id) === String(id)) || { kind, id };
+      if (!item.name) {
+        try {
+          const info = kind === 'series' ? await API.seriesInfo(id) : await API.vodInfo(id);
+          item = Object.assign({ kind, id: String(id) }, info || {});
+        } catch (_) {}
+      }
+      Trailer.openModal(item);
       return;
     }
 
@@ -190,6 +194,46 @@
 
     const seasonBtn = e.target.closest('.season-tabs .chip-btn');
     if (seasonBtn) return; // handled locally
+  });
+
+  let hoverTimer = null, hoverEl = null;
+  document.addEventListener('mouseover', (e) => {
+    const card = e.target.closest && e.target.closest('.poster, .chan-card');
+    if (!card || card === hoverEl) return;
+    hoverEl = card;
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => {
+      const kind = card.dataset.open;
+      const id = card.dataset.id;
+      if (!kind || !id) return;
+      const pool = kind === 'live' ? App.data.live : kind === 'movie' ? App.data.vod : App.data.series;
+      const item = (pool || []).find(x => String(x.id) === String(id)) || { kind, id };
+      Preview.start(item, card);
+    }, 450);
+  });
+  document.addEventListener('mouseout', (e) => {
+    const card = e.target.closest && e.target.closest('.poster, .chan-card');
+    if (!card) return;
+    const to = e.relatedTarget;
+    if (to && card.contains(to)) return;
+    hoverEl = null;
+    clearTimeout(hoverTimer);
+    Preview.stop();
+  });
+  /* Scrolling cancels a pending or running preview: starting a decode or an HLS
+     fetch mid-scroll is the one thing that makes a fast flick stutter. */
+  document.addEventListener('scroll', () => {
+    if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
+    if (Preview.active || Preview.pending) Preview.stop();
+  }, { capture: true, passive: true });
+  window.addEventListener('beforeunload', () => Preview.stop());
+
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+      e.preventDefault();
+      const box = document.getElementById('search-input');
+      if (box) { box.focus(); box.select(); }
+    }
   });
 
   document.addEventListener('DOMContentLoaded', async () => {

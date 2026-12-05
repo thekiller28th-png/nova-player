@@ -47,3 +47,107 @@
 .later-txt{display:flex;flex-direction:column;gap:3px;min-width:0}
 .later-txt b{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .later-txt span{font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* hover preview */
+.preview-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:2;background:#000;pointer-events:none}
+.poster:hover .poster-art,.chan-card:hover .chan-logo{outline:1px solid rgba(255,255,255,.16)}
+
+/* home billboard + rails */
+.hero-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.95}
+.hero .hero-scrim{background:linear-gradient(to top,#07080b 1%,rgba(7,8,11,.55) 34%,transparent 72%),linear-gradient(96deg,#07080b 4%,rgba(7,8,11,.72) 38%,rgba(7,8,11,.12) 82%)}
+.hero-body{justify-content:flex-end;padding:34px 44px}
+.hero-score{color:#7fe0a2;font-weight:600}
+.cw-tile{width:250px;flex:0 0 auto;cursor:pointer}
+.cw-art{position:relative;height:140px;border-radius:7px;overflow:hidden;background:linear-gradient(158deg,#1a2230,#0b0e14);border:1px solid rgba(255,255,255,.07)}
+.cw-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cw-bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.28)}
+.cw-bar i{display:block;height:100%;background:var(--accent)}
+.cw-cap{display:flex;flex-direction:column;gap:2px;padding:8px 2px 0}
+.cw-cap b{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cw-cap span{font-size:10px;color:var(--dim)}
+.t10-row{gap:6px;align-items:flex-end}
+.t10-card{position:relative;width:186px;flex:0 0 auto;cursor:pointer;padding-left:34px}
+.t10-num{position:absolute;left:-2px;bottom:26px;font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:104px;line-height:.7;color:transparent;-webkit-text-stroke:2px rgba(255,255,255,.42);z-index:1}
+.t10-art{position:relative;height:196px;border-radius:6px;overflow:hidden;background:linear-gradient(158deg,#1a2230,#0b0e14);border:1px solid rgba(255,255,255,.07)}
+.t10-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.t10-cap{display:flex;flex-direction:column;gap:2px;padding:7px 2px 0}
+.t10-cap b{font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t10-cap span{font-size:9.5px;color:var(--dim)}
+
+/* a poster used as a backdrop is blurred into ambient colour rather than stretched */
+.hero-art img.ambient{filter:blur(34px) saturate(1.15) brightness(.9);transform:scale(1.2);opacity:.85}
+.t10-row{padding-bottom:14px;align-items:flex-start}
+.t10-card{height:250px}
+
+/* ---------- performance ---------- */
+/* Offscreen cards skip layout, paint and decode entirely. */
+.grid .poster, .channels-row .chan-card, .row .poster, .row .chan-card{
+  content-visibility:auto;
+  contain-intrinsic-size:auto 292px;
+}
+/* Only the hovered card gets a compositor layer, not all of them. */
+.poster:hover, .chan-card:hover, .cw-tile:hover, .t10-card:hover{will-change:transform}
+/* Instant scrolling: smooth-scroll animation competes with the frame budget
+   on a row of several hundred cards. */
+.row{scroll-behavior:auto}
+.more-sentinel{height:1px}
+
+/* Card paint: a flat base instead of a gradient + hairline border on every
+   card. Measured on a 3,000-item grid this is the difference between 45 fps and
+   60 fps while scrolling, and a poster with no border is the look we want. */
+.poster-art{background:#0d1219;border:0}
+.fav-btn,.poster-badge{backdrop-filter:none}
+
+/* ---------- trailers ---------- */
+.hero-art.has-video img{opacity:0;transition:opacity .5s}
+.hero-art.has-video img.ambient{opacity:0}
+.yt-mount,.inline-video{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
+.yt-mount iframe{position:absolute;top:50%;left:50%;width:100%;height:100%;min-width:177.78vh;min-height:56.25vw;transform:translate(-50%,-50%);border:0;pointer-events:none}
+.inline-video{object-fit:cover;pointer-events:none;background:#000}
+.poster-art .inline-video{object-fit:cover}
+
+.tr-btn{position:absolute;left:8px;bottom:8px;z-index:3;display:flex;align-items:center;gap:5px;padding:5px 9px 5px 6px;
+  border-radius:999px;border:1px solid rgba(255,255,255,.22);background:rgba(0,0,0,.6);color:#fff;font:inherit;
+  font-size:10px;letter-spacing:.04em;text-transform:uppercase;opacity:0;transform:translateY(4px);transition:opacity .16s,transform .16s;cursor:pointer}
+.tr-btn svg{width:11px;height:11px}
+.poster:hover .tr-btn,.chan-card:hover .tr-btn{opacity:1;transform:translateY(0)}
+.tr-btn:hover{background:rgba(255,255,255,.16)}
+
+.trailer-modal{position:fixed;inset:0;z-index:80;display:grid;place-items:center;background:rgba(4,6,9,.82);animation:fade .16s ease-out}
+.tm-box{position:relative;width:min(1180px,88vw);background:#080a0e;border:1px solid rgba(255,255,255,.1);border-radius:14px;overflow:hidden;box-shadow:0 50px 120px -40px #000}
+.tm-stage{position:relative;aspect-ratio:16/9;background:#000}
+.tm-stage .yt-mount iframe{min-width:0;min-height:0;transform:translate(-50%,-50%)}
+.tm-close{position:absolute;top:12px;right:12px;z-index:4;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.18);
+  background:rgba(0,0,0,.6);color:#fff;display:grid;place-items:center;cursor:pointer}
+.tm-close:hover{background:rgba(255,255,255,.16)}
+.tm-cap{display:flex;align-items:baseline;gap:10px;padding:12px 18px 16px}
+.tm-cap b{font-size:15px;font-weight:600}
+.tm-cap span{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.tm-fail{padding:60px 20px;text-align:center;color:var(--dim);font-size:13px}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+
+/* billboard sound toggle: only while a trailer is playing, clear of the title
+   and the buttons, and legible over a light or a dark backdrop */
+.hero-audio{position:absolute;top:20px;right:22px;z-index:6;display:none;align-items:center;gap:7px;
+  padding:8px 13px;border-radius:999px;border:1px solid rgba(255,255,255,.45);background:rgba(8,10,14,.6);
+  color:#fff;font:inherit;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;
+  box-shadow:0 6px 22px rgba(0,0,0,.5),0 0 0 1px rgba(0,0,0,.35);transition:background .15s,border-color .15s}
+.hero-audio.show{display:flex}
+.hero-audio svg{width:14px;height:14px}
+.hero-audio:hover{background:rgba(24,28,36,.8);border-color:rgba(255,255,255,.8)}
+.hero-audio.on{border-color:rgba(255,255,255,.85);background:rgba(8,10,14,.72)}
+
+/* still billboard: a slow drift so the hero feels alive with no video at all */
+.hero-art.kenburns img{animation:kenburns 34s ease-in-out infinite alternate;transform-origin:52% 46%}
+.hero-art.kenburns img.ambient{animation-name:kenburnsAmbient}
+@keyframes kenburns{from{transform:scale(1.02) translate3d(0,0,0)}to{transform:scale(1.1) translate3d(-1.6%,-1.2%,0)}}
+@keyframes kenburnsAmbient{from{transform:scale(1.18) translate3d(0,0,0)}to{transform:scale(1.26) translate3d(-1.4%,-1%,0)}}
+/* the hover preview fills a portrait card with a 16:9 trailer */
+.poster-art.has-video img,.chan-logo.has-video img{opacity:0}
+.poster-art .yt-mount iframe,.chan-logo .yt-mount iframe{min-width:0;min-height:0;width:266%;height:100%}
+.preview-video{opacity:0;transition:opacity .25s}
+.preview-video.on{opacity:1}
+
+/* search: why a row matched */
+.why{font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:0 2px 6px}
+.srch-live{flex:0 0 auto}

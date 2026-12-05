@@ -1,9 +1,32 @@
 'use strict';
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const { Xtream, request } = require('./lib/xtream');
 const { Store } = require('./lib/store');
 const { Epg } = require('./lib/epg');
+const tmdb = require('./lib/tmdb');
+
+/* TMDB key order: environment (CI and testing), then the key the user saved in
+   Settings, then one baked into the package at build time so an installed app
+   works with no setup step. */
+function bakedTmdbKey() {
+  const candidates = [
+    process.env.NOVA_TMDB_KEY_FILE,
+    process.resourcesPath ? path.join(process.resourcesPath, 'tmdb-key.txt') : null,
+    path.join(__dirname, 'tmdb-key.txt')
+  ].filter(Boolean);
+  for (const f of candidates) {
+    try {
+      const v = fs.readFileSync(f, 'utf8').trim();
+      if (v && !/^PLACEHOLDER/i.test(v)) return v;
+    } catch (e) {}
+  }
+  return '';
+}
+function tmdbKey() {
+  return process.env.NOVA_TMDB_KEY || store.getSecret('tmdbKey') || bakedTmdbKey();
+}
 
 let win = null;
 let store = null;
@@ -22,6 +45,24 @@ function createWindow() {
       spellcheck: false, backgroundThrottling: false
     }
   });
+  /* The renderer is a file:// page, so it sends no Referer, and YouTube's
+     embedded player rejects that with error 153. Give its requests a stable
+     origin so trailers can play inside the window. */
+  try {
+    const ses = win.webContents.session;
+    if (!ses.__novaReferer) {
+      ses.__novaReferer = true;
+      ses.webRequest.onBeforeSendHeaders(
+        { urls: ['*://*.youtube.com/*', '*://*.youtube-nocookie.com/*', '*://*.googlevideo.com/*'] },
+        (details, cb) => {
+          details.requestHeaders['Referer'] = 'https://nova.local/';
+          details.requestHeaders['Origin'] = 'https://nova.local';
+          cb({ requestHeaders: details.requestHeaders });
+        }
+      );
+    }
+  } catch (e) {}
+
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => win.show());
   win.on('closed', () => { win = null; });
@@ -117,7 +158,10 @@ ipcMain.handle('subs:fetch', async (_e, { url }) => {
 ipcMain.handle('epg:now-next', async (_e, { channelId }) => channelId ? epg.nowNext(String(channelId)) : { now: null, next: null });
 ipcMain.handle('epg:window', async (_e, { channelIds, from, to }) => {
   const out = {};
-  for (const id of channelIds || []) out[id] = epg.get(String(id), from, to);
+  // the renderer works in seconds; the guide store keeps milliseconds
+  const f = Number(from) < 1e11 ? Number(from) * 1000 : Number(from);
+  const t = Number(to) < 1e11 ? Number(to) * 1000 : Number(to);
+  for (const id of channelIds || []) out[id] = epg.get(String(id), f, t);
   return out;
 });
 ipcMain.handle('epg:status', async () => ({ fresh: epg.isFresh(), ts: epg.data.ts, channels: Object.keys(epg.data.channels).length }));
@@ -125,8 +169,105 @@ ipcMain.handle('epg:refresh', async () => epg.refresh(ensureSession().xtream.epg
 
 ipcMain.handle('lib:get', async () => store.getLibrary());
 ipcMain.handle('lib:set', async (_e, lib) => { store.setLibrary(lib); return true; });
-ipcMain.handle('settings:get', async () => store.getSettings());
-ipcMain.handle('settings:set', async (_e, s) => { store.setSettings(s); return store.getSettings(); });
+ipcMain.handle('settings:get', async () => {
+  const s = Object.assign({}, store.getSettings());
+  s.tmdbKeySet = store.hasSecret('tmdbKey');
+  return s;                       // the key itself never leaves the main process
+});
+ipcMain.handle('settings:set', async (_e, s) => {
+  const patch = Object.assign({}, s || {});
+  if ('tmdbKey' in patch) { store.setSecret('tmdbKey', patch.tmdbKey); delete patch.tmdbKey; }
+  store.setSettings(patch);
+  const out = Object.assign({}, store.getSettings());
+  out.tmdbKeySet = store.hasSecret('tmdbKey');
+  return out;
+});
+ipcMain.handle('trailer:find', async (_e, item) => {
+  const key = tmdbKey();
+  if (!key) return { available: false, reason: 'no-key' };
+  if (!item || !item.name) return { available: true, trailer: null };
+  // corroborate against the provider's own record for this exact title
+  let meta = { kind: item.kind, name: item.name, released: item.released, added: item.added };
+  try {
+    const s0 = ensureSession();
+    if (item.kind === 'movie') {
+      const r = await s0.xtream.call('get_vod_info', { vod_id: item.id });
+      const d = (r && r.info) || {};
+      meta = { kind: 'movie', name: d.name || item.name, released: d.releasedate || d.release_date || item.released, runtime: d.duration || '', cast: d.cast || d.actors || '', director: d.director || '' };
+    } else if (item.kind === 'series') {
+      const r = await s0.xtream.call('get_series_info', { series_id: item.id });
+      const d = (r && r.info) || {};
+      meta = { kind: 'series', name: d.name || item.name, released: d.releaseDate || d.releasedate || item.released, runtime: d.episode_run_time || '', cast: d.cast || '', director: d.director || '' };
+    }
+  } catch (e) { /* provider metadata unavailable: no corroboration, no trailer */ }
+  try {
+    const hit = await tmdb.lookup(key, meta);
+    return hit ? { available: true, trailer: hit } : { available: true, trailer: null };
+  } catch (e) {
+    return { available: true, trailer: null, error: e.message };
+  }
+});
+ipcMain.handle('trailer:test', async () => {
+  const key = tmdbKey();
+  if (!key) return { ok: false, error: 'No key set.' };
+  try { await tmdb.verify(key); return { ok: true }; }
+  catch (e) { return { ok: false, error: e.message || 'The key was refused.' }; }
+});
 ipcMain.handle('app:info', async () => ({ version: app.getVersion(), platform: process.platform, userData: app.getPath('userData') }));
 ipcMain.handle('open:external', async (_e, url) => { if (/^https?:/.test(url)) shell.openExternal(url); });
 ipcMain.handle('app:quit', async () => app.quit());
+
+/* Self-test: NOVA_SELFTEST=trailer mounts one known video id in the embedded
+   player and reports whether it reached a playing state. Written to stdout and
+   to a file so a Windows CI run can prove trailer playback on real hardware. */
+async function runSelfTest() {
+  const id = process.env.NOVA_SELFTEST_VIDEO || 'aqz-KE-bpKQ';
+  const t0 = Date.now();
+  let line;
+  let ok = false;
+  try {
+    const r = await win.webContents.executeJavaScript(`(async () => {
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:360px;z-index:99999;background:#000';
+      document.body.appendChild(host);
+      return await Trailer.selfTest(host, ${JSON.stringify(id)});
+    })()`, true);
+    ok = !!(r && r.playing);
+    line = 'NOVA SELFTEST trailer video=' + id + ' playing=' + (ok ? 'yes' : 'no')
+      + ' state=' + (r && r.state) + ' time=' + (r && r.time) + ' error=' + (r && r.error)
+      + ' ms=' + (Date.now() - t0);
+  } catch (e) {
+    line = 'NOVA SELFTEST trailer video=' + id + ' playing=no error=' + (e && e.message) + ' ms=' + (Date.now() - t0);
+  }
+  console.log(line);
+  try {
+    const f = path.join(app.getPath('userData'), 'selftest-trailer.txt');
+    fs.writeFileSync(f, line + '\n');
+    console.log('NOVA SELFTEST written to ' + f);
+  } catch (e) {}
+  app.exit(ok ? 0 : 1);
+}
+
+// Test hook: an external driver script can be loaded after the window exists (used by the automated playback check).
+if (process.env.NOVA_SELFTEST === 'trailer') {
+  let fired = false;
+  const tick = setInterval(() => {
+    if (fired) return;
+    if (win && win.webContents && !win.webContents.isLoading()) {
+      fired = true;
+      clearInterval(tick);
+      setTimeout(() => runSelfTest(), 2500);
+    }
+  }, 400);
+  setTimeout(() => {
+    if (fired) return;
+    fired = true;
+    clearInterval(tick);
+    console.log('NOVA SELFTEST trailer playing=no error=no-window');
+    app.exit(1);
+  }, 25000);
+}
+
+if (process.env.NOVA_E2E_DRIVER) {
+  try { require(process.env.NOVA_E2E_DRIVER); } catch (e) { console.error('e2e driver failed:', e && e.message); }
+}

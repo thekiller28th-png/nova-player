@@ -1,7 +1,7 @@
 'use strict';
 /* Nova - screens. */
 (function () {
-  const { $, $$, esc, fmtClock, fmtDur, initials, dayLabel, ICONS, App, posterCard, channelCard, artInner, skelRow, emptyState } = UI;
+  const { $, $$, esc, fmtClock, fmtDur, fmtLeft, isFinished, fmtRuntime, initials, dayLabel, ICONS, App, posterCard, channelCard, artInner, skelRow, emptyState } = UI;
   const API = window.API;
 
   const el = {};
@@ -62,26 +62,28 @@
   /* ---------------- home ---------------- */
   async function home() {
     const v = view('home');
-    v.innerHTML = `<div class="hero"><div class="hero-art"></div><div class="hero-glow"></div><div class="hero-sun"></div><div class="hero-land"></div><div class="hero-grain"></div><div class="hero-scrim"></div><div class="hero-body"><div class="eyebrow">Welcome back</div><h1>${esc(greeting())}</h1></div></div>
-      <div id="h-shelves" style="margin-top:6px">${skelRow(6)}</div>`;
+    v.innerHTML = `<div class="hero" id="hero"><div class="hero-body"><div class="eyebrow">Loading your library</div></div></div>
+      <div id="h-shelves" style="margin-top:8px">${skelRow(6)}</div>`;
     const [vod, live, series] = await Promise.all([
       API.vodStreams('').catch(() => []),
       API.liveStreams('').catch(() => []),
       API.seriesList('').catch(() => [])
     ]);
     App.data.vod = vod; App.data.live = live; App.data.series = series;
-    const featured = pickFeatured(vod, series);
-    if (featured) fillHero(v, featured);
+    const featured = pickFeaturedList(vod, series);
+    if (featured.length) await fillHero(v, featured[0]);
 
     const shelves = [];
-    const recent = App.library.recent.filter(r => r.kind !== 'live').slice(0, 14);
-    if (recent.length) shelves.push(shelf('Continue watching', recent.map(r => decorate(r)), 'recent'));
-    if (vod.length) shelves.push(shelf('New on the server', vod.slice().sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, 16), 'vod'));
+    const cont = continueList();
+    if (cont.length) shelves.push(continueShelf(cont));
+    if (vod.length) shelves.push(top10Shelf(vod));
+    if (vod.length) shelves.push(shelf('Trending now', vod.slice().sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, 18), 'vod'));
     if (live.length) shelves.push(channelShelf('Live now', live.slice(0, 12)));
-    if (series.length) shelves.push(shelf('Series', series.slice(0, 16), 'series'));
+    if (series.length) shelves.push(shelf('Series', series.slice(0, 18), 'series'));
     if (App.library.favorites.length) shelves.push(shelf('My list', App.library.favorites.map(f => decorate(f)), 'favs'));
     $('#h-shelves', v).innerHTML = shelves.join('') || emptyState('Nothing to show yet', 'Your provider returned an empty library.');
     bindEpgFor(v);
+    Billboard.init($('#hero', v), featured);
   }
   function greeting() {
     const h = new Date().getHours();
@@ -90,24 +92,213 @@
     if (h < 18) return 'Good afternoon';
     return 'Good evening';
   }
+  /* A short rotation of featured titles for the billboard: it plays one, and
+     when the trailer ends it moves to the next. */
+  function pickFeaturedList(vod, series) {
+    const pool = (vod || []).filter(m => m.art);
+    const out = [];
+    const seen = new Set();
+    for (let i = 0; i < pool.length && out.length < 5; i++) {
+      const m = pool[Math.floor(Math.random() * Math.min(pool.length, 20))];
+      if (!m || seen.has(String(m.id))) continue;
+      seen.add(String(m.id));
+      out.push(m);
+    }
+    if (!out.length) { const s0 = (series || [])[0]; if (s0) out.push(s0); }
+    if (!out.length && (vod || [])[0]) out.push(vod[0]);
+    return out;
+  }
   function pickFeatured(vod, series) {
     const pool = (vod || []).filter(m => m.art);
     if (pool.length) return pool[Math.floor(Math.random() * Math.min(pool.length, 12))];
     return (series || [])[0] || (vod || [])[0] || null;
   }
-  function fillHero(v, item) {
-    const art = $('.hero-art', v);
-    if (item.art) art.innerHTML = `<img src="${esc(item.art)}" alt="" onerror="this.remove()">`;
-    const plot = item.plot || '';
+  async function fillHero(v, item) {
+    let art = $('.hero-art', v);
+    if (!art) { art = document.createElement('div'); art.className = 'hero-art'; v.querySelector('.hero').prepend(art); }
+    let backdrop = item.backdrop || item.art || '';
+    let plot = item.plot || '', duration = '', genres = item.genre || '';
+    if (item.kind === 'movie') {
+      const info = await API.vodInfo(item.id).catch(() => null);
+      if (info) { backdrop = info.backdrop || info.art || backdrop; plot = info.plot || plot; duration = info.duration || ''; genres = info.genre || genres; }
+    }
+    const hasBackdrop = !!(item.backdrop || (item.kind === 'movie' && backdrop && backdrop !== item.art));
+    if (backdrop) art.innerHTML = `<img src="${esc(backdrop)}" alt="" onerror="this.remove()"${hasBackdrop ? '' : ' class="ambient"'}>`;
+    const meta = [];
+    if (item.rating) meta.push(`<span class="hero-score">${esc(String(item.rating))} rating</span>`);
+    const year = item.released ? String(item.released).slice(0, 4) : '';
+    if (year) meta.push(`<span>${esc(year)}</span>`);
+    const durTxt = fmtRuntime(duration); if (durTxt) meta.push(`<span>${esc(durTxt)}</span>`);
+    if (genres) meta.push(`<span>${esc(String(genres).split(',')[0])}</span>`);
+    meta.push('<span class="chip">HD</span>');
     $('.hero-body', v).innerHTML = `
-      <div class="eyebrow">${item.kind === 'series' ? 'Series' : 'Featured film'}</div>
+      <div class="eyebrow">${item.kind === 'series' ? 'Series' : 'Featured film'}${genres ? ' · ' + esc(String(genres).split(',')[0]) : ''}</div>
       <h1>${esc(item.name)}</h1>
-      <div class="meta">${item.released ? `<span>${esc(String(item.released).slice(0, 4))}</span><i></i>` : ''}${item.genre ? `<span>${esc(String(item.genre).split(',')[0])}</span><i></i>` : ''}${item.rating ? `<span>${esc(String(item.rating))} rating</span>` : ''}</div>
+      <div class="meta">${meta.join('<i></i>')}</div>
       ${plot ? `<p class="syn">${esc(plot)}</p>` : ''}
       <div class="cta">
         <button class="btn btn-primary" data-open="${esc(item.kind)}" data-id="${esc(item.id)}">${ICONS.play}<span style="width:8px"></span>Play</button>
-        <button class="btn btn-ghost" data-open-detail="${esc(item.kind)}" data-id="${esc(item.id)}">${ICONS.info}<span style="width:6px"></span>More info</button>
+        <button class="btn btn-ghost" data-open-detail="${esc(item.kind)}" data-id="${esc(item.id)}">${ICONS.info}<span style="width:7px"></span>More info</button>
+        <button class="btn btn-icon" data-fav="${esc(item.kind)}" data-id="${esc(item.id)}" title="My list">${ICONS.heart}</button>
       </div>`;
+  }
+  /* ---------------- billboard ---------------- */
+  /* Plays the featured title's trailer muted, rotates to the next featured
+     title when it ends, and tears the video down the moment the hero leaves the
+     screen or the user goes elsewhere. Nothing loads until the hero is visible. */
+  const Billboard = {
+    hero: null, items: [], idx: 0, io: null, timer: null, token: 0, visible: false, started: false,
+    init(hero, items) {
+      this.stop();
+      this.hero = hero || null;
+      this.items = items && items.length ? items : this.items;
+      if (this.hero && !this.hero.querySelector('.hero-audio')) {
+        const b = document.createElement('button');
+        b.className = 'hero-audio';
+        b.type = 'button';
+        b.setAttribute('aria-label', 'Sound');
+        b.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          Trailer.setUnmuted(!Trailer.unmuted());
+          this.paintAudio();
+        });
+        this.hero.appendChild(b);
+        this.audioBtn = b;
+        this.paintAudio();
+      }
+      if (!this.hero || !this.items.length) return;
+      if (typeof IntersectionObserver === 'undefined') return;
+      this.io = new IntersectionObserver((entries) => {
+        const vis = entries.some(e => e.isIntersecting);
+        this.visible = vis;
+        if (vis) this.kick(); else this.pause();
+      }, { threshold: 0.3 });
+      this.io.observe(this.hero);
+    },
+    kick() {
+      if (this.started || !this.visible || !this.hero) return;
+      this.started = true;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.play(), 1400);
+    },
+    pause() {
+      clearTimeout(this.timer);
+      this.timer = null;
+      this.started = false;
+      this.token++;
+      if (window.Trailer) Trailer.stop();
+      this.hideAudio();
+    },
+    paintAudio() {
+      const b = this.audioBtn || (this.hero && this.hero.querySelector('.hero-audio'));
+      if (!b) return;
+      const on = Trailer.unmuted();
+      b.classList.toggle('on', on);
+      b.innerHTML = (on ? ICONS.vol : ICONS.mute) + '<span>' + (on ? 'Sound on' : 'Muted') + '</span>';
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    },
+    showAudio() {
+      const b = this.audioBtn || (this.hero && this.hero.querySelector('.hero-audio'));
+      if (!b) return;
+      this.paintAudio();
+      b.classList.add('show');
+    },
+    hideAudio() {
+      const b = this.audioBtn || (this.hero && this.hero.querySelector('.hero-audio'));
+      if (b) b.classList.remove('show');
+    },
+    resume() { if (this.hero && this.visible && !this.started) this.kick(); },
+    async play() {
+      const item = this.items[this.idx];
+      if (!item || !this.hero || !this.visible) return;
+      if (window.P && P.open) return;
+      const tok = ++this.token;
+      const art = $('.hero-art', this.hero) || this.hero;
+      const h = await Trailer.play(art, item, {
+        muted: !Trailer.unmuted(),
+        maxSeconds: 24,
+        onEnd: () => { if (tok === this.token) this.next(); },
+        onFail: () => {}
+      });
+      if (tok !== this.token) return;
+      if (h) {
+        art.classList.remove('kenburns');
+        this.showAudio();
+      } else {
+        // no trailer: the still keeps moving instead of playing anything
+        art.classList.remove('has-video');
+        art.classList.add('kenburns');
+        this.hideAudio();
+      }
+    },
+    async next() {
+      if (!this.hero || !this.items.length) return;
+      this.idx = (this.idx + 1) % this.items.length;
+      const item = this.items[this.idx];
+      await fillHero(this.hero, item);
+      this.started = false;
+      this.play();
+    },
+    stop() {
+      clearTimeout(this.timer);
+      this.timer = null;
+      this.started = false;
+      this.visible = false;
+      this.token++;
+      if (this.io) { this.io.disconnect(); this.io = null; }
+      if (window.Trailer) Trailer.stop();
+      this.hideAudio();
+      this.hero = null;
+      this.audioBtn = null;
+    }
+  };
+
+  function continueList() {
+    const out = [];
+    const seen = new Set();
+    for (const key of Object.keys(App.library.progress || {})) {
+      const [kind, id] = key.split(':');
+      if (kind === 'live') continue;
+      const prog = App.library.progress[key];
+      if (!prog || !prog.dur || prog.pos >= prog.dur - 20) continue;
+      const pool = kind === 'movie' ? App.data.vod : App.data.series;
+      const item = (pool || []).find(x => String(x.id) === String(id));
+      if (!item) continue;
+      seen.add(key);
+      out.push({ item, prog });
+      if (out.length >= 8) break;
+    }
+    for (const r of App.library.recent || []) {
+      if (out.length >= 8) break;
+      const key = r.kind + ':' + r.id;
+      if (seen.has(key) || r.kind === 'live') continue;
+      const item = decorate(r);
+      if (!item || !item.name) continue;
+      seen.add(key);
+      out.push({ item, prog: App.getProgress(key) || null });
+    }
+    return out;
+  }
+  function continueShelf(list) {
+    const cards = list.filter(({ prog }) => !(prog && isFinished(prog.pos, prog.dur))).map(({ item, prog }) => {
+      const pct = prog && prog.dur ? Math.min(100, (prog.pos / prog.dur) * 100) : 0;
+      const left = prog ? fmtLeft(prog.pos, prog.dur) : '';
+      return `<article class="cw-tile" data-open="${esc(item.kind)}" data-id="${esc(item.id)}">
+        <div class="cw-art">${artInner(item)}${pct ? `<div class="cw-bar"><i style="width:${pct}%"></i></div>` : ''}</div>
+        <div class="cw-cap"><b>${esc(item.name)}</b>${left ? `<span>${esc(left)}</span>` : ''}</div>
+      </article>`;
+    }).join('');
+    if (!cards) return '';
+    return `<section class="shelf"><div class="shelf-head"><h2>Continue watching</h2><span class="more">${esc(App.user ? App.user.username : '')}</span></div><div class="row">${cards}</div></section>`;
+  }
+  function top10Shelf(vod) {
+    const cards = vod.slice(0, 10).map((m, i) => `<article class="t10-card" data-open="movie" data-id="${esc(m.id)}">
+      <span class="t10-num">${i + 1}</span>
+      <div class="t10-art">${artInner(m)}</div>
+      <div class="t10-cap"><b>${esc(m.name)}</b><span>${esc(m.rating ? String(m.rating) + ' rating' : '')}</span></div>
+    </article>`).join('');
+    return `<section class="shelf"><div class="shelf-head"><h2>Top 10 on your server today</h2><span class="more">Ranked by rating</span></div><div class="row t10-row">${cards}</div></section>`;
   }
   function decorate(f) {
     if (f.kind === 'movie') { const m = App.data.vod.find(x => String(x.id) === String(f.id)); return m || f; }
@@ -119,7 +310,7 @@
       <div class="row">${items.map(i => posterCard(i)).join('')}</div></section>`;
   }
   function channelShelf(title, items) {
-    return `<section class="shelf"><div class="shelf-head"><h2>${esc(title)}</h2><span class="more" data-goto="live">Open guide</span></div>
+    return `<section class="shelf"><div class="shelf-head"><h2>${esc(title)}</h2><span class="more" data-goto="live">All channels</span></div>
       <div class="row">${items.map(c => `<div style="width:230px;flex:0 0 auto">${channelCard(c)}</div>`).join('')}</div></section>`;
   }
 
@@ -137,21 +328,40 @@
       <div id="${name}-body">${items.length ? '' : emptyState('Nothing here yet', 'Pick another category, or your provider has none in this one.')}</div>`;
     renderGrid(name, filtered, cfg);
   }
+  const BATCH = 120;
+  /* Grids and the channel wall render in batches as you scroll instead of
+     building thousands of cards up front. A sentinel below the last card asks
+     for the next batch 1200px before it is needed. */
   function renderGrid(name, items, cfg) {
     const host = document.getElementById(name + '-body');
     if (!host) return;
     if (!items.length) { host.innerHTML = emptyState('Nothing here yet', 'Pick another category, or your provider has none in this one.'); return; }
-    if (cfg.type === 'channel') {
-      host.innerHTML = `<div class="channels-row">${items.slice(0, 400).map(c => channelCard(c)).join('')}</div>`;
-      if (items.length > 400) host.insertAdjacentHTML('beforeend', `<div style="text-align:center;padding:22px"><button class="btn btn-ghost" data-more="${name}">Load more</button></div>`);
-      host._items = items; host._shown = 400;
-      bindEpgFor(host);
-      return;
+    const channel = cfg.type === 'channel';
+    host.innerHTML = channel ? '<div class="channels-row"></div>' : '<div class="grid"></div>';
+    const box = host.firstElementChild;
+    const sentinel = document.createElement('div');
+    sentinel.className = 'more-sentinel';
+    host.appendChild(sentinel);
+    let shown = 0;
+    const add = (n) => {
+      const slice = items.slice(shown, shown + n);
+      if (!slice.length) return;
+      box.insertAdjacentHTML('beforeend', slice.map(i => channel ? channelCard(i) : posterCard(i)).join(''));
+      shown += slice.length;
+      if (channel) bindEpgFor(host);
+      if (window.UI && UI.Img) UI.Img.scan(box);
+    };
+    add(BATCH);
+    if (items.length > shown && typeof IntersectionObserver !== 'undefined') {
+      const io = new IntersectionObserver((es) => {
+        if (!es.some(e => e.isIntersecting)) return;
+        add(BATCH);
+        if (shown >= items.length) io.disconnect();
+      }, { rootMargin: '1200px 0px' });
+      io.observe(sentinel);
     }
-    host.innerHTML = `<div class="grid">${items.slice(0, 400).map(i => posterCard(i)).join('')}</div>`;
-    if (items.length > 400) host.insertAdjacentHTML('beforeend', `<div style="text-align:center;padding:22px"><button class="btn btn-ghost" data-more="${name}">Load more</button></div>`);
     host._items = items;
-    host._shown = 400;
+    host._shown = () => shown;
   }
 
   async function live() {
@@ -166,8 +376,9 @@
       <div id="live-list"></div>
       <section class="shelf" id="later"><div class="shelf-head"><h2>Later tonight</h2><span class="more">Coming up on your channels</span></div><div class="row" id="later-row"></div></section>`;
     const holder = document.createElement('div');
-    listScreenInto(holder, 'live', { title: 'Live TV', cats: 'liveCats', items: 'live', unit: 'channels', type: 'channel' });
+    holder.id = 'live-holder';
     $('#live-list', v).appendChild(holder);
+    listScreenInto(holder, 'live', { title: 'Live TV', cats: 'liveCats', items: 'live', unit: 'channels', type: 'channel' });
     bindEpgFor(v);
     fillBillboard(first);
     fillLater(v);
@@ -269,16 +480,21 @@
   /* ---------------- search ---------------- */
   function search(q) {
     const v = view('search');
-    const term = String(q || '').trim().toLowerCase();
-    if (!term) { v.innerHTML = emptyState('Search everything', 'Type a film, a show or a channel name in the box above.'); return; }
-    const hit = (list) => list.filter(i => String(i.name || '').toLowerCase().includes(term)).slice(0, 60);
-    const m = hit(App.data.vod), s = hit(App.data.series), l = hit(App.data.live);
-    const total = m.length + s.length + l.length;
-    v.innerHTML = `<div class="page-head"><div><h1>Search</h1><div class="sub">${total} result${total === 1 ? '' : 's'} for "${esc(q)}"</div></div></div>
-      ${m.length ? `<section class="shelf"><div class="shelf-head"><h2>Movies</h2></div><div class="row">${m.map(i => posterCard(i)).join('')}</div></section>` : ''}
-      ${s.length ? `<section class="shelf"><div class="shelf-head"><h2>Series</h2></div><div class="row">${s.map(i => posterCard(i)).join('')}</div></section>` : ''}
-      ${l.length ? `<section class="shelf"><div class="shelf-head"><h2>Channels</h2></div><div class="channels-row">${l.map(c => channelCard(c)).join('')}</div></section>` : ''}
-      ${total ? '' : emptyState('No matches', 'Nothing on your server matches that.')}`;
+    const raw = String(q || '').trim();
+    if (!raw) { v.innerHTML = emptyState('Search everything', 'Type a film, a show or a channel name in the box above.'); return; }
+    Search.ensure(App.data);
+    const res = Search.run(raw, { limit: 60 });
+    const by = (kind) => res.results.filter(r => r.entry.kind === kind);
+    const m = by('movie'), s = by('series'), l = by('live');
+    const total = res.total || 0;
+    const card = (r) => r.entry.kind === 'live'
+      ? `<div class="srch-live"><div class="why">${esc(r.why)}</div><div style="width:230px">${channelCard(r.entry.item)}</div></div>`
+      : posterCard(r.entry.item, { sub: r.why });
+    v.innerHTML = `<div class="page-head"><div><h1>Search</h1><div class="sub">${total} result${total === 1 ? '' : 's'} for "${esc(raw)}"${res.results.some(r => r.why === 'Close spelling') ? ' · including close spellings' : ''}</div></div></div>
+      ${m.length ? `<section class="shelf"><div class="shelf-head"><h2>Movies</h2></div><div class="row">${m.map(card).join('')}</div></section>` : ''}
+      ${s.length ? `<section class="shelf"><div class="shelf-head"><h2>Series</h2></div><div class="row">${s.map(card).join('')}</div></section>` : ''}
+      ${l.length ? `<section class="shelf"><div class="shelf-head"><h2>Channels</h2></div><div class="channels-row">${l.map(card).join('')}</div></section>` : ''}
+      ${total ? '' : emptyState('No matches', 'Nothing on your server matches that, even loosely.')}`;
     bindEpgFor(v);
   }
 
@@ -327,6 +543,15 @@
         <h3>Playback</h3>
         <div class="set-row"><div class="lbl">Preferred stream format<small>HLS plays smoother; MPEG-TS starts faster on some servers</small></div>
           <select class="select" id="s-format"><option value="m3u8" ${App.settings.streamFormat === 'm3u8' ? 'selected' : ''}>HLS (.m3u8)</option><option value="ts" ${App.settings.streamFormat === 'ts' ? 'selected' : ''}>MPEG-TS (.ts)</option></select></div>
+        <div class="set-row"><div class="lbl">Trailer source key<small>TMDB API key. A key baked into the installer at build time is used automatically; this field overrides it. Stored encrypted on this PC and never shown again.</small></div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input class="select" id="s-tmdb" type="password" spellcheck="false" autocomplete="off" placeholder="${App.settings.tmdbKeySet ? 'A key is set' : 'Paste your TMDB API key'}" style="width:250px">
+            <button class="btn btn-ghost" id="s-tmdb-test">Test</button>
+          </div>
+          <div id="s-tmdb-msg" style="font-size:11px;color:var(--dim);margin-top:6px"></div>
+        </div>
+        <div class="set-row"><div class="lbl">Preview on hover<small>Plays 20 seconds of the title, muted, when you hover a card. Uses one provider connection while it plays.</small></div>
+          <select class="select" id="s-preview"><option value="1" ${App.settings.preview !== false ? 'selected' : ''}>On</option><option value="0" ${App.settings.preview === false ? 'selected' : ''}>Off</option></select></div>
         <div class="set-row"><div class="lbl">Subtitle size<small>Percentage of the default</small></div>
           <select class="select" id="s-subsize">${[80, 90, 100, 115, 130, 150].map(n => `<option value="${n}" ${App.settings.subtitleSize === n ? 'selected' : ''}>${n}%</option>`).join('')}</select></div>
       </div>
@@ -344,6 +569,24 @@
       try { await API.epgRefresh(); App.toast('Guide updated'); settings(); } catch (err) { App.toast('Guide refresh failed'); }
       b.disabled = false;
     });
+    const tmdbBox = $('#s-tmdb');
+    if (tmdbBox) {
+      const msg = $('#s-tmdb-msg');
+      const testBtn = $('#s-tmdb-test');
+      testBtn.addEventListener('click', async () => {
+        const v = tmdbBox.value.trim();
+        if (!v) { msg.textContent = 'Paste a key first.'; return; }
+        testBtn.disabled = true; msg.textContent = 'Saving and testing...';
+        try {
+          await API.setSettings({ tmdbKey: v });
+          const r = await API.trailerTest();
+          msg.textContent = r && r.ok ? 'Key works.' : ('Key refused: ' + ((r && r.error) || 'no answer'));
+          if (r && r.ok) { tmdbBox.value = ''; tmdbBox.placeholder = 'A key is set'; }
+        } catch (e) { msg.textContent = 'Could not test: ' + (e.message || ''); }
+        testBtn.disabled = false;
+      });
+    }
+    $('#s-preview').addEventListener('change', (e) => { const on = e.target.value === '1'; App.settings.preview = on; API.setSettings({ preview: on }); if (!on) Preview.stop(); });
     $('#s-format').addEventListener('change', (e) => { App.settings.streamFormat = e.target.value; API.setSettings({ streamFormat: e.target.value }); });
     $('#s-subsize').addEventListener('change', (e) => { const n = Number(e.target.value); App.settings.subtitleSize = n; API.setSettings({ subtitleSize: n }); document.documentElement.style.setProperty('--sub-scale', n / 100); });
   }
@@ -375,15 +618,16 @@
             <h1>${esc(info.name)}</h1>
             <div class="detail-meta">
               ${info.released ? `<span>${esc(String(info.released).slice(0, 4))}</span><i></i>` : ''}
-              ${info.duration ? `<span>${esc(info.duration)}</span><i></i>` : ''}
+              ${fmtRuntime(info.duration) ? `<span>${esc(fmtRuntime(info.duration))}</span><i></i>` : ''}
               ${info.genre ? `<span>${esc(info.genre)}</span><i></i>` : ''}
               ${info.rating ? `<span class="chip">${esc(String(info.rating))} rating</span>` : ''}
             </div>
             <div class="cta">
               <button class="btn btn-primary" data-play="movie" data-id="${esc(id)}">${ICONS.play}<span style="width:8px"></span>${prog ? 'Resume' : 'Play'}</button>
+              <button class="btn btn-ghost" data-trailer="movie" data-id="${esc(id)}">${ICONS.play}<span style="width:6px"></span>Trailer</button>
               <button class="btn btn-ghost" data-fav="movie" data-id="${esc(id)}">${ICONS.heart}<span style="width:6px"></span>${App.isFav(item) ? 'In my list' : 'My list'}</button>
             </div>
-            ${prog && prog.dur ? `<div class="meta" style="margin-top:10px;color:var(--dim)">${fmtDur(prog.pos)} of ${fmtDur(prog.dur)} watched</div>` : ''}
+            ${prog && prog.dur ? `<div class="meta" style="margin-top:10px;color:var(--dim)">${esc(fmtLeft(prog.pos, prog.dur) || (isFinished(prog.pos, prog.dur) ? 'Watched' : fmtDur(prog.pos) + ' watched'))}</div>` : ''}
             ${info.plot ? `<p class="detail-plot">${esc(info.plot)}</p>` : ''}
             <div class="detail-facts">
               ${info.director ? `<div><b>Director</b> ${esc(info.director)}</div>` : ''}
@@ -412,6 +656,7 @@
             </div>
             <div class="cta">
               ${first.episodes.length ? `<button class="btn btn-primary" data-play="episode" data-id="${esc(first.episodes[0].id)}" data-season="${first.number}" data-series="${esc(id)}">${ICONS.play}<span style="width:8px"></span>Play S${first.number} E${first.episodes[0].num}</button>` : ''}
+              <button class="btn btn-ghost" data-trailer="series" data-id="${esc(id)}">${ICONS.play}<span style="width:6px"></span>Trailer</button>
               <button class="btn btn-ghost" data-fav="series" data-id="${esc(id)}">${ICONS.heart}<span style="width:6px"></span>${App.isFav(item) ? 'In my list' : 'My list'}</button>
             </div>
             ${info.plot ? `<p class="detail-plot">${esc(info.plot)}</p>` : ''}
@@ -437,9 +682,10 @@
       <div class="ep" data-play="episode" data-id="${esc(e.id)}" data-season="${esc(String(e.season))}" data-ep="${esc(String(e.num))}" data-name="${esc(e.name)}" data-series="${esc(seriesName || '')}">
         <div class="ep-thumb">${e.art ? `<img src="${esc(e.art)}" alt="" onerror="this.style.display='none'">` : ''}<div class="ep-num">${ICONS.play}</div></div>
         <div class="ep-info"><b>${esc(String(e.num) + '. ' + e.name)}</b><span>${esc(e.plot || '')}</span></div>
-        <div class="ep-dur">${esc(e.duration || '')}</div>
+        <div class="ep-dur">${esc(fmtRuntime(e.duration))}</div>
       </div>`).join('');
   }
 
+  window.Billboard = Billboard;
   window.Views = { Connect, Detail, home, live, movies, series, search, favs, settings, bindEpgFor, renderGrid, listScreen };
 })();

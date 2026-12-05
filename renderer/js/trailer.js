@@ -1,0 +1,222 @@
+'use strict';
+/* Nova - trailers.
+
+   One video plays at a time, anywhere in the app. Every entry point goes
+   through here: the home billboard, the trailer button on a card, the trailer
+   button on a detail page. Starting anything tears down whatever was playing.
+
+   Source order, silently: TMDB trailer (YouTube, embedded in this window) ->
+   the title's own opening seconds from the provider stream -> nothing (the
+   caller keeps its still backdrop). */
+(function () {
+  const { App } = UI;
+  const API = window.API;
+
+  let ytPromise = null;
+  function loadYT() {
+    if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
+    if (ytPromise) return ytPromise;
+    ytPromise = new Promise((resolve, reject) => {
+      let done = false;
+      const fail = () => { if (!done) { done = true; reject(new Error('youtube unavailable')); } };
+      window.onYouTubeIframeAPIReady = () => { if (!done) { done = true; resolve(window.YT); } };
+      const s = document.createElement('script');
+      s.src = 'https://www.youtube.com/iframe_api';
+      s.onerror = fail;
+      document.head.appendChild(s);
+      setTimeout(fail, 7000);
+    });
+    return ytPromise;
+  }
+
+  function teardown(handle) {
+    if (!handle) return;
+    try { if (handle.player && handle.player.destroy) handle.player.destroy(); } catch (e) {}
+    try { if (handle.hls) handle.hls.destroy(); } catch (e) {}
+    try { if (handle.mpeg) handle.mpeg.destroy(); } catch (e) {}
+    if (handle.video) {
+      try { handle.video.pause(); handle.video.removeAttribute('src'); handle.video.load(); } catch (e) {}
+    }
+    if (handle.node && handle.node.parentNode) handle.node.parentNode.removeChild(handle.node);
+    if (handle.timer) clearTimeout(handle.timer);
+  }
+
+  const Trailer = {
+    current: null,
+    modal: null,
+    lastError: '',
+
+    busy() { return !!(this.current || this.modal); },
+
+    /* Billboard sound: off on a fresh install, and once he turns it on it stays
+       on for the session and across launches. */
+    unmuted() { return App.settings.trailerAudio === 'on'; },
+    setUnmuted(on) {
+      App.settings.trailerAudio = on ? 'on' : 'off';
+      API.setSettings({ trailerAudio: App.settings.trailerAudio }).catch(() => {});
+      const h = this.current;
+      if (!h) return;
+      try {
+        if (h.player) { on ? h.player.unMute() : h.player.mute(); }
+        if (h.video) h.video.muted = !on;
+      } catch (e) {}
+    },
+
+    /* ---------- billboard / inline background playback ---------- */
+    stop() {
+      if (this.current) { teardown(this.current); this.current = null; }
+    },
+    stopAll() {
+      this.stop();
+      this.closeModal();
+    },
+
+    async play(host, item, opts) {
+      const o = opts || {};
+      this.stop();
+      if (!host || !item) return null;
+      if (window.P && P.open) return null;
+      if (window.Preview) Preview.stop();
+      const handle = { host, item, node: null, player: null, video: null, hls: null, mpeg: null, timer: null };
+      this.current = handle;
+
+      // 1. TMDB trailer
+      let found = null;
+      try {
+        const r = await API.trailerFind({ kind: item.kind, id: item.id, name: item.name, released: item.released, added: item.added });
+        if (r && r.trailer && r.trailer.key) found = r.trailer;
+        else if (r && r.reason) this.lastError = r.reason;
+        else if (r && r.error) this.lastError = r.error;
+      } catch (e) { this.lastError = e.message || 'lookup failed'; }
+      if (this.current !== handle) return null;
+
+      if (found) {
+        const ok = await this._youtube(handle, found.key, { muted: o.muted !== false, controls: !!o.controls, onEnd: o.onEnd, onFail: o.onFail });
+        if (ok) return handle;
+        if (this.current !== handle) return null;
+        console.info('[trailer] youtube unavailable or refused, using the stream opening');
+        teardown(handle.player ? { node: handle.node, player: handle.player } : { node: handle.node });
+        handle.node = null; handle.player = null;
+      }
+
+      // No confident trailer: no video at all. The caller keeps its still.
+      console.info('[trailer] no confident trailer for', item && item.name);
+      if (this.current === handle) this.current = null;
+      if (o.onFail) o.onFail();
+      return null;
+    },
+
+    /* Mounted by the hover preview too: one muted trailer in a card. */
+    async _youtube(handle, videoId, o) {
+      const YT = await loadYT().catch(() => null);
+      if (!YT) return false;
+      if (!o.standalone && this.current !== handle) return false;
+      const mount = document.createElement('div');
+      mount.className = 'yt-mount';
+      handle.host.appendChild(mount);
+      handle.node = mount;
+      let settled = false;
+      return new Promise((resolve) => {
+        const give = (ok) => { if (settled) return; settled = true; resolve(ok); };
+        try {
+          handle.player = new YT.Player(mount, {
+            videoId,
+            playerVars: {
+              autoplay: 1, mute: o.muted ? 1 : 0, controls: o.controls ? 1 : 0, modestbranding: 1,
+              rel: 0, playsinline: 1, iv_load_policy: 3, fs: 0, disablekb: o.controls ? 0 : 1,
+              origin: 'https://nova.local', widget_referrer: 'https://nova.local/'
+            },
+            events: {
+              onReady: (e) => {
+                try { o.muted ? e.target.mute() : e.target.unMute(); e.target.playVideo(); } catch (_) {}
+                handle.host.classList.add('has-video');
+              },
+              onStateChange: (e) => {
+                // 1 = playing: only now do we accept the trailer
+                if (e.data === 1) give(true);
+                if (e.data === 0 && o.onEnd) o.onEnd();
+              },
+              onError: (e) => { handle.ytError = e && e.data != null ? e.data : -1; give(false); }
+            }
+          });
+        } catch (e) { give(false); }
+        setTimeout(() => give(false), 9000);
+      });
+    },
+
+    /* ---------- modal ---------- */
+    async openModal(item) {
+      this.stopAll();
+      if (!item) return;
+      if (window.P && P.open) { P.close && P.close(); }
+      if (window.Preview) Preview.stop();
+      if (window.Billboard) Billboard.pause();
+
+      const wrap = document.createElement('div');
+      wrap.className = 'trailer-modal';
+      wrap.innerHTML = `<div class="tm-box">
+          <button class="tm-close" data-tm-close title="Close">${UI.ICONS.close}</button>
+          <div class="tm-stage"></div>
+          <div class="tm-cap"><b>${UI.esc(item.name || '')}</b><span>Trailer</span></div>
+        </div>`;
+      document.body.appendChild(wrap);
+      this.modal = { node: wrap, item, handle: null };
+      wrap.addEventListener('click', (e) => { if (e.target === wrap || e.target.closest('[data-tm-close]')) this.closeModal(); });
+      const onKey = (e) => { if (e.key === 'Escape') this.closeModal(); };
+      document.addEventListener('keydown', onKey, true);
+      wrap._onKey = onKey;
+
+      const stage = wrap.querySelector('.tm-stage');
+      const h = await this.play(stage, item, { muted: false, controls: true, maxSeconds: 90, onEnd: () => {} });
+      if (!h) {
+        // nothing playable: close quietly rather than show a broken player
+        console.info('[trailer] nothing playable for', item.name || item.id);
+        this.closeModal();
+      }
+    },
+
+    closeModal() {
+      const m = this.modal;
+      if (!m) return;
+      this.modal = null;
+      if (m.node._onKey) document.removeEventListener('keydown', m.node._onKey, true);
+      if (m.node.parentNode) m.node.parentNode.removeChild(m.node);
+      if (this.current && m.node.contains(this.current.host)) this.stop();
+      if (window.Billboard) Billboard.resume();
+    }
+  };
+
+  /* hover preview: the title's trailer, muted, in the card */
+  Trailer.previewInto = async function (host, item, opts) {
+    const o = opts || {};
+    if (!host || !item) return null;
+    const handle = { host, item, node: null, player: null, video: null, hls: null, mpeg: null, timer: null };
+    let found = null;
+    try {
+      const r = await API.trailerFind({ kind: item.kind, id: item.id, name: item.name, released: item.released, added: item.added });
+      if (r && r.trailer && r.trailer.key) found = r.trailer;
+    } catch (e) {}
+    if (!found) return null;
+    const ok = await this._youtube(handle, found.key, { muted: true, controls: false, standalone: true, onEnd: o.onEnd, onFail: o.onFail });
+    if (!ok) { teardown(handle); return null; }
+    if (o.maxSeconds) handle.timer = setTimeout(() => { if (o.onEnd) o.onEnd(); }, o.maxSeconds * 1000);
+    return handle;
+  };
+
+  Trailer.killHandle = function (h) { teardown(h); };
+
+  /* Used by NOVA_SELFTEST=trailer: mount one known video id and report whether
+     it actually reached a playing state, with YouTube's error code if it did
+     not. Nothing else in the app calls this. */
+  Trailer.selfTest = async function (host, videoId) {
+    const handle = { host, item: { name: 'selftest' }, node: null, player: null, ytError: null };
+    const ok = await this._youtube(handle, videoId, { muted: true, controls: false, standalone: true });
+    const p = handle.player;
+    let state = null, time = null;
+    try { state = p && p.getPlayerState ? p.getPlayerState() : null; } catch (e) {}
+    try { time = p && p.getCurrentTime ? p.getCurrentTime() : null; } catch (e) {}
+    return { playing: !!ok, state, time, error: handle.ytError };
+  };
+
+  window.Trailer = Trailer;
+})();

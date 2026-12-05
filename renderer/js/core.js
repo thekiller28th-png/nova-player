@@ -13,6 +13,46 @@
     const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
     return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
   }
+
+  /* time-left for Continue watching: "42m left", "1h 12m left".
+     Returns '' when the duration is unknown or the title is finished, so the
+     card shows nothing rather than a broken string. */
+  function fmtLeft(pos, dur) {
+    pos = Number(pos) || 0; dur = Number(dur) || 0;
+    if (!dur || !isFinite(dur) || dur <= 0) return '';
+    const rem = dur - pos;
+    if (!isFinite(rem) || rem <= 30) return '';
+    const m = Math.round(rem / 60);
+    if (m < 1) return 'under a minute left';
+    if (m < 60) return m + 'm left';
+    const h = Math.floor(m / 60), mm = m % 60;
+    return h + 'h' + (mm ? ' ' + mm + 'm' : '') + ' left';
+  }
+  function isFinished(pos, dur) {
+    pos = Number(pos) || 0; dur = Number(dur) || 0;
+    return !!dur && isFinite(dur) && dur - pos <= 30;
+  }
+  /* runtime from whatever the provider sends: "5400", "90", "5400 secs",
+     "01:30:00", "90 min". '' when it is missing or zero. */
+  function fmtRuntime(v) {
+    if (v == null || v === '') return '';
+    let mins = 0;
+    if (typeof v === 'number') mins = v > 1000 ? Math.round(v / 60) : v;
+    else {
+      const s = String(v).trim();
+      const hms = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+      if (hms) {
+        mins = hms[3] !== undefined ? Number(hms[1]) * 60 + Number(hms[2]) : Number(hms[1]) * 60 + Number(hms[2]);
+      } else {
+        const n = parseFloat(s.replace(/[^\d.]/g, ''));
+        if (isFinite(n)) mins = /sec/i.test(s) || n > 1000 ? Math.round(n / 60) : Math.round(n);
+      }
+    }
+    if (!mins || !isFinite(mins) || mins <= 0) return '';
+    if (mins < 60) return mins + ' min';
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return h + 'h' + (m ? ' ' + m + 'm' : '');
+  }
   function fmtClock(d) { return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
   function initials(name) {
     const words = String(name || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean);
@@ -63,7 +103,7 @@
     user: null,
     server: null,
     library: { favorites: [], recent: [], progress: {} },
-    settings: { streamFormat: 'm3u8', buffer: 30, subtitleSize: 100, autoPlayNext: true },
+    settings: { streamFormat: 'm3u8', buffer: 30, subtitleSize: 100, autoPlayNext: true, trailerAudio: 'off' },
     data: { liveCats: [], vodCats: [], seriesCats: [], live: [], vod: [], series: [] },
     filters: { live: '', vod: '', series: '' },
     loaded: false,
@@ -104,10 +144,71 @@
     }
   };
 
+
+  /* ---------- artwork loader ----------
+     Every poster, backdrop and channel logo goes through here. Two jobs:
+     1. nothing is requested until the card is near the viewport (IntersectionObserver,
+        700px margin), so a 3000-item grid only fetches what is on screen;
+     2. at most MAX images decode at once, so a fast scroll never queues a hundred
+        simultaneous decodes and drops frames. */
+  const Img = (() => {
+    const MAX = 6;
+    const queue = [];
+    let active = 0, ticking = false;
+    const io = typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(hit, { rootMargin: '700px 0px' })
+      : null;
+
+    function hit(entries) {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        io.unobserve(e.target);
+        queue.push(e.target);
+      }
+      pump();
+    }
+    function start(img) {
+      const url = img.dataset.src;
+      delete img.dataset.src;
+      if (!url) return;
+      let done = false;
+      const fin = () => {
+        if (done) return;
+        done = true;
+        active--;
+        pump();
+      };
+      img.addEventListener('load', fin, { once: true });
+      img.addEventListener('error', fin, { once: true });
+      active++;
+      img.src = url;
+      if (img.decode) img.decode().then(fin, () => {});
+    }
+    function pump() {
+      while (active < MAX && queue.length) start(queue.shift());
+    }
+    function scan(root) {
+      const list = (root || document).querySelectorAll('img[data-src]');
+      for (const img of list) { if (io) io.observe(img); else { queue.push(img); } }
+      if (!io) pump();
+    }
+    let raf = 0;
+    function schedule() {
+      if (raf) return;
+      raf = requestAnimationFrame(() => { raf = 0; scan(document); });
+    }
+    function watch() {
+      if (typeof MutationObserver === 'undefined') return;
+      new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+      scan(document);
+    }
+    return { scan, watch, pump, stats() { return { active, queued: queue.length }; } };
+  })();
+
   /* ---------- shared markup ---------- */
   function artInner(item, big) {
     if (item && item.art) {
-      return `<img src="${esc(item.art)}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='grid'"><div class="art-fallback" style="display:none"><span>${esc(initials(item.name))}</span></div>`;
+      return `<img data-src="${esc(item.art)}" alt="" decoding="async" onerror="this.style.display='none';this.nextElementSibling.style.display='grid'"><div class="art-fallback" style="display:none"><span>${esc(initials(item.name))}</span></div>`;
     }
     return `<div class="art-fallback"><span>${esc(initials(item && item.name))}</span></div>`;
   }
@@ -121,6 +222,7 @@
       <div class="poster-art">${artInner(item)}
         ${pct ? `<div style="position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.2)"><div style="height:100%;width:${pct}%;background:var(--accent)"></div></div>` : ''}
         <button class="fav-btn ${fav ? 'on' : ''}" data-fav="${esc(item.kind)}" data-id="${esc(item.id)}" title="${fav ? 'Remove from My list' : 'Add to My list'}">${ICONS.heart}</button>
+        <button class="tr-btn" data-trailer="${esc(item.kind)}" data-id="${esc(item.id)}" title="Play trailer">${ICONS.play}<span>Trailer</span></button>
       </div>
       <div class="poster-cap"><b>${esc(item.name)}</b><span>${esc(o.sub != null ? o.sub : sub)}</span></div>
     </article>`;
@@ -129,7 +231,7 @@
     const fav = App.isFav(ch);
     return `<article class="chan-card" data-open="live" data-id="${esc(ch.id)}">
       <div class="chan-logo ${ch.art ? '' : 'fallback'}">
-        ${ch.art ? `<img src="${esc(ch.art)}" alt="" loading="lazy" onerror="this.style.display='none';this.parentNode.classList.add('fallback');this.nextElementSibling.style.display='block'"><span class="mono" style="display:none">${esc(initials(ch.name))}</span>` : `<span class="mono">${esc(initials(ch.name))}</span>`}
+        ${ch.art ? `<img data-src="${esc(ch.art)}" alt="" decoding="async" onerror="this.style.display='none';this.parentNode.classList.add('fallback');this.nextElementSibling.style.display='block'"><span class="mono" style="display:none">${esc(initials(ch.name))}</span>` : `<span class="mono">${esc(initials(ch.name))}</span>`}
         <button class="fav-btn ${fav ? 'on' : ''}" data-fav="live" data-id="${esc(ch.id)}" title="My list">${ICONS.heart}</button>
       </div>
       <div class="chan-info">
@@ -143,5 +245,5 @@
   function skelRow(n) { return `<div class="loading-row">${Array.from({ length: n || 6 }, () => '<div class="skel"></div>').join('')}</div>`; }
   function emptyState(title, body) { return `<div class="empty"><h3>${esc(title)}</h3><p>${esc(body || '')}</p></div>`; }
 
-  window.UI = { $, $$, esc, pad, fmtDur, fmtClock, initials, dayLabel, ICONS, App, posterCard, channelCard, artInner, skelRow, emptyState };
+  window.UI = { $, $$, esc, pad, fmtDur, fmtLeft, isFinished, fmtRuntime, fmtClock, initials, dayLabel, ICONS, App, Img, posterCard, channelCard, artInner, skelRow, emptyState };
 })();

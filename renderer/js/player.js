@@ -27,6 +27,8 @@
       this.next = o.next || null;
       this.resume = o.resume || null;
       this.open = true;
+      if (window.Trailer) Trailer.stopAll();
+      if (window.Billboard) Billboard.pause();
       this.render();
       const host = this.host();
       host.classList.remove('hidden');
@@ -159,7 +161,15 @@
       this.recovering = false;
       const isTs = /\.ts(\?|$)/i.test(url) || ext === 'ts';
       const isM3u8 = /\.m3u8(\?|$)/i.test(url) || ext === 'm3u8';
-      video.volume = 1;
+      const savedVol = Number(App.settings.volume);
+      video.volume = Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 1 ? savedVol : 1;
+      if (!video._volBound) {
+        video._volBound = true;
+        video.addEventListener('volumechange', () => {
+          clearTimeout(video._volT);
+          video._volT = setTimeout(() => API.setSettings({ volume: Math.round(video.volume * 100) / 100 }).catch(() => {}), 600);
+        });
+      }
 
       if (isTs && window.mpegts && window.mpegts.isSupported()) {
         const p = window.mpegts.createPlayer({ type: 'mpegts', isLive: this.item.kind === 'live', url }, {
@@ -191,7 +201,7 @@
             return;
           }
           if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return; }
-          this.fail('This stream would not play', (data.details || '') + (data.response && data.response.code ? ' (HTTP ' + data.response.code + ')' : ''));
+          this.fail('This stream would not play', (data.details || '') + (data.response && data.response.code ? ' (HTTP ' + data.response.code + ')' : '') + ' [' + data.type + '] ' + (data.reason || ''));
         });
         hls.loadSource(url);
         hls.attachMedia(video);
@@ -212,6 +222,7 @@
       const hls = this.hls;
       this.tracks.audio = (hls && hls.audioTracks) ? hls.audioTracks.map((t, i) => ({ i, name: t.name || t.lang || 'Track ' + (i + 1), lang: t.lang })) : [];
       this.tracks.subs = (hls && hls.subtitleTracks) ? hls.subtitleTracks.map((t, i) => ({ i, name: t.name || t.lang || 'Subtitle ' + (i + 1), lang: t.lang })) : [];
+      if (!this._prefsApplied) { this._prefsApplied = true; this.applyTrackPrefs(); }
       if (this.tracks.audio.length > 1) $('#pl-audio', this.host()).style.color = 'var(--accent)';
       if (this.tracks.subs.length) $('#pl-cc', this.host()).style.color = 'var(--accent)';
     },
@@ -237,6 +248,7 @@
     },
 
     menu(kind) {
+      if (kind === 'audio' && this.hls) this.readTracks();
       const host = this.host();
       const old = $('.pl-menu', host);
       if (old) old.remove();
@@ -259,13 +271,30 @@
       }), 10);
     },
 
-    setAudio(i) {
+    trackKey() {
+      const it = this.item || {};
+      return it.series ? 'series:' + it.series : (it.kind || 'movie') + ':' + it.id;
+    },
+    rememberTrack(kind, value) {
+      const prefs = App.library.trackPrefs || (App.library.trackPrefs = {});
+      const k = this.trackKey();
+      prefs[k] = Object.assign({}, prefs[k], { [kind]: value });
+      App.persist();
+    },
+    applyTrackPrefs() {
+      const prefs = (App.library.trackPrefs || {})[this.trackKey()];
+      if (!prefs) return;
+      if (prefs.audio != null && this.tracks.audio[prefs.audio]) this.setAudio(prefs.audio, true);
+      if (prefs.sub != null && this.tracks.subs.length) this.setSubs(prefs.sub, true);
+    },
+    setAudio(i, quiet) {
       this.audioIdx = i;
       if (this.hls && this.hls.audioTracks && this.hls.audioTracks[i]) this.hls.audioTrack = i;
       const t = this.tracks.audio[i];
-      App.toast('Audio: ' + (t ? t.name : i));
+      this.rememberTrack('audio', i);
+      if (!quiet) App.toast('Audio: ' + (t ? t.name : i));
     },
-    setSubs(i) {
+    setSubs(i, quiet) {
       this.subsIdx = i;
       const video = $('#pl-video', this.host());
       const ext = this.tracks.subs.find(t => t.i === i && t.external);
@@ -282,7 +311,8 @@
         [...video.textTracks].forEach(t => t.mode = 'disabled');
         this.subsOn = false;
       }
-      App.toast(i < 0 ? 'Subtitles off' : 'Subtitles on');
+      this.rememberTrack('sub', i);
+      if (!quiet) App.toast(i < 0 ? 'Subtitles off' : 'Subtitles on');
     },
 
     syncToggle() {
@@ -347,6 +377,7 @@
     },
 
     fail(title, body) {
+      window.__novaErr = title + ' :: ' + (body || '');
       const host = this.host();
       const old = $('.pl-error', host);
       if (old) old.remove();
@@ -378,6 +409,142 @@
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     }
   };
+
+  /* ---------- hover preview ---------- */
+  /* 1. the title's trailer, muted, on a confident match: no provider connection;
+     2. otherwise a few seconds from a third of the way into the film itself,
+        muted, one connection, only when nothing else is streaming;
+     3. otherwise nothing at all: the poster stays still, no player element. */
+  const Preview = {
+    active: null, timer: null, failed: new Set(), pending: null, hls: null, mpeg: null,
+
+    enabled() { return App.settings.preview !== false; },
+
+    async start(item, host) {
+      this.stop();
+      if (!this.enabled() || P.open || !host || !item || !item.id) return;
+      if (window.Trailer && Trailer.busy()) return;         // one video at a time
+      const key = (item.kind || 'movie') + ':' + item.id;
+      if (this.failed.has(key)) return;
+      const box = host.querySelector('.poster-art') || host.querySelector('.chan-logo') || host;
+      if (!box) return;
+      this.pending = key;
+
+      const handle = await Trailer.previewInto(box, item, { maxSeconds: 20, onEnd: () => this.stop() });
+      if (this.pending !== key) { if (handle) Trailer.killHandle(handle); this.pending = null; return; }
+      if (handle) {
+        this.active = { key, handle, box, mode: 'trailer' };
+        this.timer = setTimeout(() => this.stop(), 20000);
+        return;
+      }
+
+      // no trailer: a few seconds from inside the film, if a connection is free
+      if (P.open || this.active) { this.pending = null; return; }
+      const v = document.createElement('video');
+      v.className = 'preview-video';
+      v.muted = true; v.playsInline = true; v.preload = 'auto';
+      box.appendChild(v);
+      this.active = { key, box, video: v, mode: 'seek' };
+      let url;
+      try {
+        const kind = item.kind === 'live' ? 'live' : item.kind === 'movie' ? 'movie' : 'series';
+        const ext = item.kind === 'live' ? (App.settings.streamFormat === 'ts' ? 'ts' : 'm3u8') : (item.ext || 'mp4');
+        url = await API.streamUrl(kind, item.id, ext);
+      } catch (e) { this.fail(key); return; }
+      if (this.pending !== key || !this.active || this.active.video !== v) { this.fail(key); return; }
+      if (this.attach(v, url, item)) {
+        this.timer = setTimeout(() => this.stop(), 12000);
+      }
+    },
+
+    /* Attach a stream, seek a third of the way in, and start. Returns false and
+       cleans up silently if the provider refuses. */
+    attach(v, url, item) {
+      const seekTo = (dur) => {
+        if (!isFinite(dur) || dur < 12) return;
+        const target = Math.round(dur / 3);
+        try { v.currentTime = target; } catch (e) {}
+        this.checkDark(v, target, dur);
+      };
+      v.addEventListener('loadedmetadata', () => seekTo(v.duration), { once: true });
+      v.addEventListener('error', () => this.fail(item.kind + ':' + item.id), { once: true });
+      v.addEventListener('playing', () => {
+        if (this.active && this.active.video === v) v.classList.add('on');
+      }, { once: true });
+      try {
+        if (/\.m3u8(\?|$)/i.test(url) && window.Hls && window.Hls.isSupported()) {
+          const hls = new window.Hls({ enableWorker: true, maxBufferLength: 8, manifestLoadingTimeOut: 6000 });
+          this.hls = hls;
+          hls.on(window.Hls.Events.ERROR, (_e, d) => { if (d.fatal) this.fail(item.kind + ':' + item.id); });
+          hls.loadSource(url);
+          hls.attachMedia(v);
+        } else if (/\.ts(\?|$)/i.test(url) && window.mpegts && window.mpegts.isSupported()) {
+          const mp = window.mpegts.createPlayer({ type: 'mpegts', isLive: item.kind === 'live', url }, { enableWorker: true, lazyLoad: false });
+          this.mpeg = mp;
+          mp.on(window.mpegts.Events.ERROR, () => this.fail(item.kind + ':' + item.id));
+          mp.attachMediaElement(v);
+          mp.load();
+        } else {
+          v.src = url;
+        }
+        const pr = v.play();
+        if (pr && pr.catch) pr.catch(() => {});
+      } catch (e) { this.fail(item.kind + ':' + item.id); return false; }
+      return true;
+    },
+
+    /* A mid-film seek can land on black or silent footage. Where the browser
+       lets us read pixels (same-origin or CORS streams), sample a few frames
+       and skip forward once if it is very dark. Most provider streams taint the
+       canvas, in which case we leave the seek where it is rather than guess. */
+    checkDark(v, target, dur) {
+      const sample = () => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = 32; c.height = 18;
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(v, 0, 0, 32, 18);
+          const d = ctx.getImageData(0, 0, 32, 18).data;
+          let sum = 0;
+          for (let i = 0; i < d.length; i += 4) sum += (d[i] + d[i + 1] + d[i + 2]) / 3;
+          return sum / (d.length / 4);
+        } catch (e) { return null; }
+      };
+      const run = () => {
+        const luma = sample();
+        if (luma === null || !this.active) return;   // tainted canvas: leave it
+        if (luma < 12) {
+          const next = Math.min(dur - 8, target + 20);
+          try { v.currentTime = next; } catch (e) {}
+        }
+      };
+      setTimeout(run, 900);
+    },
+
+    fail(key) {
+      this.failed.add(key);
+      this.stop();
+    },
+
+    stop() {
+      clearTimeout(this.timer); this.timer = null;
+      this.pending = null;
+      const a = this.active;
+      this.active = null;
+      if (a) {
+        if (a.handle) { try { Trailer.killHandle(a.handle); } catch (e) {} }
+        if (a.video) {
+          try { a.video.pause(); a.video.removeAttribute('src'); a.video.load(); } catch (e) {}
+          if (a.video.parentNode) a.video.parentNode.removeChild(a.video);
+        }
+        if (this.hls) { try { this.hls.destroy(); } catch (e) {} this.hls = null; }
+        if (this.mpeg) { try { this.mpeg.destroy(); } catch (e) {} this.mpeg = null; }
+        try { a.box.classList.remove('has-video'); } catch (e) {}
+      }
+      if (window.Billboard && !P.open) Billboard.resume();
+    }
+  };
+  window.Preview = Preview;
 
   window.Player = P;
 })();
