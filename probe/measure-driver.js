@@ -50,11 +50,14 @@ const PROBE = `(() => {
     shell: (document.getElementById('shell') || {}).className || '',
     view: view ? view.id : '',
     posters: n('#view-home .poster'), rows: n('#view-home .row'),
-    moviePosters: n('#view-movies .poster'),
+    moviePosters: n('#view-movies .poster'), liveCards: n('#view-live .chan-card'),
     detailOpen: !!document.querySelector('.detail-body'),
     playerOpen: !!document.querySelector('#pl-video'),
     searchVal: (document.getElementById('search-input') || {}).value || '',
     phOn: !!(ph && ph.classList.contains('on')),
+    phArtBg: (ph ? (getComputedStyle(ph.querySelector('.ph-art')).backgroundImage || '').slice(0, 90) : ''),
+    phStillBg: (ph ? (getComputedStyle(ph.querySelector('.ph-still')).backgroundImage || '').slice(0, 90) : ''),
+    phStillClass: (ph ? ph.querySelector('.ph-still').className : ''),
     ddOpen: !!(ddList && !ddList.hidden),
     ddOpts: n('#view-movies .dd-opt'),
     ddLabel: (document.querySelector('#view-movies .dd-label') || {}).textContent || '',
@@ -129,6 +132,6 @@ app.whenReady().then(async () => {
       s.firstWindow = seen.window; s.firstPoster = seen.firstPoster; s.rowsReady = seen.rowsReady;
       write('latest.json', s);
     }
-    await sleep(180);
+    await sleep(Number(process.env.PROBE_INTERVAL || 180));
   }
 }).catch((e) => line('timeline.log', 'driverFatal\t' + (e && e.message)));

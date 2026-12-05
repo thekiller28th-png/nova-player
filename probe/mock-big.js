@@ -1,0 +1,116 @@
+'use strict';
+/* A deliberately large mock provider: several thousand titles, so the probe can
+   time a launch and a grid against something closer to his real catalogue than
+   the twelve-title fixture. Test data only; no real provider data. */
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const PORT = Number(process.env.MOCK_PORT || 8100);
+const MEDIA = path.join(__dirname, '..', 'mock', 'media');
+const USER = 'test', PASS = 'test';
+const N_VOD = Number(process.env.MOCK_TITLES || 6000);
+const N_SERIES = Number(process.env.MOCK_SERIES || 400);
+const N_LIVE = Number(process.env.MOCK_CHANNELS || 300);
+const now = () => Math.floor(Date.now() / 1000);
+const art = (i) => '/art/poster' + ((i % 14) + 1) + '.png';
+const chanArt = (i) => '/art/chan' + ((i % 8) + 1) + '.png';
+
+const VOD_CATS = Array.from({ length: 8 }, (_, i) => ({ category_id: String(20 + i), category_name: 'Category ' + (i + 1), parent_id: 0 }));
+const SERIES_CATS = Array.from({ length: 4 }, (_, i) => ({ category_id: String(40 + i), category_name: 'Series ' + (i + 1), parent_id: 0 }));
+const LIVE_CATS = Array.from({ length: 4 }, (_, i) => ({ category_id: String(60 + i), category_name: 'Live ' + (i + 1), parent_id: 0 }));
+
+const VOD = Array.from({ length: N_VOD }, (_, i) => ({
+  num: i + 1, name: 'Title ' + String(i + 1).padStart(4, '0'), stream_type: 'movie', stream_id: 1000 + i,
+  stream_icon: art(i), rating: String((6 + (i % 40) / 10).toFixed(1)), rating_5based: 4,
+  added: String(now() - 86400 * (i % 900)), category_id: String(20 + (i % 8)),
+  container_extension: 'mp4', custom_sid: '', direct_source: ''
+}));
+const SERIES = Array.from({ length: N_SERIES }, (_, i) => ({
+  num: i + 1, name: 'Show ' + String(i + 1).padStart(3, '0'), series_id: 5000 + i, cover: art(i + 3),
+  plot: 'A mock series used to time a large catalogue.', cast: 'M. Okafor, L. Brandt', director: 'Ana Vidal',
+  genre: i % 2 ? 'Drama' : 'Crime', releaseDate: '2021-05-01', last_modified: String(now() - 86400),
+  rating: String(7 + (i % 10) / 10), rating_5based: 4, backdrop_path: [], youtube_trailer: '',
+  episode_run_time: '48', category_id: String(40 + (i % 4))
+}));
+const LIVE = Array.from({ length: N_LIVE }, (_, i) => ({
+  num: i + 1, name: 'Channel ' + String(i + 1).padStart(3, '0'), stream_type: 'live', stream_id: 9000 + i,
+  stream_icon: chanArt(i), epg_channel_id: 'ch' + ((i % 8) + 1), added: String(now() - 86400 * 30),
+  category_id: String(60 + (i % 4)), custom_sid: '', tv_archive: 0, direct_source: '', tv_archive_duration: 0
+}));
+
+function json(res, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) });
+  res.end(body);
+}
+function serveFile(req, res, file, type) {
+  let stat;
+  try { stat = fs.statSync(file); } catch (e) { res.writeHead(404); return res.end('not found'); }
+  const range = req.headers.range;
+  if (range) {
+    const m = /bytes=(\d*)-(\d*)/.exec(range) || [];
+    const start = m[1] ? Number(m[1]) : 0;
+    const end = m[2] ? Number(m[2]) : stat.size - 1;
+    res.writeHead(206, { 'Content-Type': type || 'application/octet-stream', 'Accept-Ranges': 'bytes',
+      'Content-Range': 'bytes ' + start + '-' + end + '/' + stat.size, 'Content-Length': end - start + 1 });
+    return fs.createReadStream(file, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { 'Content-Type': type || 'application/octet-stream', 'Content-Length': stat.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' });
+  fs.createReadStream(file).pipe(res);
+}
+
+const server = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://127.0.0.1:' + PORT);
+  const p = u.pathname, q = u.searchParams;
+
+  if (p === '/player_api.php') {
+    if (q.get('username') !== USER || q.get('password') !== PASS) return json(res, { user_info: { auth: 0, status: 'Disabled' } });
+    const action = q.get('action');
+    if (!action) return json(res, {
+      user_info: { username: USER, password: PASS, message: 'Welcome', auth: 1, status: 'Active', exp_date: '1893456000',
+        is_trial: '0', active_cons: '1', created_at: '1700000000', max_connections: '2', allowed_output_formats: ['m3u8', 'ts'] },
+      server_info: { url: '127.0.0.1', port: String(PORT), https_port: '', server_protocol: 'http', rtmp_port: '',
+        timezone: 'UTC', timestamp_now: now(), time_now: new Date().toISOString().slice(0, 19) }
+    });
+    const cat = q.get('category_id');
+    switch (action) {
+      case 'get_live_categories': return json(res, LIVE_CATS);
+      case 'get_live_streams': return json(res, cat ? LIVE.filter((s) => s.category_id === cat) : LIVE);
+      case 'get_vod_categories': return json(res, VOD_CATS);
+      case 'get_vod_streams': return json(res, cat ? VOD.filter((s) => s.category_id === cat) : VOD);
+      case 'get_series_categories': return json(res, SERIES_CATS);
+      case 'get_series': return json(res, cat ? SERIES.filter((s) => s.category_id === cat) : SERIES);
+      case 'get_vod_info': {
+        const m = VOD.find((x) => String(x.stream_id) === String(q.get('vod_id'))) || VOD[0];
+        return json(res, {
+          info: { movie_image: m.stream_icon, backdrop_path: [m.stream_icon],
+            plot: m.name + ' - a mock title in the large catalogue.', cast: 'M. Okafor, L. Brandt, S. Reyes',
+            director: 'Ana Vidal', genre: 'Drama', releasedate: '2024-05-01', duration: '01:30:00', rating: m.rating,
+            tmdb_id: '', subtitles: [{ language: 'English', url: '/subs/en.srt' }] },
+          movie_data: { stream_id: m.stream_id, name: m.name, added: m.added, category_id: m.category_id,
+            container_extension: 'mp4', custom_sid: '', direct_source: '' }
+        });
+      }
+      case 'get_series_info': {
+        const s = SERIES.find((x) => String(x.series_id) === String(q.get('series_id'))) || SERIES[0];
+        const episodes = { '1': [1, 2, 3].map((n) => ({ id: s.series_id + '1' + n, episode_num: n, title: 'Episode ' + n,
+          container_extension: 'mp4', custom_sid: '', added: String(now() - 86400), season: 1,
+          info: { plot: 'Episode ' + n, duration: '00:48:00', rating: 7.5, movie_image: '' }, direct_source: '' })) };
+        return json(res, { seasons: [{ season_number: 1, name: 'Season 1' }], info: s, episodes });
+      }
+      case 'get_short_epg': return json(res, { epg_listings: [] });
+      default: return json(res, []);
+    }
+  }
+  if (p === '/xmltv.php') {
+    res.writeHead(200, { 'Content-Type': 'application/xml' });
+    return res.end('<?xml version="1.0" encoding="UTF-8"?><tv></tv>');
+  }
+  if (p.startsWith('/art/')) return serveFile(req, res, path.join(MEDIA, 'art', path.basename(p)), 'image/png');
+  if (p.endsWith('.mp4')) return serveFile(req, res, path.join(MEDIA, 'movie.mp4'), 'video/mp4');
+  if (p === '/subs/en.srt') return serveFile(req, res, path.join(MEDIA, 'en.srt'), 'text/plain');
+  res.writeHead(404); res.end('not found');
+});
+
+server.listen(PORT, '127.0.0.1', () => console.log('big mock on ' + PORT + ': ' + N_VOD + ' films, ' + N_SERIES + ' series, ' + N_LIVE + ' channels'));
