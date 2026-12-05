@@ -61,7 +61,10 @@
           </div>
           <div class="pl-controls">
             <button class="pl-btn" id="pl-toggle">${ICONS.play}</button>
-            <button class="pl-btn stroke" id="pl-mute">${ICONS.vol}</button>
+            <div class="pl-vol" id="pl-vol">
+              <button class="pl-btn stroke" id="pl-mute" title="Mute (M)">${ICONS.vol}</button>
+              <input class="pl-vol-range" id="pl-volrange" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
+            </div>
             <span class="pl-time" id="pl-time">${isLive ? '' : '0:00 / 0:00'}</span>
             <span class="pl-live" id="pl-live" style="${isLive ? '' : 'display:none'}"><i></i>LIVE</span>
             <span class="spacer"></span>
@@ -90,7 +93,13 @@
       showUI();
       $('#pl-back', host).onclick = () => this.close();
       $('#pl-toggle', host).onclick = () => { video.paused ? video.play().catch(() => {}) : video.pause(); showUI(); };
-      $('#pl-mute', host).onclick = () => { video.muted = !video.muted; this.syncMute(); };
+      /* The mute button is the quick toggle and also opens the slider, so a
+         click never costs the user a second target to find. */
+      const volBox = $('#pl-vol', host), volRange = $('#pl-volrange', host);
+      $('#pl-mute', host).onclick = () => { this.toggleMute(); volBox.classList.add('open'); };
+      volBox.addEventListener('mouseleave', () => volBox.classList.remove('open'));
+      volRange.addEventListener('input', () => this.setVolume(Number(volRange.value) / 100));
+      volRange.addEventListener('focus', () => volBox.classList.add('open'));
       $('#pl-full', host).onclick = () => this.fullscreen();
       $('#pl-pip', host).onclick = async () => { try { document.pictureInPictureElement ? await document.exitPictureInPicture() : await video.requestPictureInPicture(); } catch (e) {} };
       $('#pl-cc', host).onclick = () => this.menu('subs');
@@ -139,9 +148,9 @@
           case ' ': case 'k': e.preventDefault(); video.paused ? video.play().catch(() => {}) : video.pause(); break;
           case 'ArrowRight': e.preventDefault(); if (isFinite(video.duration)) video.currentTime = Math.min(video.duration, video.currentTime + 10); break;
           case 'ArrowLeft': e.preventDefault(); if (isFinite(video.duration)) video.currentTime = Math.max(0, video.currentTime - 10); break;
-          case 'ArrowUp': e.preventDefault(); video.volume = Math.min(1, video.volume + 0.05); break;
-          case 'ArrowDown': e.preventDefault(); video.volume = Math.max(0, video.volume - 0.05); break;
-          case 'm': video.muted = !video.muted; this.syncMute(); break;
+          case 'ArrowUp': e.preventDefault(); this.setVolume(video.volume + 0.05); break;
+          case 'ArrowDown': e.preventDefault(); this.setVolume(video.volume - 0.05); break;
+          case 'm': this.toggleMute(); break;
           case 'f': this.fullscreen(); break;
           case 'c': this.menu('subs'); break;
           case 'a': this.menu('audio'); break;
@@ -160,12 +169,23 @@
       const isTs = /\.ts(\?|$)/i.test(url) || ext === 'ts';
       const isM3u8 = /\.m3u8(\?|$)/i.test(url) || ext === 'm3u8';
       const savedVol = Number(App.settings.volume);
-      video.volume = Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 1 ? savedVol : 1;
+      /* A saved zero is a muted session, not a reason to start silent: the last
+         level he actually chose is what comes back. */
+      const startVol = Number.isFinite(savedVol) ? (savedVol > 0 && savedVol <= 1 ? savedVol : this.lastLevel()) : 1;
+      video.volume = startVol;
+      if (Number.isFinite(savedVol) && savedVol > 0) App.settings.volumeLast = savedVol;
+      /* Put the slider where the sound actually is before the first paint, or a
+         restored 28% shows a thumb at 100. */
+      this.syncMute();
       if (!video._volBound) {
         video._volBound = true;
         video.addEventListener('volumechange', () => {
           clearTimeout(video._volT);
-          video._volT = setTimeout(() => API.setSettings({ volume: Math.round(video.volume * 100) / 100 }).catch(() => {}), 600);
+          if (video.volume > 0 && !video.muted) App.settings.volumeLast = video.volume;
+          video._volT = setTimeout(() => API.setSettings({
+            volume: Math.round(video.volume * 100) / 100,
+            volumeLast: Math.round((App.settings.volumeLast || video.volume) * 100) / 100
+          }).catch(() => {}), 600);
         });
       }
 
@@ -318,10 +338,41 @@
       const b = $('#pl-toggle', this.host());
       if (b) b.innerHTML = video.paused ? ICONS.play : ICONS.pause;
     },
+    /* The last level the user actually chose, so coming off zero restores it
+       instead of jumping to full. Kept in settings, so it survives a restart. */
+    lastLevel() {
+      const v = Number(App.settings.volumeLast);
+      return Number.isFinite(v) && v > 0 ? v : 0.7;
+    },
+    setVolume(level) {
+      const video = $('#pl-video', this.host());
+      if (!video) return;
+      const nv = Math.max(0, Math.min(1, level));
+      video.volume = nv;
+      video.muted = nv === 0;
+      if (nv > 0) App.settings.volumeLast = nv;
+      this.syncMute();
+    },
+    toggleMute() {
+      const video = $('#pl-video', this.host());
+      if (!video) return;
+      if (video.muted || video.volume === 0) {
+        video.muted = false;
+        if (video.volume === 0) video.volume = this.lastLevel();
+      } else {
+        App.settings.volumeLast = video.volume;
+        video.muted = true;
+      }
+      this.syncMute();
+    },
     syncMute() {
       const video = $('#pl-video', this.host());
       const b = $('#pl-mute', this.host());
-      if (b) b.innerHTML = video.muted || video.volume === 0 ? ICONS.mute : ICONS.vol;
+      const r = $('#pl-volrange', this.host());
+      if (b) b.innerHTML = VolIcon(video);
+      /* Muted shows the slider at zero: dragging it off zero is what brings the
+         sound back, and it comes back at the level the drag lands on. */
+      if (r) r.value = String(Math.round((video.muted ? 0 : video.volume) * 100));
     },
     syncTime() {
       const video = $('#pl-video', this.host());

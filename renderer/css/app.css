@@ -268,6 +268,18 @@ button{background:none;border:0;cursor:pointer}
 .pl-tip{position:absolute;bottom:26px;transform:translateX(-50%);background:rgba(0,0,0,.85);border:1px solid rgba(255,255,255,.14);padding:3px 7px;border-radius:4px;font-size:11px;opacity:0;pointer-events:none;white-space:nowrap}
 .pl-progress:hover .pl-tip{opacity:1}
 .pl-controls{display:flex;align-items:center;gap:6px;height:44px}
+/* Volume. The button is the quick toggle; the slider expands beside it on
+   hover, on click and when it takes keyboard focus, so the control row keeps
+   its width when the pointer is somewhere else. */
+.pl-vol{display:flex;align-items:center;flex:0 0 auto}
+.pl-vol-range{width:0;opacity:0;margin:0;padding:0;height:18px;-webkit-appearance:none;appearance:none;
+  background:transparent;cursor:pointer;transition:width .16s ease,opacity .16s ease,margin .16s ease}
+.pl-vol:hover .pl-vol-range,.pl-vol.open .pl-vol-range,.pl-vol-range:focus{width:84px;opacity:1;margin:0 10px 0 4px}
+.pl-vol-range:focus{outline:none}
+.pl-vol-range::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:rgba(255,255,255,.26)}
+.pl-vol-range::-webkit-slider-thumb{-webkit-appearance:none;width:11px;height:11px;margin-top:-4px;border-radius:50%;
+  background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.45)}
+.pl-vol-range:focus::-webkit-slider-thumb{box-shadow:0 0 0 3px rgba(226,178,115,.5)}
 .pl-controls .spacer{flex:1}
 .pl-btn{width:34px;height:34px;display:grid;place-items:center;border-radius:6px;color:#e6e9ed}
 .pl-btn:hover{background:rgba(255,255,255,.12)}

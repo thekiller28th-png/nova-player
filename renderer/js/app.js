@@ -626,7 +626,18 @@
       }
       if (act === 'mute') {
         const v = (window.Preview && Preview.active && Preview.active.video) || null;
-        if (v) { v.muted = !v.muted; b.innerHTML = v.muted ? ICONS.vol : ICONS.mute; }
+        if (v) {
+          /* Same three states and the same rule as the player: coming off mute
+             restores the level he last chose, never full volume. */
+          if (v.muted || v.volume === 0) {
+            v.muted = false;
+            if (v.volume === 0) { const last = Number(App.settings.volumeLast); v.volume = last > 0 ? last : 0.7; }
+          } else {
+            App.settings.volumeLast = v.volume;
+            v.muted = true;
+          }
+          b.innerHTML = VolIcon(v);
+        }
       }
     }
   };
