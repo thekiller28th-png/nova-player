@@ -35,6 +35,18 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
+      - name: Network reachability for the trailer test
+        shell: pwsh
+        run: |
+          foreach ($u in @('https://www.youtube.com/iframe_api','https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=aqz-KE-bpKQ&format=json','https://www.youtube-nocookie.com/iframe_api')) {
+            try {
+              $r = Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec 20
+              "reach $u -> $($r.StatusCode) $($r.RawContentLength) bytes" | Tee-Object -Append verify.txt | Write-Output
+            } catch {
+              "reach $u -> FAILED $($_.Exception.Message)" | Tee-Object -Append verify.txt | Write-Output
+            }
+          }
+
       - name: Trailer self-test on the built app
         shell: pwsh
         run: |
@@ -142,6 +154,7 @@ jobs:
           "uninstall ok" | Out-File -Append -Encoding utf8 verify.txt
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: nova-windows
           path: |
