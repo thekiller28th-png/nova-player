@@ -53,11 +53,6 @@
         <div class="pl-top">
           <button class="pl-btn stroke" id="pl-back" title="Back (Esc)">${ICONS.back}</button>
           <div class="pl-title"><b>${esc(it.name)}</b><span id="pl-sub2">${esc(it.subtitle || '')}</span></div>
-          <div class="pl-actions">
-            <button class="pl-btn stroke" id="pl-audio" title="Audio track">${ICONS.audio}</button>
-            <button class="pl-btn stroke" id="pl-cc" title="Subtitles (C)">${ICONS.cc}</button>
-            <button class="pl-btn stroke" id="pl-full" title="Fullscreen (F)">${ICONS.full}</button>
-          </div>
         </div>
         <div class="pl-bottom">
           <div class="pl-progress" id="pl-progress" ${isLive ? 'style="display:none"' : ''}>
@@ -72,6 +67,9 @@
             <span class="spacer"></span>
             <span class="pl-time" id="pl-quality"></span>
             <button class="pl-btn stroke" id="pl-pip" title="Picture in picture">${ICONS.grid}</button>
+            <button class="pl-btn stroke" id="pl-audio" title="Audio track">${ICONS.audio}</button>
+            <button class="pl-btn stroke" id="pl-cc" title="Subtitles (C)">${ICONS.cc}</button>
+            <button class="pl-btn stroke" id="pl-full" title="Fullscreen (F)">${ICONS.full}</button>
           </div>
         </div>`;
       this.wire();

@@ -464,7 +464,12 @@
     if (playBtn) {
       const kind = playBtn.dataset.play, id = playBtn.dataset.id;
       const season = playBtn.dataset.season, seriesId = playBtn.dataset.series || playBtn.dataset.seriesid;
-      await resolvePlay(kind, id, { seriesId, subtitle: season ? 'Season ' + season : '', seriesName: playBtn.dataset.name || '' });
+      /* The player's second line names the episode, as his does: S1 E2 with the
+         episode title after it, not just the season number. */
+      const epNum = playBtn.dataset.ep;
+      const epName = playBtn.dataset.epname || playBtn.dataset.name || '';
+      const sub = epNum ? ('S' + (season || 1) + ' E' + epNum + (epName ? ' · ' + epName : '')) : (season ? 'Season ' + season : '');
+      await resolvePlay(kind, id, { seriesId, subtitle: sub, seriesName: playBtn.dataset.name || '' });
       return;
     }
 
