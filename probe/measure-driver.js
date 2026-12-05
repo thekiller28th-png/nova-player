@@ -52,7 +52,10 @@ const PROBE = `(() => {
     ddOpts: n('#view-movies .dd-opt'),
     ddLabel: (document.querySelector('#view-movies .dd-label') || {}).textContent || '',
     clicks: window.__probeClicks || {},
+    posterClicks: window.__probePosterClicks || 0,
     winStates: window.__probeWinStates || 0,
+    winSeq: window.__probeWinSeq || [],
+    maxTitle: (document.querySelector('[data-win="max"]') || {}).title || '',
     rects: {
       max: r('[data-win="max"]'), min: r('[data-win="min"]'), close: r('[data-win="close"]'),
       search: r('#searchbox'), navHome: r('.nav [data-view="home"]'), navMovies: r('.nav [data-view="movies"]'),
@@ -79,9 +82,21 @@ const HOOK = `(() => { try {
       e.addEventListener('click', () => { window.__probeClicks[k] = (window.__probeClicks[k] || 0) + 1; }, true);
     }
   }
+  if (!window.__probeDocHooked) {
+    window.__probeDocHooked = 1;
+    window.__probePosterClicks = 0;
+    document.addEventListener('click', (e) => {
+      try { if (e.target && e.target.closest && e.target.closest('.poster')) window.__probePosterClicks++; } catch (er) {}
+    }, true);
+  }
   if (window.nova && window.nova.onWinState && !window.__probeWinHooked) {
     window.__probeWinHooked = 1;
-    window.nova.onWinState(() => { window.__probeWinStates = (window.__probeWinStates || 0) + 1; });
+    window.__probeWinSeq = [];
+    window.nova.onWinState((r) => {
+      window.__probeWinStates = (window.__probeWinStates || 0) + 1;
+      window.__probeWinSeq.push(!!(r && r.maximized));
+      if (window.__probeWinSeq.length > 12) window.__probeWinSeq.shift();
+    });
   }
 } catch (e) {} return true; })()`;
 
