@@ -30,6 +30,21 @@ jobs:
       - name: Install build tools
         run: npm install --no-audit --no-fund
 
+      - name: Generate the bundled trending snapshot
+        shell: pwsh
+        env:
+          TMDB_KEY: ${{ secrets.NOVA_TMDB_KEY }}
+        run: |
+          if (-not (Test-Path scripts\build-trending.js)) { throw 'scripts\build-trending.js is missing' }
+          node scripts\build-trending.js
+          if ($LASTEXITCODE -ne 0) { throw 'the trending generator failed' }
+          if (-not (Test-Path lib\data\trending.json)) { throw 'the generator wrote no lib\data\trending.json' }
+          $snap = Get-Content lib\data\trending.json -Raw | ConvertFrom-Json
+          $n = @($snap.entries).Count
+          "trending snapshot: $n entries, source $($snap.source), region $($snap.region)" | Out-File -Append -Encoding utf8 verify.txt
+          Write-Output "trending snapshot: $n entries"
+          if ($n -lt 20) { throw "the trending snapshot has only $n entries, refusing to ship it" }
+
       - name: Build Setup.exe and portable
         run: npx electron-builder --win nsis portable --x64 --publish never
         env:
@@ -48,6 +63,18 @@ jobs:
           Get-FileHash $setup.FullName -Algorithm SHA256 | ForEach-Object { "sha256 $($setup.Name): $($_.Hash)" } | Out-File -Append -Encoding utf8 verify.txt
           Get-FileHash $portable.FullName -Algorithm SHA256 | ForEach-Object { "sha256 $($portable.Name): $($_.Hash)" } | Out-File -Append -Encoding utf8 verify.txt
           Write-Output "artifact names ok: $($setup.Name) $($portable.Name)"
+
+      - name: Check the snapshot is inside the packaged app
+        shell: pwsh
+        run: |
+          $asar = Join-Path $PWD 'dist\win-unpacked\resources\app.asar'
+          if (-not (Test-Path $asar)) { throw 'app.asar missing from the built app' }
+          $out = node -e "const asar=require('@electron/asar');const b=asar.extractFile(process.argv[1],'lib/data/trending.json');const d=JSON.parse(b.toString());console.log(d.entries.length+'|'+d.source+'|'+d.region);" $asar
+          if ($LASTEXITCODE -ne 0) { throw 'lib/data/trending.json is not inside the packaged app' }
+          $parts = $out -split '\|'
+          "packaged trending snapshot: $($parts[0]) entries, source $($parts[1]), region $($parts[2])" | Out-File -Append -Encoding utf8 verify.txt
+          Write-Output "packaged trending snapshot: $($parts[0]) entries"
+          if ([int]$parts[0] -lt 20) { throw "the packaged snapshot has only $($parts[0]) entries" }
 
       - name: Check the key baked into the artifact
         shell: pwsh
