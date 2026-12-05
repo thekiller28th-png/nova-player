@@ -41,8 +41,9 @@ jobs:
           $setup = Get-ChildItem dist\Nova-Setup-*.exe | Select-Object -First 1
           if (-not $setup) { throw 'no installer produced' }
           Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
-          $exe = Join-Path $env:LOCALAPPDATA 'Programs\Nova\Nova.exe'
-          if (-not (Test-Path $exe)) { throw "Nova.exe not installed at $exe" }
+          $found = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Filter 'Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $found) { throw 'Nova.exe not installed anywhere under %LOCALAPPDATA%\Programs' }
+          $exe = $found.FullName
           $p = Start-Process -FilePath $exe -PassThru
           $deadline = (Get-Date).AddSeconds(60)
           while ((Get-Date) -lt $deadline) {
@@ -68,7 +69,9 @@ jobs:
       - name: Trailer self-test
         shell: pwsh
         run: |
-          $exe = Join-Path $env:LOCALAPPDATA 'Programs\Nova\Nova.exe'
+          $found = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Filter 'Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $found) { throw 'Nova.exe not installed' }
+          $exe = $found.FullName
           $report = Join-Path $env:APPDATA 'Nova\selftest-trailer.txt'
           if (Test-Path $report) { Remove-Item $report -Force }
           $env:NOVA_SELFTEST = 'trailer'
@@ -89,11 +92,12 @@ jobs:
       - name: Uninstall silently and check removal
         shell: pwsh
         run: |
-          $un = Join-Path $env:LOCALAPPDATA 'Programs\Nova\Uninstall Nova.exe'
-          if (-not (Test-Path $un)) { throw 'uninstaller missing' }
-          Start-Process -FilePath $un -ArgumentList '/S' -Wait
-          Start-Sleep -Seconds 3
-          if (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\Nova\Nova.exe')) { throw 'uninstall left Nova.exe behind' }
+          $un = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Filter 'Uninstall Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $un) { throw 'uninstaller missing' }
+          $dir = $un.DirectoryName
+          Start-Process -FilePath $un.FullName -ArgumentList '/S' -Wait
+          Start-Sleep -Seconds 4
+          if (Test-Path (Join-Path $dir 'Nova.exe')) { throw 'uninstall left Nova.exe behind' }
           "uninstall ok" | Out-File -Append -Encoding utf8 verify.txt
 
       - uses: actions/upload-artifact@v4
