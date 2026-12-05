@@ -1,0 +1,71 @@
+name: ui-probe
+# Drives the shipped installer on a real Windows desktop with real mouse and
+# keyboard input, and keeps the screenshots and the numbers. Dispatch only:
+# it never publishes anything.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the shipped installer from the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          New-Item -ItemType Directory -Force C:\probe\out | Out-Null
+          gh release download v1.0.0 --repo "${{ github.repository }}" --pattern 'Cinema-Setup-1.0.0.exe' --dir C:\probe --clobber
+          if (-not (Test-Path C:\probe\Cinema-Setup-1.0.0.exe)) { throw 'the installer did not download' }
+          $h = (Get-FileHash C:\probe\Cinema-Setup-1.0.0.exe -Algorithm SHA256).Hash.ToLower()
+          $n = (Get-Item C:\probe\Cinema-Setup-1.0.0.exe).Length
+          "installer: Cinema-Setup-1.0.0.exe $n bytes sha256 $h" | Out-File -Append -Encoding utf8 C:\probe\out\results.txt
+          Write-Output "installer $n bytes sha256 $h"
+          if ($n -ne 115473600) { throw "installer size changed: $n" }
+          if ($h -ne 'e51421b85fff24d01f31d547f2e43adf45cf0b7826519d0ea12be685a9e059a5') { throw "installer sha256 changed: $h" }
+
+      - name: Mock provider artwork and a playable file
+        shell: pwsh
+        run: |
+          node probe\make-media.js
+          if (-not (Test-Path mock\media\art\poster1.png)) { throw 'the artwork generator produced nothing' }
+          $ff = Get-Command ffmpeg -ErrorAction SilentlyContinue
+          if ($ff) {
+            ffmpeg -v error -y -f lavfi -i "testsrc2=size=1280x720:rate=25" -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 45 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac mock\media\movie.mp4
+            "ffmpeg: $($ff.Source)" | Out-File -Append -Encoding utf8 C:\probe\out\results.txt
+            "movie.mp4: $((Get-Item mock\media\movie.mp4).Length) bytes" | Out-File -Append -Encoding utf8 C:\probe\out\results.txt
+          } else {
+            'ffmpeg: missing on this runner, the player will have no stream' | Out-File -Append -Encoding utf8 C:\probe\out\results.txt
+          }
+
+      - name: Install silently
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath C:\probe\Cinema-Setup-1.0.0.exe -ArgumentList '/S' -Wait -PassThru
+          "installer exit code: $($p.ExitCode)" | Out-File -Append -Encoding utf8 C:\probe\out\results.txt
+          if ($p.ExitCode -ne 0) { throw "the installer exited $($p.ExitCode)" }
+          $deadline = (Get-Date).AddSeconds(90)
+          do {
+            $found = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Include 'Cinema.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) { break }
+            Start-Sleep -Seconds 2
+          } while ((Get-Date) -lt $deadline)
+          if (-not $found) { throw 'Cinema.exe was not installed' }
+          "installed: $($found.FullName)" | Out-File -Append -Encoding utf8 C:\probe\out\results.txt
+
+      - name: Drive the window with real input
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File probe\probe.ps1
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-probe
+          path: C:\probe\out\**
+          if-no-files-found: warn

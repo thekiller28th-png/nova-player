@@ -1,0 +1,111 @@
+'use strict';
+/* Passive measurement module for the UI probe.
+   main.js loads this when NOVA_E2E_DRIVER points at it. It never clicks, types
+   or dispatches DOM events: it only reads geometry and state out of the renderer
+   and counts the clicks that arrive, so the probe can drive the window with real
+   Win32 mouse and keyboard input and still know where the controls are and
+   whether a real click reached them. */
+const { app, BrowserWindow } = require('electron');
+const fs = require('fs');
+const path = require('path');
+
+const OUT = process.env.PROBE_OUT || 'C:\\probe\\out';
+try { fs.mkdirSync(OUT, { recursive: true }); } catch (e) {}
+const write = (n, o) => { try { fs.writeFileSync(path.join(OUT, n), JSON.stringify(o)); } catch (e) {} };
+const line = (n, s) => { try { fs.appendFileSync(path.join(OUT, n), s + '\r\n'); } catch (e) {} };
+
+/* The app logs its own boot marks through console.log; keep a timestamped copy. */
+const origLog = console.log;
+console.log = function (...a) {
+  try {
+    const s = a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ');
+    if (s.startsWith('NOVA T')) line('marks.log', Date.now() + '\t' + s);
+  } catch (e) {}
+  return origLog.apply(console, a);
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const seen = { started: Date.now(), window: null, firstPoster: null, rowsReady: null };
+
+const PROBE = `(() => {
+  const r = (sel) => { const e = document.querySelector(sel); if (!e) return null;
+    const b = e.getBoundingClientRect();
+    if (!b.width || !b.height) return null;
+    return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; };
+  const n = (sel) => document.querySelectorAll(sel).length;
+  const ph = document.querySelector('.ph');
+  const view = document.querySelector('.view.active, .view.on');
+  const ddList = document.querySelector('#view-movies .dd-list');
+  return {
+    ts: Date.now(),
+    dpr: window.devicePixelRatio, iw: window.innerWidth, ih: window.innerHeight,
+    boot: (document.getElementById('boot') || {}).className || '',
+    shell: (document.getElementById('shell') || {}).className || '',
+    view: view ? view.id : '',
+    posters: n('#view-home .poster'), rows: n('#view-home .row'),
+    moviePosters: n('#view-movies .poster'),
+    detailOpen: !!document.querySelector('.detail-body'),
+    playerOpen: !!document.querySelector('#pl-video'),
+    searchVal: (document.getElementById('search-input') || {}).value || '',
+    phOn: !!(ph && ph.classList.contains('on')),
+    ddOpen: !!(ddList && !ddList.hidden),
+    ddOpts: n('#view-movies .dd-opt'),
+    ddLabel: (document.querySelector('#view-movies .dd-label') || {}).textContent || '',
+    clicks: window.__probeClicks || {},
+    winStates: window.__probeWinStates || 0,
+    rects: {
+      max: r('[data-win="max"]'), min: r('[data-win="min"]'), close: r('[data-win="close"]'),
+      search: r('#searchbox'), navHome: r('.nav [data-view="home"]'), navMovies: r('.nav [data-view="movies"]'),
+      poster0: r('#view-home .poster'),
+      ph: r('.ph'), phPlay: r('.ph [data-ph="play"]'), phOpen: r('.ph [data-ph="open"]'),
+      detailPlay: r('[data-play="movie"]'), detailClose: r('[data-close-detail]'),
+      plBack: r('#pl-back'), plVideo: r('#pl-video'),
+      catBtn: r('#view-movies .cat-dd .dd-btn'), ddOpt0: r('#view-movies .dd-opt')
+    }
+  };
+})()`;
+
+/* Counts clicks that actually arrive on a control, so "the click never landed"
+   can be told apart from "the click landed and nothing happened". */
+const HOOK = `(() => { try {
+  const map = { max: '[data-win="max"]', plBack: '#pl-back', phPlay: '.ph [data-ph="play"]',
+                phOpen: '.ph [data-ph="open"]', catBtn: '#view-movies .cat-dd .dd-btn',
+                navMovies: '.nav [data-view="movies"]', navHome: '.nav [data-view="home"]' };
+  window.__probeClicks = window.__probeClicks || {};
+  for (const k in map) {
+    const e = document.querySelector(map[k]);
+    if (e && !e.__probeHooked) {
+      e.__probeHooked = 1;
+      e.addEventListener('click', () => { window.__probeClicks[k] = (window.__probeClicks[k] || 0) + 1; }, true);
+    }
+  }
+  if (window.nova && window.nova.onWinState && !window.__probeWinHooked) {
+    window.__probeWinHooked = 1;
+    window.nova.onWinState(() => { window.__probeWinStates = (window.__probeWinStates || 0) + 1; });
+  }
+} catch (e) {} return true; })()`;
+
+app.whenReady().then(async () => {
+  let w = null;
+  const t0 = Date.now();
+  while (Date.now() - t0 < 120000) {
+    w = BrowserWindow.getAllWindows()[0];
+    if (w) break;
+    await sleep(40);
+  }
+  if (!w) { line('timeline.log', 'noWindow'); return; }
+  seen.window = Date.now();
+  line('timeline.log', 'window\t' + seen.window);
+  for (;;) {
+    try { await w.webContents.executeJavaScript(HOOK, true); } catch (e) {}
+    let s = null;
+    try { s = await w.webContents.executeJavaScript(PROBE, true); } catch (e) { s = null; }
+    if (s) {
+      if (!seen.firstPoster && s.posters > 0) { seen.firstPoster = Date.now(); line('timeline.log', 'firstPoster\t' + seen.firstPoster + '\t' + s.posters); }
+      if (!seen.rowsReady && s.posters >= 12 && s.rows >= 3) { seen.rowsReady = Date.now(); line('timeline.log', 'rowsReady\t' + seen.rowsReady + '\t' + s.rows + '/' + s.posters); }
+      s.firstWindow = seen.window; s.firstPoster = seen.firstPoster; s.rowsReady = seen.rowsReady;
+      write('latest.json', s);
+    }
+    await sleep(180);
+  }
+}).catch((e) => line('timeline.log', 'driverFatal\t' + (e && e.message)));
