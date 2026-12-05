@@ -1,0 +1,49 @@
+/* Nova theme layer - fonts and tokens. Structure lives in app.css. */
+@font-face{font-family:'Inter';src:url('../assets/fonts/Inter-300_800-normal.woff2') format('woff2');font-weight:300 800;font-style:normal;font-display:swap}
+@font-face{font-family:'Playfair Display';src:url('../assets/fonts/PlayfairDisplay-400_700-normal.woff2') format('woff2');font-weight:400 700;font-style:normal;font-display:swap}
+@font-face{font-family:'Playfair Display';src:url('../assets/fonts/PlayfairDisplay-400_600-italic.woff2') format('woff2');font-weight:400 600;font-style:italic;font-display:swap}
+@font-face{font-family:'Space Grotesk';src:url('../assets/fonts/SpaceGrotesk-400_700-normal.woff2') format('woff2');font-weight:400 700;font-style:normal;font-display:swap}
+
+:root{
+  --bg:#06070a; --panel:#0f1116; --panel2:#15181e; --line:rgba(255,255,255,.075);
+  --text:#eef0f3; --muted:#969ca5; --dim:#6b717a;
+  --accent:#e0ad63; --accent-ink:#120d05;
+  --poster-w:172px; --poster-h:258px; --rail:88px; --gap:16px; --radius:8px;
+  --font:'Inter',-apple-system,'Segoe UI',system-ui,sans-serif;
+  --display:'Playfair Display',Georgia,serif;
+  --brand-font:'Space Grotesk','Inter',sans-serif;
+}
+.brand-word,.connect-card .wordmark,.boot-mark{font-family:var(--brand-font);letter-spacing:.42em}
+.hero h1,.detail-body h1{font-family:var(--display);font-weight:600;letter-spacing:-.012em}
+.hero h1{font-size:56px}
+.eyebrow{font-family:var(--brand-font);letter-spacing:.26em;font-weight:500}
+.page-head h1{font-family:var(--display);font-weight:600;font-size:27px;letter-spacing:-.01em}
+.shelf-head h2{font-family:var(--brand-font);font-size:14px;letter-spacing:.02em;font-weight:600}
+.hero{height:430px}
+.hero-body{padding:44px 50px}
+.detail-body h1{font-size:44px}
+.poster-art{border-radius:7px}
+.chan-logo{border-radius:7px}
+.grid{gap:22px 18px}
+
+/* live billboard + channel now/next progress + later tonight */
+.live-bill{position:relative;height:360px;margin:4px 0 26px;border-radius:12px;overflow:hidden;background:#0b0e13}
+.lb-art{position:absolute;inset:0}
+.lb-art img{width:100%;height:100%;object-fit:cover;opacity:.5;filter:blur(2px) saturate(1.05)}
+.lb-fade{position:absolute;inset:0;background:linear-gradient(to top,#07080b 2%,rgba(7,8,11,.7) 42%,rgba(7,8,11,.25) 100%),linear-gradient(94deg,#07080b 6%,rgba(7,8,11,.6) 44%,transparent 80%)}
+.lb-body{position:relative;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;padding:30px 40px}
+.lb-live{display:flex;align-items:center;gap:7px;font-size:10px;letter-spacing:.2em;color:#ff7b85;font-weight:600}
+.lb-live i{width:6px;height:6px;border-radius:50%;background:#ff4d5a;animation:pulse 1.6s infinite}
+.lb-body h1{font-family:var(--display);font-size:46px;line-height:1.02;font-weight:600;letter-spacing:-.02em;max-width:70%}
+.lb-meta{display:flex;align-items:center;gap:10px;font-size:12px;color:#b9bec6}
+.lb-meta i{width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.6}
+.lb-bar{width:340px;height:3px;background:rgba(255,255,255,.2);border-radius:2px;margin:2px 0 6px}
+.lb-bar i{display:block;height:100%;background:var(--accent);border-radius:2px}
+.chan-prog{height:2px;background:rgba(255,255,255,.14);margin-top:7px;border-radius:2px;overflow:hidden}
+.chan-prog i{display:block;height:100%;width:0;background:var(--accent)}
+.later-card{width:250px;flex:0 0 auto;display:flex;gap:12px;padding:12px;border-radius:8px;background:rgba(255,255,255,.035);border:1px solid var(--line);cursor:pointer}
+.later-card:hover{background:rgba(255,255,255,.07)}
+.later-time{font-size:11px;color:var(--accent);font-variant-numeric:tabular-nums;padding-top:2px}
+.later-txt{display:flex;flex-direction:column;gap:3px;min-width:0}
+.later-txt b{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.later-txt span{font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

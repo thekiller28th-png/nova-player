@@ -1,0 +1,176 @@
+'use strict';
+/* Nova - Xtream data layer. Normalises provider payloads and caches lists in memory. */
+(function () {
+  const nova = window.nova;
+  const cache = new Map();
+  const TTL = 10 * 60 * 1000;
+
+  function pick(obj, keys, dflt) {
+    for (const k of keys) {
+      const v = obj[k];
+      if (v !== undefined && v !== null && String(v).trim() !== '' && String(v) !== '0' || (v === 0 && dflt === undefined)) return v;
+    }
+    return dflt;
+  }
+  function num(v, d) { const n = Number(v); return Number.isFinite(n) ? n : d; }
+  function absArt(v) { const s = String(v || '').trim(); return /^https?:\/\//i.test(s) ? s : ''; }
+
+  async function cached(key, fn) {
+    const hit = cache.get(key);
+    if (hit && Date.now() - hit.ts < TTL) return hit.val;
+    const val = await fn();
+    cache.set(key, { ts: Date.now(), val });
+    return val;
+  }
+  function clearCache(prefix) {
+    for (const k of [...cache.keys()]) if (!prefix || k.startsWith(prefix)) cache.delete(k);
+  }
+
+  const API = {
+    clearCache,
+    // ---- auth
+    connect: (p) => nova.connect(p),
+    autoConnect: () => nova.autoConnect(),
+    logout: () => nova.logout(),
+    user: () => nova.user(),
+
+    // ---- live
+    liveCategories: () => cached('liveCats', async () => {
+      const r = await nova.call('get_live_categories');
+      return (Array.isArray(r) ? r : []).map(c => ({ id: String(c.category_id), name: c.category_name || 'Unnamed' }));
+    }),
+    liveStreams: (catId) => cached('live:' + (catId || 'all'), async () => {
+      const r = await nova.call('get_live_streams', catId ? { category_id: catId } : undefined);
+      return (Array.isArray(r) ? r : []).map(s => ({
+        kind: 'live',
+        id: String(s.stream_id),
+        name: s.name || 'Channel',
+        num: num(s.num, 0),
+        catId: String(s.category_id || ''),
+        art: absArt(s.stream_icon),
+        epgId: s.epg_channel_id ? String(s.epg_channel_id) : '',
+        archive: String(s.tv_archive) === '1',
+        ext: 'm3u8'
+      }));
+    }),
+
+    // ---- movies
+    vodCategories: () => cached('vodCats', async () => {
+      const r = await nova.call('get_vod_categories');
+      return (Array.isArray(r) ? r : []).map(c => ({ id: String(c.category_id), name: c.category_name || 'Unnamed' }));
+    }),
+    vodStreams: (catId) => cached('vod:' + (catId || 'all'), async () => {
+      const r = await nova.call('get_vod_streams', catId ? { category_id: catId } : undefined);
+      return (Array.isArray(r) ? r : []).map(s => ({
+        kind: 'movie',
+        id: String(s.stream_id),
+        name: s.name || 'Untitled',
+        catId: String(s.category_id || ''),
+        art: absArt(s.stream_icon),
+        rating: num(s.rating, 0),
+        added: num(s.added, 0),
+        ext: s.container_extension || 'mp4'
+      }));
+    }),
+    vodInfo: (id) => cached('vodinfo:' + id, async () => {
+      const r = await nova.call('get_vod_info', { vod_id: id });
+      const info = (r && r.info) || {};
+      const md = (r && r.movie_data) || {};
+      return {
+        id: String(id),
+        name: pick(info, ['name'], md.name) || 'Untitled',
+        art: absArt(pick(info, ['movie_image', 'cover_big'], md.stream_icon)),
+        backdrop: absArt(pick(info, ['backdrop_path', 'movie_image'], '')),
+        plot: pick(info, ['plot', 'description'], ''),
+        cast: pick(info, ['cast', 'actors'], ''),
+        director: pick(info, ['director'], ''),
+        genre: pick(info, ['genre'], ''),
+        released: pick(info, ['releasedate', 'release_date'], ''),
+        duration: pick(info, ['duration'], ''),
+        rating: num(pick(info, ['rating'], 0), 0),
+        ext: md.container_extension || 'mp4',
+        subs: Array.isArray(info.subtitles) ? info.subtitles.map(x => ({ label: x.language || x.lang || 'Subtitle', lang: x.language || x.lang || '', url: x.url || x.src || '' })).filter(x => x.url) : [],
+        tmdb: pick(info, ['tmdb_id'], '')
+      };
+    }),
+
+    // ---- series
+    seriesCategories: () => cached('seriesCats', async () => {
+      const r = await nova.call('get_series_categories');
+      return (Array.isArray(r) ? r : []).map(c => ({ id: String(c.category_id), name: c.category_name || 'Unnamed' }));
+    }),
+    seriesList: (catId) => cached('series:' + (catId || 'all'), async () => {
+      const r = await nova.call('get_series', catId ? { category_id: catId } : undefined);
+      return (Array.isArray(r) ? r : []).map(s => ({
+        kind: 'series',
+        id: String(s.series_id),
+        name: s.name || 'Untitled',
+        catId: String(s.category_id || ''),
+        art: absArt(pick(s, ['cover', 'stream_icon'], '')),
+        backdrop: absArt(pick(s, ['backdrop_path'], '')),
+        plot: pick(s, ['plot'], ''),
+        rating: num(pick(s, ['rating'], 0), 0),
+        released: pick(s, ['releaseDate'], ''),
+        genre: pick(s, ['genre'], '')
+      }));
+    }),
+    seriesInfo: (id) => cached('seriesinfo:' + id, async () => {
+      const r = await nova.call('get_series_info', { series_id: id });
+      const info = (r && r.info) || {};
+      const epsRaw = (r && r.episodes) || {};
+      const seasons = [];
+      const keys = Object.keys(epsRaw).sort((a, b) => num(a, 0) - num(b, 0));
+      for (const k of keys) {
+        const list = Array.isArray(epsRaw[k]) ? epsRaw[k] : [];
+        seasons.push({
+          number: num(k, seasons.length + 1),
+          episodes: list.map(e => ({
+            kind: 'episode',
+            id: String(e.id),
+            name: e.title || ('Episode ' + (e.episode_num || '')),
+            num: num(e.episode_num, 0),
+            season: num(e.season, num(k, 1)),
+            ext: e.container_extension || 'mp4',
+            art: absArt((e.info && (e.info.movie_image || e.info.cover_big)) || ''),
+            plot: (e.info && (e.info.plot || e.info.overview)) || '',
+            duration: (e.info && (e.info.duration || e.info.episode_run_time)) || '',
+            rating: num(e.info && e.info.rating, 0)
+          }))
+        });
+      }
+      return {
+        id: String(id),
+        name: pick(info, ['name'], 'Untitled'),
+        art: absArt(pick(info, ['cover', 'movie_image'], '')),
+        backdrop: absArt(pick(info, ['backdrop_path'], '')),
+        plot: pick(info, ['plot'], ''),
+        cast: pick(info, ['cast'], ''),
+        director: pick(info, ['director'], ''),
+        genre: pick(info, ['genre'], ''),
+        released: pick(info, ['releaseDate', 'releasedate'], ''),
+        rating: num(pick(info, ['rating'], 0), 0),
+        seasons
+      };
+    }),
+
+    // ---- epg helpers
+    shortEpg: (channelId) => nova.call('get_short_epg', { stream_id: channelId, limit: 6 }).catch(() => null),
+    nowNext: (epgId) => nova.epgNowNext(epgId),
+    epgWindow: (ids, from, to) => nova.epgWindow(ids, from, to),
+    epgStatus: () => nova.epgStatus(),
+    epgRefresh: () => nova.epgRefresh(),
+
+    // ---- streams
+    streamUrl: (kind, id, ext) => nova.streamUrl(kind, id, ext),
+    subtitles: (url) => nova.subs(url),
+
+    // ---- library
+    getLibrary: () => nova.getLibrary(),
+    setLibrary: (l) => nova.setLibrary(l),
+    getSettings: () => nova.getSettings(),
+    setSettings: (s) => nova.setSettings(s),
+    info: () => nova.info()
+  };
+
+  window.API = API;
+})();

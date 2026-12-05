@@ -1,0 +1,147 @@
+'use strict';
+/* Nova - helpers, icons, shared state. */
+(function () {
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => [...(root || document).querySelectorAll(sel)];
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function fmtDur(sec) {
+    sec = Math.max(0, Math.round(Number(sec) || 0));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+  }
+  function fmtClock(d) { return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+  function initials(name) {
+    const words = String(name || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return '?';
+    if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+    return (words[0][0] + words[1][0]).toUpperCase();
+  }
+  function dayLabel(ts) {
+    const d = new Date(ts * 1000);
+    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  const ICONS = {
+    play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.5v14H7zm6.5 0H17v14h-3.5z"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4.5 4.5L19 7"/></svg>',
+    star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m12 4 2.5 5.2 5.5.8-4 3.9 1 5.6-5-2.8-5 2.8 1-5.6-4-3.9 5.5-.8z"/></svg>',
+    heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 20s-7-4.4-7-9.2A3.8 3.8 0 0 1 12 8a3.8 3.8 0 0 1 7 2.8C19 15.6 12 20 12 20z"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="8.2"/><path d="M12 11v5.5M12 7.9v.1"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    chevL: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 6-6 6 6 6"/></svg>',
+    chevR: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 6 6 6-6 6"/></svg>',
+    vol: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4zM15.5 9a4 4 0 0 1 0 6"/><path d="M17.8 6.4a7.6 7.6 0 0 1 0 11.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+    mute: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4z"/><path d="m16 9.5 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+    full: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+    exitFull: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
+    cc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M10 10.5a2.4 2.4 0 1 0 0 3M16.5 10.5a2.4 2.4 0 1 0 0 3"/></svg>',
+    audio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 14V10M8 17V7M12 19V5M16 16V8M20 13v-2"/></svg>',
+    tv: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="12" rx="2"/><path d="m8 3 4 4 4-4"/></svg>',
+    film: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M8 4.5v15M16 4.5v15M3 12h18"/></svg>',
+    series: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="5" width="13" height="10" rx="1.6"/><path d="M6 19h13M16 8h5v10.5a1.5 1.5 0 0 1-1.5 1.5H16z"/></svg>',
+    grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="7" height="7" rx="1.4"/><rect x="13" y="4" width="7" height="7" rx="1.4"/><rect x="4" y="13" width="7" height="7" rx="1.4"/><rect x="13" y="13" width="7" height="7" rx="1.4"/></svg>',
+    list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 7h12M8 12h12M8 17h12M4 7h.1M4 12h.1M4 17h.1"/></svg>',
+    guide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="3.1"/><path d="M12 3.5v2.2M12 18.3v2.2M4.9 7.9l1.9 1.1M17.2 15l1.9 1.1M4.9 16.1l1.9-1.1M17.2 9l1.9-1.1"/></svg>',
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6 4 12l6 6M4 12h16"/></svg>',
+    refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 7h14M9 7V5h6v2M7 7l.8 12h8.4L17 7"/></svg>',
+    external: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5M19 5l-8 8M11 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/></svg>',
+    logo: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 17V7.6h2.1L15 14V7.6h2V17h-2.1L9 10.5V17z"/></svg>'
+  };
+
+  /* ---------- shared state ---------- */
+  const App = {
+    view: 'home',
+    user: null,
+    server: null,
+    library: { favorites: [], recent: [], progress: {} },
+    settings: { streamFormat: 'm3u8', buffer: 30, subtitleSize: 100, autoPlayNext: true },
+    data: { liveCats: [], vodCats: [], seriesCats: [], live: [], vod: [], series: [] },
+    filters: { live: '', vod: '', series: '' },
+    loaded: false,
+    saveTimer: null,
+
+    favKey(item) { return item.kind + ':' + item.id; },
+    isFav(item) { return this.library.favorites.some(f => f.kind === item.kind && String(f.id) === String(item.id)); },
+    toggleFav(item) {
+      const k = this.favKey(item);
+      const i = this.library.favorites.findIndex(f => this.favKey(f) === k);
+      if (i >= 0) this.library.favorites.splice(i, 1);
+      else this.library.favorites.unshift({ kind: item.kind, id: String(item.id), name: item.name, art: item.art || '', ext: item.ext || '', epgId: item.epgId || '' });
+      this.persist();
+      return i < 0;
+    },
+    addRecent(item) {
+      const k = this.favKey(item);
+      this.library.recent = this.library.recent.filter(r => this.favKey(r) !== k);
+      this.library.recent.unshift({ kind: item.kind, id: String(item.id), name: item.name, art: item.art || '', ext: item.ext || '', epgId: item.epgId || '', at: Date.now() });
+      if (this.library.recent.length > 40) this.library.recent.length = 40;
+      this.persist();
+    },
+    setProgress(key, pos, dur) {
+      this.library.progress[key] = { pos: Math.round(pos), dur: Math.round(dur), at: Date.now() };
+      this.persist();
+    },
+    getProgress(key) { return this.library.progress[key] || null; },
+    persist() {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = setTimeout(() => API.setLibrary(this.library).catch(() => {}), 400);
+    },
+    toast(msg, ms) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(this._tt);
+      this._tt = setTimeout(() => t.classList.remove('show'), ms || 2200);
+    }
+  };
+
+  /* ---------- shared markup ---------- */
+  function artInner(item, big) {
+    if (item && item.art) {
+      return `<img src="${esc(item.art)}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='grid'"><div class="art-fallback" style="display:none"><span>${esc(initials(item.name))}</span></div>`;
+    }
+    return `<div class="art-fallback"><span>${esc(initials(item && item.name))}</span></div>`;
+  }
+  function posterCard(item, opts) {
+    const o = opts || {};
+    const fav = App.isFav(item);
+    const prog = App.getProgress(item.kind + ':' + item.id);
+    const pct = prog && prog.dur ? Math.min(100, (prog.pos / prog.dur) * 100) : 0;
+    const sub = item.kind === 'movie' ? (item.rating ? `${dayLabel(item.added || 0)}` : 'Movie') : (item.genre || 'Series');
+    return `<article class="poster" data-open="${esc(item.kind)}" data-id="${esc(item.id)}">
+      <div class="poster-art">${artInner(item)}
+        ${pct ? `<div style="position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.2)"><div style="height:100%;width:${pct}%;background:var(--accent)"></div></div>` : ''}
+        <button class="fav-btn ${fav ? 'on' : ''}" data-fav="${esc(item.kind)}" data-id="${esc(item.id)}" title="${fav ? 'Remove from My list' : 'Add to My list'}">${ICONS.heart}</button>
+      </div>
+      <div class="poster-cap"><b>${esc(item.name)}</b><span>${esc(o.sub != null ? o.sub : sub)}</span></div>
+    </article>`;
+  }
+  function channelCard(ch) {
+    const fav = App.isFav(ch);
+    return `<article class="chan-card" data-open="live" data-id="${esc(ch.id)}">
+      <div class="chan-logo ${ch.art ? '' : 'fallback'}">
+        ${ch.art ? `<img src="${esc(ch.art)}" alt="" loading="lazy" onerror="this.style.display='none';this.parentNode.classList.add('fallback');this.nextElementSibling.style.display='block'"><span class="mono" style="display:none">${esc(initials(ch.name))}</span>` : `<span class="mono">${esc(initials(ch.name))}</span>`}
+        <button class="fav-btn ${fav ? 'on' : ''}" data-fav="live" data-id="${esc(ch.id)}" title="My list">${ICONS.heart}</button>
+      </div>
+      <div class="chan-info">
+        <div class="chan-top"><b>${esc(ch.name)}</b><span class="live-pill"><i></i>LIVE</span></div>
+        <div class="chan-now" data-now="${esc(ch.epgId || ch.id)}">${esc(ch.num ? 'Channel ' + ch.num : '')}</div>
+        <div class="chan-next" data-next="${esc(ch.epgId || ch.id)}"></div>
+        <div class="chan-prog" data-prog="${esc(ch.epgId || ch.id)}"><i></i></div>
+      </div>
+    </article>`;
+  }
+  function skelRow(n) { return `<div class="loading-row">${Array.from({ length: n || 6 }, () => '<div class="skel"></div>').join('')}</div>`; }
+  function emptyState(title, body) { return `<div class="empty"><h3>${esc(title)}</h3><p>${esc(body || '')}</p></div>`; }
+
+  window.UI = { $, $$, esc, pad, fmtDur, fmtClock, initials, dayLabel, ICONS, App, posterCard, channelCard, artInner, skelRow, emptyState };
+})();

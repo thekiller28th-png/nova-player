@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; img-src * data: blob:; media-src * data: blob:; connect-src *;">
+<title>Nova</title>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/theme.css">
+</head>
+<body>
+<div id="boot" class="boot"><div class="boot-mark">NOVA</div><div class="boot-bar"><i></i></div></div>
+<div id="shell" class="shell hidden">
+  <aside class="rail">
+    <div class="brand"><span class="brand-word">NOVA</span></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="rail-foot"><button class="avatar" id="avatar" title="Account">M</button></div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div class="crumbs" id="crumbs">Home</div>
+      <div class="searchbox" id="searchbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input id="search-input" placeholder="Search movies, series, channels" spellcheck="false"><kbd>Ctrl K</kbd></div>
+      <div class="account" id="account"><span class="acct-dot"></span><span id="account-text">Connecting</span></div>
+      <div class="wctl">
+        <button data-win="min" title="Minimise"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+        <button data-win="max" title="Maximise"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg></button>
+        <button data-win="close" class="close" title="Close"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
+      </div>
+    </header>
+    <div class="views" id="views">
+      <section class="view" id="view-home"></section>
+      <section class="view" id="view-live"></section>
+      <section class="view" id="view-movies"></section>
+      <section class="view" id="view-series"></section>
+      <section class="view" id="view-search"></section>
+      <section class="view" id="view-favs"></section>
+      <section class="view" id="view-settings"></section>
+    </div>
+  </main>
+</div>
+<div id="detail" class="detail hidden"></div>
+<div id="player" class="player hidden"></div>
+<div id="toast" class="toast"></div>
+<script src="vendor/hls.min.js"></script>
+<script src="vendor/mpegts.js"></script>
+<script src="js/api.js"></script>
+<script src="js/core.js"></script>
+<script src="js/player.js"></script>
+<script src="js/views.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
