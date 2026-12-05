@@ -17,6 +17,16 @@ jobs:
         with:
           node-version: 22
 
+      - name: Write TMDB key
+        shell: pwsh
+        env:
+          TMDB: ${{ secrets.NOVA_TMDB_KEY }}
+        run: |
+          $v = $env:TMDB
+          if ([string]::IsNullOrWhiteSpace($v)) { $v = 'PLACEHOLDER' }
+          Set-Content -Path tmdb-key.txt -Value $v -NoNewline -Encoding ascii
+          "tmdb key present: $([string]::IsNullOrWhiteSpace($env:TMDB) -eq $false)" | Out-File -Encoding utf8 verify.txt
+
       - name: Install build tools
         run: npm install --no-audit --no-fund
 
@@ -49,11 +59,32 @@ jobs:
           $g = [System.Drawing.Graphics]::FromImage($bmp)
           $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("$PWD\first-run.png")
-          "installed exe: $exe" | Out-File -Encoding utf8 verify.txt
+          "installed exe: $exe" | Out-File -Append -Encoding utf8 verify.txt
           "window handle: $($p.MainWindowHandle)" | Out-File -Append -Encoding utf8 verify.txt
           "product: $($p.MainModule.FileVersionInfo.ProductName) $($p.MainModule.FileVersionInfo.ProductVersion)" | Out-File -Append -Encoding utf8 verify.txt
           "publisher: $($p.MainModule.FileVersionInfo.CompanyName)" | Out-File -Append -Encoding utf8 verify.txt
           Stop-Process -Id $p.Id -Force
+
+      - name: Trailer self-test
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\Nova\Nova.exe'
+          $report = Join-Path $env:APPDATA 'Nova\selftest-trailer.txt'
+          if (Test-Path $report) { Remove-Item $report -Force }
+          $env:NOVA_SELFTEST = 'trailer'
+          $p = Start-Process -FilePath $exe -PassThru
+          $deadline = (Get-Date).AddSeconds(120)
+          while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 2
+            if (Test-Path $report) { break }
+            $p.Refresh()
+            if ($p.HasExited -and -not (Test-Path $report)) { break }
+          }
+          if (Test-Path $report) { $line = (Get-Content $report -Raw).Trim() } else { $line = 'playing=no error=no-report-file' }
+          "trailer self-test: $line" | Out-File -Append -Encoding utf8 verify.txt
+          Write-Output "trailer self-test: $line"
+          if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          if ($line -notmatch 'playing=yes') { throw "trailer self-test failed: $line" }
 
       - name: Uninstall silently and check removal
         shell: pwsh
@@ -78,6 +109,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
-          gh release create "${{ github.ref_name }}" dist/Nova-Setup-*.exe dist/Nova-Portable-*.exe --draft --title "Nova ${{ github.ref_name }}" --notes "Windows build. Unsigned: SmartScreen will ask for More info then Run anyway."
+          gh release create "${{ github.ref_name }}" dist/Nova-Setup-*.exe dist/Nova-Portable-*.exe --draft --title "Nova ${{ github.ref_name }}" --notes "Windows build. Unsigned: SmartScreen asks for More info then Run anyway."
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

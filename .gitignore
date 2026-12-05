@@ -1,3 +1,4 @@
 node_modules/
 dist/
+tmdb-key.txt
 *.log
