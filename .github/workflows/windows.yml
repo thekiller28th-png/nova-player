@@ -102,34 +102,49 @@ jobs:
           "publisher: $($p.MainModule.FileVersionInfo.CompanyName)" | Out-File -Append -Encoding utf8 verify.txt
           Stop-Process -Id $p.Id -Force
 
-      - name: Trailer self-test
+      - name: Trailer self-test, file origin then loopback origin
         shell: pwsh
         run: |
           $found = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Filter 'Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $found) { throw 'Nova.exe not installed' }
           $exe = $found.FullName
           $dir = Join-Path $env:APPDATA 'Nova'
-          Get-ChildItem $dir -Filter 'selftest*.txt' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
-          $env:NOVA_SELFTEST = 'trailer'
-          $p = Start-Process -FilePath $exe -PassThru
-          $deadline = (Get-Date).AddSeconds(240)
-          do {
-            Start-Sleep -Seconds 3
-            $files = Get-ChildItem $dir -Filter 'selftest*.txt' -ErrorAction SilentlyContinue
-            if ($files) { Start-Sleep -Seconds 2; break }
-            $p.Refresh()
-            if ($p.HasExited) { Start-Sleep -Seconds 2; break }
-          } while ((Get-Date) -lt $deadline)
           $lines = @()
-          foreach ($f in (Get-ChildItem $dir -Filter 'selftest*.txt' -ErrorAction SilentlyContinue)) {
-            $lines += ((Get-Content $f.FullName -Raw) -split "`r?`n") | Where-Object { $_.Trim() -ne '' }
+
+          $runs = @(
+            @{ label = 'file'; origin = $null },
+            @{ label = 'loopback'; origin = 'loopback' }
+          )
+
+          foreach ($r in $runs) {
+            Get-ChildItem $dir -Filter 'selftest*.txt' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+            Remove-Item Env:NOVA_SELFTEST_ORIGIN -ErrorAction SilentlyContinue
+            if ($r.origin) { $env:NOVA_SELFTEST_ORIGIN = $r.origin }
+            $env:NOVA_SELFTEST = 'trailer'
+            $p = Start-Process -FilePath $exe -PassThru
+            $deadline = (Get-Date).AddSeconds(180)
+            do {
+              Start-Sleep -Seconds 3
+              $files = Get-ChildItem $dir -Filter 'selftest*.txt' -ErrorAction SilentlyContinue
+              if ($files) { Start-Sleep -Seconds 2; break }
+              $p.Refresh()
+              if ($p.HasExited) { Start-Sleep -Seconds 2; break }
+            } while ((Get-Date) -lt $deadline)
+            $got = @()
+            foreach ($f in (Get-ChildItem $dir -Filter 'selftest*.txt' -ErrorAction SilentlyContinue)) {
+              $got += ((Get-Content $f.FullName -Raw) -split "`r?`n") | Where-Object { $_.Trim() -ne '' }
+            }
+            if (-not $got) { $got = @('playing=no error=no-report-file stage=none') }
+            foreach ($l in $got) {
+              $tagged = "[$($r.label)] $l"
+              $lines += $tagged
+              $tagged | Out-File -Append -Encoding utf8 verify.txt
+              Write-Output "trailer self-test $tagged"
+            }
+            if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            Start-Sleep -Seconds 3
           }
-          if (-not $lines) { $lines = @('playing=no error=no-report-file stage=none') }
-          foreach ($l in $lines) {
-            "trailer self-test: $l" | Out-File -Append -Encoding utf8 verify.txt
-            Write-Output "trailer self-test: $l"
-          }
-          if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+
           $pass = $false; $hard = @(); $unreachable = @()
           foreach ($l in $lines) {
             if ($l -match 'playing=yes') { $pass = $true }
