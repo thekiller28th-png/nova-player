@@ -17,7 +17,7 @@
   },
   "build": {
     "appId": "com.cinema.player",
-    "productName": "Cinema Experience",
+    "productName": "Cinema",
     "copyright": "Copyright 2026 Cinema",
     "electronVersion": "45.6.1",
     "directories": {
@@ -65,7 +65,7 @@
       "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Cinema Experience",
+      "shortcutName": "Cinema",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
       "installerIcon": "build/icon.ico",
