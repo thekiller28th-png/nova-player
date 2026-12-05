@@ -11,7 +11,7 @@
      TMDB_KEY=xxxx node scripts/build-trending.js
      node scripts/build-trending.js <key> [region] [language]
 
-   The file it writes is a list of titles, years and kinds only: no posters, no
+   The file it writes is a list of titles, original titles, years and kinds only: no posters, no
    ids, nothing that could go stale in a way the app would draw. The app matches
    those titles onto whatever the provider actually carries, and a background
    refresh replaces the snapshot with a live list when a key is present. */
@@ -46,9 +46,9 @@ async function main() {
   const out = [];
   const seen = new Set();
   /* Films and series both, because the row draws from both and his library is
-     series-heavy. Two pages each, in popularity order. */
+     series-heavy. Five pages each, in popularity order. */
   for (const kind of ['movie', 'tv']) {
-    for (const page of [1, 2]) {
+    for (const page of [1, 2, 3, 4, 5]) {
       const url = `${API}/trending/${kind}/week?api_key=${encodeURIComponent(key)}&language=${encodeURIComponent(language)}&page=${page}`;
       let r;
       try { r = await get(url); } catch (e) { console.error('  ' + kind + ' page ' + page + ': ' + e.message); continue; }
@@ -61,7 +61,8 @@ async function main() {
         const sig = k + '|' + title.toLowerCase() + '|' + (year || '');
         if (seen.has(sig)) continue;
         seen.add(sig);
-        out.push({ title, year: year && year > 1900 ? year : null, kind: k, rank: out.length, weight: 0, source: 'tmdb' });
+        const original = t.original_title || t.original_name || title;
+        out.push({ title, original_title: original, year: year && year > 1900 ? year : null, kind: k, rank: out.length, weight: 0, source: 'tmdb' });
       }
       console.log('  ' + kind + ' page ' + page + ': ' + out.length + ' entries so far');
     }

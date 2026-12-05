@@ -43,7 +43,7 @@ jobs:
           $n = @($snap.entries).Count
           "trending snapshot: $n entries, source $($snap.source), region $($snap.region)" | Out-File -Append -Encoding utf8 verify.txt
           Write-Output "trending snapshot: $n entries"
-          if ($n -lt 20) { throw "the trending snapshot has only $n entries, refusing to ship it" }
+          if ($n -lt 100) { throw "the trending snapshot has only $n entries, refusing to ship it" }
 
       - name: Build Setup.exe and portable
         run: npx electron-builder --win nsis portable --x64 --publish never
@@ -74,7 +74,7 @@ jobs:
           $parts = $out -split '\|'
           "packaged trending snapshot: $($parts[0]) entries, source $($parts[1]), region $($parts[2])" | Out-File -Append -Encoding utf8 verify.txt
           Write-Output "packaged trending snapshot: $($parts[0]) entries"
-          if ([int]$parts[0] -lt 20) { throw "the packaged snapshot has only $($parts[0]) entries" }
+          if ([int]$parts[0] -lt 100) { throw "the packaged snapshot has only $($parts[0]) entries" }
 
       - name: Check the key baked into the artifact
         shell: pwsh
