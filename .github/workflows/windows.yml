@@ -69,7 +69,7 @@ jobs:
         run: |
           $asar = Join-Path $PWD 'dist\win-unpacked\resources\app.asar'
           if (-not (Test-Path $asar)) { throw 'app.asar missing from the built app' }
-          $out = node -e "const asar=require('@electron/asar');const b=asar.extractFile(process.argv[1],'lib/data/trending.json');const d=JSON.parse(b.toString());console.log(d.entries.length+'|'+d.source+'|'+d.region);" $asar
+          $out = node -e "const asar=require('@electron/asar');const fs=require('fs'),os=require('os'),path=require('path');const d=fs.mkdtempSync(path.join(os.tmpdir(),'asar-'));asar.extractAll(process.argv[1],d);const j=JSON.parse(fs.readFileSync(path.join(d,'lib','data','trending.json'),'utf8'));console.log(j.entries.length+'|'+j.source+'|'+j.region);" $asar
           if ($LASTEXITCODE -ne 0) { throw 'lib/data/trending.json is not inside the packaged app' }
           $parts = $out -split '\|'
           "packaged trending snapshot: $($parts[0]) entries, source $($parts[1]), region $($parts[2])" | Out-File -Append -Encoding utf8 verify.txt
