@@ -235,6 +235,7 @@ async function runSelfTest() {
     ok = !!(r && r.playing);
     line = 'NOVA SELFTEST trailer video=' + id + ' playing=' + (ok ? 'yes' : 'no')
       + ' state=' + (r && r.state) + ' time=' + (r && r.time) + ' error=' + (r && r.error)
+      + ' stage=' + (r && r.stage)
       + ' ms=' + (Date.now() - t0);
   } catch (e) {
     line = 'NOVA SELFTEST trailer video=' + id + ' playing=no error=' + (e && e.message) + ' ms=' + (Date.now() - t0);

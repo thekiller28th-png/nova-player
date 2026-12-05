@@ -18,13 +18,18 @@
     if (ytPromise) return ytPromise;
     ytPromise = new Promise((resolve, reject) => {
       let done = false;
-      const fail = () => { if (!done) { done = true; reject(new Error('youtube unavailable')); } };
-      window.onYouTubeIframeAPIReady = () => { if (!done) { done = true; resolve(window.YT); } };
+      const fail = (why) => {
+        if (done) return;
+        done = true;
+        Trailer.ytError = why;
+        reject(new Error(why));
+      };
+      window.onYouTubeIframeAPIReady = () => { if (!done) { done = true; Trailer.ytError = null; resolve(window.YT); } };
       const s = document.createElement('script');
       s.src = 'https://www.youtube.com/iframe_api';
-      s.onerror = fail;
+      s.onerror = () => fail('script-error');
       document.head.appendChild(s);
-      setTimeout(fail, 7000);
+      setTimeout(() => fail('timeout'), 7000);
     });
     return ytPromise;
   }
@@ -209,13 +214,16 @@
      it actually reached a playing state, with YouTube's error code if it did
      not. Nothing else in the app calls this. */
   Trailer.selfTest = async function (host, videoId) {
+    this.ytError = null;
     const handle = { host, item: { name: 'selftest' }, node: null, player: null, ytError: null };
+    const yt = await loadYT().then(() => 'loaded').catch((e) => (e && e.message) || 'failed');
+    if (yt !== 'loaded') return { playing: false, state: null, time: null, error: null, stage: 'script-' + yt };
     const ok = await this._youtube(handle, videoId, { muted: true, controls: false, standalone: true });
     const p = handle.player;
     let state = null, time = null;
     try { state = p && p.getPlayerState ? p.getPlayerState() : null; } catch (e) {}
     try { time = p && p.getCurrentTime ? p.getCurrentTime() : null; } catch (e) {}
-    return { playing: !!ok, state, time, error: handle.ytError };
+    return { playing: !!ok, state, time, error: handle.ytError, stage: ok ? 'playing' : 'player' };
   };
 
   window.Trailer = Trailer;
