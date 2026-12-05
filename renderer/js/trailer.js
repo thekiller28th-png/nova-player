@@ -134,13 +134,13 @@
             events: {
               onReady: (e) => {
                 try { o.muted ? e.target.mute() : e.target.unMute(); e.target.playVideo(); } catch (_) {}
-                handle.host.classList.add('has-video');
               },
               onStateChange: (e) => {
                 if (!handle.states) handle.states = [];
                 handle.states.push([Math.round(performance.now()), e.data]);
-                // 1 = playing: only now do we accept the trailer
-                if (e.data === 1) give(true);
+                // 1 = playing: only now do we accept the trailer, and only now
+                // does the surface become visible, so nothing composites early
+                if (e.data === 1) { handle.host.classList.add('has-video'); give(true); }
                 if (e.data === 0 && o.onEnd) o.onEnd();
               },
               onError: (e) => { handle.ytError = e && e.data != null ? e.data : -1; give(false); }
@@ -186,6 +186,7 @@
       const m = this.modal;
       if (!m) return;
       this.modal = null;
+      if (this.current) this.stop();          // destroy the player, do not hide it
       if (m.node._onKey) document.removeEventListener('keydown', m.node._onKey, true);
       if (m.node.parentNode) m.node.parentNode.removeChild(m.node);
       if (this.current && m.node.contains(this.current.host)) this.stop();
