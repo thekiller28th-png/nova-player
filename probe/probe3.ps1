@@ -100,6 +100,12 @@ function Px-Point($css) {
   return @{ X = [int]($r.L + $script:bx + [double]$css[0] + [double]$css[2] / 2); Y = [int]($r.T + $script:by + [double]$css[1] + [double]$css[3] / 2) }
 }
 
+function Px-Frac($css, [double]$fx, [double]$fy) {
+  if ($null -eq $css) { return $null }
+  $r = Get-WinRect
+  return @{ X = [int]($r.L + $script:bx + [double]$css[0] + [double]$css[2] * $fx); Y = [int]($r.T + $script:by + [double]$css[1] + [double]$css[3] * $fy) }
+}
+
 function Shot([string]$name) {
   $r = Get-WinRect
   $w = [Math]::Max(1, $r.W); $h = [Math]::Max(1, $r.H)
@@ -255,13 +261,16 @@ try {
     $st = Get-State
     Say ("search: box value '{0}'; result cards {1}; drawn in {2} ms" -f $st.searchVal, $st.searchCards, $w.ms)
     Shot 'search_101'
-    $sc = Px-Point $st.rects.searchCard0
+    Say ("card centre is over {0}; document clicks so far {1}; last target '{2}'" -f $st.hitSearchCard, $st.docClicks, $st.lastClick)
+    $sc = Px-Frac $st.rects.searchCard0 0.5 0.18
     if ($sc) {
       [Ui3]::Click($sc.X, $sc.Y)
+      [Ui3]::MoveTo(1010, 500)
       [void](Wait-Until { param($s) $s.detailOpen } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
       Start-Sleep -Milliseconds 7000
       $st = Get-State
       Say ("detail sheet open {0}; cast cards {1}; cast faces loaded {2}; first actor '{3}'" -f $st.detailOpen, $st.castCards, $st.castFaces, $st.firstActor)
+      Say ("  click reached: document clicks {0}; last target '{1}'" -f $st.docClicks, $st.lastClick)
       Shot 'detail_101'
       $found = $true
       if ($st.castCards -gt 0) {

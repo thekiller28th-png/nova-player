@@ -74,6 +74,9 @@ const PROBE = `(() => {
     ddLabel: (document.querySelector('#view-movies .dd-label') || {}).textContent || '',
     clicks: window.__probeClicks || {},
     posterClicks: window.__probePosterClicks || 0,
+    docClicks: window.__probeDocClicks || 0,
+    lastClick: window.__probeLastClick || '',
+    hitSearchCard: (() => { if (!searchCard0) return ''; const e = document.elementFromPoint(searchCard0[0] + searchCard0[2] / 2, searchCard0[1] + searchCard0[3] / 2); return e ? (e.tagName.toLowerCase() + '.' + String(e.className || '').replace(/\s+/g, '.') + (e.closest('.poster') ? ' [poster]' : e.closest('.ph') ? ' [hoverpanel]' : '')) : 'none'; })(),
     winStates: window.__probeWinStates || 0,
     winSeq: window.__probeWinSeq || [],
     maxTitle: (document.querySelector('[data-win="max"]') || {}).title || '',
@@ -109,8 +112,15 @@ const HOOK = `(() => { try {
   if (!window.__probeDocHooked) {
     window.__probeDocHooked = 1;
     window.__probePosterClicks = 0;
+    window.__probeDocClicks = 0;
+    window.__probeLastClick = '';
     document.addEventListener('click', (e) => {
-      try { if (e.target && e.target.closest && e.target.closest('.poster')) window.__probePosterClicks++; } catch (er) {}
+      try {
+        window.__probeDocClicks = (window.__probeDocClicks || 0) + 1;
+        const t = e.target;
+        window.__probeLastClick = t ? (t.tagName.toLowerCase() + '.' + String(t.className || '').replace(/\s+/g, '.')) : '';
+        if (t && t.closest && t.closest('.poster')) window.__probePosterClicks++;
+      } catch (er) {}
     }, true);
   }
   if (window.nova && window.nova.onWinState && !window.__probeWinHooked) {
