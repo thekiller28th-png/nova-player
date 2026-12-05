@@ -819,10 +819,12 @@
     async movie(host, id) {
       const info = await API.vodInfo(id);
       const item = Object.assign({ kind: 'movie', id: String(id) }, info);
+      if (!item.art) { const row = App.lookup && App.lookup('movie', id); if (row && row.art) item.art = row.art; }
+      if (!item.backdrop) { const row = App.lookup && App.lookup('movie', id); if (row && row.backdrop) item.backdrop = row.backdrop; }
       const prog = App.getProgress('movie:' + id);
       host.innerHTML = `
         <button class="detail-back" data-back-detail title="Back (Esc)">${ICONS.back}</button>
-        <div class="detail-bg">${(info.backdrop || info.art) ? `<img src="${esc(info.backdrop || info.art)}" alt="" onerror="this.remove()">` : ''}</div>
+        <div class="detail-bg${info.backdrop ? '' : ' is-poster'}">${(info.backdrop || info.art) ? `<img src="${esc(info.backdrop || info.art)}" alt="" onerror="this.remove()">` : ''}</div>
         <div class="detail-inner"><div class="detail-main">
           <div class="detail-poster">${artInner(item)}</div>
           <div class="detail-body">
@@ -854,7 +856,7 @@
       const first = seasons[0] || { episodes: [] };
       host.innerHTML = `
         <button class="detail-back" data-back-detail title="Back (Esc)">${ICONS.back}</button>
-        <div class="detail-bg">${(info.backdrop || info.art) ? `<img src="${esc(info.backdrop || info.art)}" alt="" onerror="this.remove()">` : ''}</div>
+        <div class="detail-bg${info.backdrop ? '' : ' is-poster'}">${(info.backdrop || info.art) ? `<img src="${esc(info.backdrop || info.art)}" alt="" onerror="this.remove()">` : ''}</div>
         <div class="detail-inner"><div class="detail-main">
           <div class="detail-poster">${artInner(item)}</div>
           <div class="detail-body">

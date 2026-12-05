@@ -144,7 +144,7 @@
   async function hydrate(section) {
     try {
       const r = await API.catalogAll(section);
-      if (r && Array.isArray(r.items) && r.items.length) { App.setSection(section, r.items); return r.items.length; }
+      if (r && Array.isArray(r.items) && r.items.length) { const rows = r.items.map((it) => API.decorate(section, it)); App.setSection(section, rows); return rows.length; }
     } catch (e) {}
     return 0;
   }
@@ -230,6 +230,15 @@
 
   /* The launch that matters: no provider call before the first screen. */
   async function bootFromCache(cat) {
+    /* The cached home projection comes off disk as raw provider rows, so it
+       goes through the same projection as the sections: artwork included. */
+    if (cat.home) {
+      const d = (list) => (list || []).map((it) => API.decorate(it.series_id != null ? 'series' : it.stream_id != null ? 'movie' : 'live', it));
+      cat.home.trending = d(cat.home.trending);
+      cat.home.live = d(cat.home.live);
+      cat.home.series = d(cat.home.series);
+      cat.home.featured = d(cat.home.featured);
+    }
     App.home = cat.home || null;
     App.user = { username: cat.username || '', status: '' };
     App.server = cat.server_url || '';

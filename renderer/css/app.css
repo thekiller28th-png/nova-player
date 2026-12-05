@@ -178,12 +178,17 @@ button{background:none;border:0;cursor:pointer}
 
 /* detail */
 .detail{position:fixed;inset:0;background:var(--bg);z-index:40;overflow-y:auto}
-.detail-bg{position:absolute;top:0;left:0;right:0;height:560px;overflow:hidden}
-.detail-bg img{width:100%;height:100%;object-fit:cover;opacity:.55}
-.detail-bg::after{content:'';position:absolute;inset:0;background:linear-gradient(to top,var(--bg) 4%,rgba(6,7,10,.75) 42%,rgba(6,7,10,.25) 100%)}
+.detail-bg{position:absolute;top:0;left:0;right:0;height:100%;min-height:620px;overflow:hidden}
+.detail-bg img{width:100%;height:100%;object-fit:cover;opacity:.62}
+/* No backdrop for this title: the poster, blurred and scaled, stands in for it.
+   Never flat black. */
+.detail-bg.is-poster img{filter:blur(34px) saturate(1.15) brightness(.8);transform:scale(1.25);opacity:.5}
+.detail-bg::after{content:'';position:absolute;inset:0;background:
+  linear-gradient(to top,var(--bg) 0%,rgba(6,7,10,.92) 18%,rgba(6,7,10,.55) 55%,rgba(6,7,10,.2) 100%),
+  linear-gradient(to right,rgba(6,7,10,.85) 0%,rgba(6,7,10,.25) 55%,rgba(6,7,10,.05) 100%)}
 .detail-close{position:fixed;top:18px;right:22px;z-index:3;width:36px;height:36px;border-radius:50%;background:rgba(0,0,0,.55);display:grid;place-items:center;backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.14)}
 .detail-close svg{width:14px;height:14px;stroke:#fff;fill:none;stroke-width:1.6}
-.detail-inner{position:relative;padding:300px 46px 60px;max-width:1200px}
+.detail-inner{position:relative;padding:200px 46px 64px;max-width:1200px}
 .detail-main{display:flex;gap:30px;align-items:flex-start}
 .detail-poster{width:190px;flex:0 0 auto;border-radius:10px;overflow:hidden;box-shadow:0 26px 60px -24px rgba(0,0,0,.9);position:relative;aspect-ratio:2/3;background:var(--panel)}
 .detail-poster img{width:100%;height:100%;object-fit:cover}

@@ -23,10 +23,18 @@
     let s = String(v == null ? '' : v).trim().replace(/^["']+|["']+$/g, '').replace(/\\/g, '/');
     if (!s) return '';
     if (/^https?:\/\//i.test(s)) return s;
-    if (!SERVER) return '';
-    if (/^\/\//.test(s)) return SERVER.split('://')[0] + ':' + s;
-    if (/^\//.test(s)) return SERVER + s;
-    return SERVER + '/' + s.replace(/^(\.\/)+/, '');
+    /* The catalogue can hydrate before the session reports its address, so the
+       base comes from either the API session or the app's own server field. */
+    const base = SERVER || (window.UI && UI.App && UI.App.server) || '';
+    if (!base) return '';
+    return joinArt(base, s);
+  }
+
+  function joinArt(base, s) {
+    const b = String(base).replace(/\/+$/, '');
+    if (/^\/\//.test(s)) return b.split('://')[0] + ':' + s;
+    if (/^\//.test(s)) return b + s;
+    return b + '/' + s.replace(/^(\.\/)+/, '');
   }
 
   async function cached(key, fn) {
@@ -50,6 +58,24 @@
   const API = {
     clearCache,
     // ---- auth
+    /* Catalogue rows come off disk raw, with the provider's own field names.
+       This is where they become what the screens draw, artwork included. */
+    decorate: (section, it) => {
+      if (!it) return it;
+      if (section === 'series') {
+        it.kind = 'series';
+        it.art = absArt(pick(it, ['cover', 'stream_icon', 'movie_image', 'cover_big', 'backdrop_path'], ''));
+        it.backdrop = absArt(pick(it, ['backdrop_path', 'cover'], ''));
+      } else if (section === 'live') {
+        it.kind = 'live';
+        it.art = absArt(pick(it, ['stream_icon', 'icon'], ''));
+      } else {
+        it.kind = 'movie';
+        it.art = absArt(pick(it, ['stream_icon', 'movie_image', 'cover', 'cover_big', 'backdrop_path'], ''));
+        it.backdrop = absArt(pick(it, ['backdrop_path', 'movie_image'], ''));
+      }
+      return it;
+    },
     connect: async (p) => { const r = await nova.connect(p); if (r && r.server_url) setServer(r.server_url); return r; },
     autoConnect: async () => { const r = await nova.autoConnect(); if (r && r.server_url) setServer(r.server_url); return r; },
     logout: () => nova.logout(),
