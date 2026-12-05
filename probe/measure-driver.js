@@ -64,6 +64,32 @@ const PROBE = `(() => {
     actorEmpty: (document.querySelector('#actor-grid .actor-empty') || {}).textContent || '',
     searchCards: n('#view-search .poster'),
     playerOpen: !!document.querySelector('#pl-video'),
+    playerUI: !!document.querySelector('.player.show-ui'),
+    /* Where the back button's hit area actually ends, asked of the page itself
+       in CSS space: for each offset past the drawn circle's right edge, which
+       element is at that point. 'B' means the point belongs to the button. */
+    hitBackCentre: (() => {
+      const b = document.querySelector('#pl-back');
+      if (!b) return '';
+      const r = b.getBoundingClientRect();
+      const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (!e) return 'none';
+      return (e === b || b.contains(e)) ? 'B' : (e.tagName.toLowerCase() + '.' + String(e.className || '').split(' ')[0]);
+    })(),
+    ringMap: (() => {
+      const b = document.querySelector('#pl-back');
+      if (!b) return '';
+      const r = b.getBoundingClientRect();
+      const cy = r.top + r.height / 2;
+      const out = [];
+      for (let off = -2; off <= 12; off++) {
+        const e = document.elementFromPoint(r.right + off, cy);
+        let tag = '-';
+        if (e) tag = (e === b || b.contains(e)) ? 'B' : (e.tagName.toLowerCase() + (e.className ? '.' + String(e.className).split(' ')[0] : ''));
+        out.push(off + ':' + tag);
+      }
+      return out.join(' ');
+    })(),
     searchVal: (document.getElementById('search-input') || {}).value || '',
     phOn: !!(ph && ph.classList.contains('on')),
     phArtBg: (ph ? (getComputedStyle(ph.querySelector('.ph-art')).backgroundImage || '').slice(0, 90) : ''),

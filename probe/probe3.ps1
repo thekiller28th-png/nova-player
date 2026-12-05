@@ -349,13 +349,22 @@ try {
       $b = $st3.rects.plBack
       if ($b) {
         Say ("back button drawn box css {0}; window now {1}" -f ($b -join ','), (RectStr (Get-WinRect)))
+        $rm = (Get-State).ringMap
+        Say ("back button ring map, offsets past the drawn circle's right edge (B means the point belongs to the button): {0}" -f $rm)
+        $outer = 0
+        foreach ($pair in ($rm -split ' ')) {
+          $kv = $pair -split ':'
+          if ($kv.Length -eq 2 -and $kv[1] -eq 'B') { $o = [int]$kv[0]; if ($o -gt $outer) { $outer = $o } }
+        }
+        Say ("outermost offset the page says belongs to the back button: +{0} px" -f $outer)
         foreach ($off in @(2, 5, 7, 9)) {
           $pt = Px-Outside $off
           if ($null -eq $pt) { Say ("back button, +{0} px: no back button on screen" -f $off); continue }
+          $uiBefore = (Get-State).playerUI
           [Ui3]::Click($pt.X, $pt.Y)
           Start-Sleep -Milliseconds 2200
           $sx = Get-State
-          Say ("back button, +{0} px outside the drawn circle: clicked screen {1},{2} (window {3}); player still open {4}" -f $off, $pt.X, $pt.Y, (RectStr $pt.Rect), $sx.playerOpen)
+          Say ("back button, +{0} px outside the drawn circle: clicked screen {1},{2} (window {3}); controls showing before the click {4}; player still open {5}" -f $off, $pt.X, $pt.Y, (RectStr $pt.Rect), $uiBefore, $sx.playerOpen)
           if ($sx.playerOpen) {
             # it did not close: does a drag from that same point move the window?
             $before = Get-WinRect
@@ -382,6 +391,35 @@ try {
             }
           }
         }
+        # ---- idle state: pointer parked, controls hidden, does the arrow work ----
+        $sf = Get-State
+        if (-not $sf.playerOpen) {
+          $rp = Px-Point $sf.rects.detailPlay
+          if ($rp) {
+            [Ui3]::Click($rp.X, $rp.Y)
+            [void](Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+            Start-Sleep -Milliseconds 2000
+            $sf = Get-State
+          }
+        }
+        if ($sf.playerOpen) {
+          [Ui3]::MoveTo(1010, 500)
+          Start-Sleep -Milliseconds 4500
+          $idle = Get-State
+          $hit = $idle.hitBackCentre
+          $bp2 = Px-Point $idle.rects.plBack
+          if ($bp2) {
+            [Ui3]::Click($bp2.X, $bp2.Y)
+            Start-Sleep -Milliseconds 2200
+            $sx2 = Get-State
+            $v = 'FAIL'
+            if (-not $sx2.playerOpen) { $v = 'PASS' }
+            Say ("idle back button: controls showing {0}; what is under the arrow's centre while idle '{1}'; clicked {2},{3}; player still open {4} => {5}" -f $idle.playerUI, $hit, $bp2.X, $bp2.Y, $sx2.playerOpen, $v)
+            Shot 'idle_back'
+          } else {
+            Say ("idle back button: controls showing {0}; the back button is not on screen at all while idle => FAIL" -f $idle.playerUI)
+          }
+        } else { Say 'idle back button: the player was not open when the idle test started, so it did not run' }
         $sf = Get-State
         if ($sf.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1500 }
       }
