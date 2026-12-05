@@ -108,7 +108,7 @@ jobs:
           $found = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Include 'Cinema.exe','Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $found) { throw 'Nova.exe not installed' }
           $exe = $found.FullName
-          $dir = Join-Path $env:APPDATA 'Nova'
+          $dirs = @((Join-Path $env:APPDATA 'Cinema'), (Join-Path $env:APPDATA 'Nova'))
           $lines = @()
 
           $runs = @(
@@ -117,7 +117,7 @@ jobs:
           )
 
           foreach ($r in $runs) {
-            Get-ChildItem $dir -Filter 'selftest*.txt' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+            foreach ($d in $dirs) { Get-ChildItem $d -Filter 'selftest*.txt' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue }
             Remove-Item Env:NOVA_SELFTEST_ORIGIN -ErrorAction SilentlyContinue
             if ($r.origin) { $env:NOVA_SELFTEST_ORIGIN = $r.origin }
             $env:NOVA_SELFTEST = 'trailer'
@@ -125,14 +125,17 @@ jobs:
             $deadline = (Get-Date).AddSeconds(180)
             do {
               Start-Sleep -Seconds 3
-              $files = Get-ChildItem $dir -Filter 'selftest*.txt' -ErrorAction SilentlyContinue
-              if ($files) { Start-Sleep -Seconds 2; break }
+              $files = @()
+              foreach ($d in $dirs) { $files += Get-ChildItem $d -Filter 'selftest*.txt' -ErrorAction SilentlyContinue }
+              if ($files.Count -gt 0) { Start-Sleep -Seconds 2; break }
               $p.Refresh()
               if ($p.HasExited) { Start-Sleep -Seconds 2; break }
             } while ((Get-Date) -lt $deadline)
             $got = @()
-            foreach ($f in (Get-ChildItem $dir -Filter 'selftest*.txt' -ErrorAction SilentlyContinue)) {
-              $got += ((Get-Content $f.FullName -Raw) -split "`r?`n") | Where-Object { $_.Trim() -ne '' }
+            foreach ($d in $dirs) {
+              foreach ($f in (Get-ChildItem $d -Filter 'selftest*.txt' -ErrorAction SilentlyContinue)) {
+                $got += ((Get-Content $f.FullName -Raw) -split "`r?`n") | Where-Object { $_.Trim() -ne '' }
+              }
             }
             if (-not $got) { $got = @('playing=no error=no-report-file stage=none') }
             foreach ($l in $got) {
