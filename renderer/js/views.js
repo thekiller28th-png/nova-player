@@ -180,12 +180,20 @@
        warm, and a row projected then has no poster to borrow; drawing through
        the projection again costs ten items and guarantees the cards on screen
        carry the same artwork as the grid and the detail sheet. */
-    const pop = App.decoratePopularRow ? App.decoratePopularRow(await App.popularRow()) : await App.popularRow();
-    API.bootMark && API.bootMark('home-popular');
-    const popPool = (pop && pop.items && pop.items.length)
-      ? pop.items
-      : (full ? vod.slice().sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0)) : vod);
-    if (popPool.length) shelves.push(top10Shelf(popPool.slice(0, 10), pop));
+    /* The Top 10 is ranked out of the whole catalogue in the main process, which
+       costs about a second on a 48,000-title library. It is drawn when it lands
+       instead of holding the first paint: the shelves the user can already use
+       do not wait on a ranking. */
+    const popPromise = (async () => {
+      try {
+        const pop = App.decoratePopularRow ? App.decoratePopularRow(await App.popularRow()) : await App.popularRow();
+        API.bootMark && API.bootMark('home-popular');
+        const pool = (pop && pop.items && pop.items.length)
+          ? pop.items
+          : (full ? vod.slice().sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0)) : vod);
+        return pool.length ? top10Shelf(pool.slice(0, 10), pop) : '';
+      } catch (e) { return ''; }
+    })();
     if (vod.length) shelves.push(shelf('Trending now', (full ? vod.slice().sort((a, b) => (b.added || 0) - (a.added || 0)) : vod).slice(0, 18), 'vod'));
     if (live.length) shelves.push(channelShelf('Live now', live.slice(0, 12)));
     if (series.length) shelves.push(shelf('Series', series.slice(0, 18), 'series'));
@@ -203,6 +211,12 @@
     }
     $('#h-shelves', v).innerHTML = shelves.join('');
     API.bootMark && API.bootMark('home-shelves');
+    popPromise.then((html) => {
+      const cont = $('#h-shelves', v);
+      if (!html || !cont || !cont.isConnected) return;
+      cont.insertAdjacentHTML('afterbegin', html);
+      API.bootMark && API.bootMark('home-top10');
+    });
     bindEpgFor(v);
     Billboard.init($('#hero', v), featured);
   }

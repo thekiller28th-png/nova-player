@@ -18,11 +18,13 @@
 .boot-mark{letter-spacing:.2em;font-size:13px}
 .connect-card .wordmark{letter-spacing:.22em;font-size:10px}
 .hero h1,.detail-body h1{font-family:var(--display);font-weight:600;letter-spacing:-.012em}
-.hero h1{font-size:56px}
+.hero h1{font-size:clamp(32px,4.6vw,56px)}
 .eyebrow{font-family:var(--brand-font);letter-spacing:.26em;font-weight:500}
 .page-head h1{font-family:var(--display);font-weight:600;font-size:27px;letter-spacing:-.01em}
 .shelf-head h2{font-family:var(--brand-font);font-size:14px;letter-spacing:.02em;font-weight:600}
-.hero{height:430px}
+/* The billboard is capped against the window, not fixed: at 600px tall a 430px
+   hero left one giant card and no shelf under it. */
+.hero{height:clamp(300px,52vh,430px)}
 .hero-body{padding:44px 50px}
 .detail-body h1{font-size:44px}
 .poster-art{border-radius:7px}
