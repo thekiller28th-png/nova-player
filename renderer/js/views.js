@@ -876,32 +876,32 @@
       if (!item.art) { const row = App.lookup && App.lookup('movie', id); if (row && row.art) item.art = row.art; }
       if (!item.backdrop) { const row = App.lookup && App.lookup('movie', id); if (row && row.backdrop) item.backdrop = row.backdrop; }
       const prog = App.getProgress('movie:' + id);
+      const caps = [info.released ? String(info.released).slice(0, 4) : '', info.genre || '', fmtRuntime(info.duration) || ''].filter(Boolean);
       host.innerHTML = `
         <button class="detail-back" data-back-detail title="Back (Esc)">${ICONS.back}</button>
-        <div class="detail-bg${info.backdrop ? '' : ' is-poster'}">${(info.backdrop || info.art) ? `<img src="${esc(info.backdrop || info.art)}" alt="" onerror="this.remove()">` : ''}</div>
-        <div class="detail-inner"><div class="detail-main">
-          <div class="detail-poster">${artInner(item)}</div>
-          <div class="detail-body">
-            <div class="detail-eyebrow">Film</div>
-            <h1>${esc(info.name)}</h1>
-            ${[info.released ? String(info.released).slice(0, 4) : '', info.genre || '', fmtRuntime(info.duration) || ''].filter(Boolean).length
-              ? `<div class="detail-caps">${[info.released ? String(info.released).slice(0, 4) : '', info.genre || '', fmtRuntime(info.duration) || ''].filter(Boolean).map(esc).join('<i></i>')}</div>` : ''}
-            <div class="detail-meta">
-              ${info.rating ? `<span class="chip">${esc(String(info.rating))} rating</span>` : ''}
-            </div>
-            <div class="cta">
-              <button class="btn btn-primary" data-play="movie" data-id="${esc(id)}">${ICONS.play}<span style="width:8px"></span>${prog ? 'Resume' : 'Play'}</button>
-              <button class="btn btn-ghost" data-trailer="movie" data-id="${esc(id)}">${ICONS.play}<span style="width:6px"></span>Trailer</button>
-              <button class="btn btn-ghost" data-fav="movie" data-id="${esc(id)}">${ICONS.heart}<span style="width:6px"></span>${App.isFav(item) ? 'In my list' : 'My list'}</button>
-            </div>
-            ${prog && prog.dur ? `<div class="meta" style="margin-top:10px;color:var(--dim)">${esc(fmtLeft(prog.pos, prog.dur) || (isFinished(prog.pos, prog.dur) ? 'Watched' : fmtDur(prog.pos) + ' watched'))}</div>` : ''}
+        ${detailHero(item, info, {
+          kind: 'Film',
+          name: info.name,
+          caps: caps,
+          chips: [info.rating ? `${esc(String(info.rating))} rating` : '', item.ext ? esc(String(item.ext).toUpperCase()) : ''].filter(Boolean),
+          cta: `
+            <button class="btn btn-primary" data-play="movie" data-id="${esc(id)}">${ICONS.play}<span style="width:8px"></span>${prog ? 'Resume' : 'Play'}</button>
+            <button class="btn btn-ghost" data-trailer="movie" data-id="${esc(id)}">${ICONS.play}<span style="width:6px"></span>Trailer</button>
+            <button class="btn btn-ghost" data-fav="movie" data-id="${esc(id)}">${ICONS.heart}<span style="width:6px"></span>${App.isFav(item) ? 'In my list' : 'My list'}</button>`
+        })}
+        <div class="detail-body-wrap"><div class="detail-cols">
+          <div class="detail-main-col">
+            ${prog && prog.dur ? `<div class="detail-watched">${esc(fmtLeft(prog.pos, prog.dur) || (isFinished(prog.pos, prog.dur) ? 'Watched' : fmtDur(prog.pos) + ' watched'))}</div>` : ''}
             ${info.plot ? `<p class="detail-plot">${esc(info.plot)}</p>` : ''}
             <div class="cast" id="cast-row"></div>
+            <div class="more-row" id="more-row"></div>
           </div>
           <aside class="detail-side">${factsHtml(info, item)}</aside>
         </div></div>`;
       loadCast(host, item, info);
+      loadMore(host, item, info);
     },
+
     async series(host, id) {
       const info = await API.seriesInfo(id);
       const item = Object.assign({ kind: 'series', id: String(id) }, info);
@@ -910,33 +910,25 @@
       const row = App.lookup && App.lookup('series', id);
       if (!item.art && row && row.art) item.art = row.art;
       if (!item.backdrop && row && row.backdrop) item.backdrop = row.backdrop;
-      const bgArt = info.backdrop || item.backdrop || info.art || item.art || '';
-      /* The eyebrow and the meta line read as his sheet does: what it is, then
-         the year, the genre and the season count in small caps under the title,
-         with the rating kept as a badge because it is a number, not a word. */
-      const metaWords = [
+      const caps = [
         info.released ? String(info.released).slice(0, 4) : '',
         info.genre || '',
         seasons.length ? seasons.length + (seasons.length === 1 ? ' season' : ' seasons') : ''
       ].filter(Boolean);
       host.innerHTML = `
         <button class="detail-back" data-back-detail title="Back (Esc)">${ICONS.back}</button>
-        <div class="detail-bg${info.backdrop || item.backdrop ? '' : ' is-poster'}">${bgArt ? `<img src="${esc(bgArt)}" alt="" onerror="this.remove()">` : ''}</div>
-        <div class="detail-inner"><div class="detail-main">
-          <div class="detail-poster">${artInner(item)}</div>
-          <div class="detail-body">
-            <div class="detail-eyebrow">Series</div>
-            <h1>${esc(info.name)}</h1>
-            ${metaWords.length ? `<div class="detail-caps">${metaWords.map(esc).join('<i></i>')}</div>` : ''}
-            <div class="detail-meta">
-              ${info.rating ? `<span class="chip">${esc(String(info.rating))} rating</span>` : ''}
-              ${item.ext ? `<span class="chip">${esc(String(item.ext).toUpperCase())}</span>` : ''}
-            </div>
-            <div class="cta">
-              ${first.episodes.length ? `<button class="btn btn-primary" data-play="episode" data-id="${esc(first.episodes[0].id)}" data-season="${first.number}" data-series="${esc(id)}">${ICONS.play}<span style="width:8px"></span>Play S${first.number} E${first.episodes[0].num}</button>` : ''}
-              <button class="btn btn-ghost" data-trailer="series" data-id="${esc(id)}">${ICONS.play}<span style="width:6px"></span>Trailer</button>
-              <button class="btn btn-ghost" data-fav="series" data-id="${esc(id)}">${ICONS.heart}<span style="width:6px"></span>${App.isFav(item) ? 'In my list' : 'My list'}</button>
-            </div>
+        ${detailHero(item, info, {
+          kind: 'Series',
+          name: info.name,
+          caps: caps,
+          chips: [info.rating ? `${esc(String(info.rating))} rating` : ''].filter(Boolean),
+          cta: `
+            ${first.episodes.length ? `<button class="btn btn-primary" data-play="episode" data-id="${esc(first.episodes[0].id)}" data-season="${first.number}" data-series="${esc(id)}">${ICONS.play}<span style="width:8px"></span>Play S${first.number} E${first.episodes[0].num}</button>` : ''}
+            <button class="btn btn-ghost" data-trailer="series" data-id="${esc(id)}">${ICONS.play}<span style="width:6px"></span>Trailer</button>
+            <button class="btn btn-ghost" data-fav="series" data-id="${esc(id)}">${ICONS.heart}<span style="width:6px"></span>${App.isFav(item) ? 'In my list' : 'My list'}</button>`
+        })}
+        <div class="detail-body-wrap"><div class="detail-cols">
+          <div class="detail-main-col">
             ${info.plot ? `<p class="detail-plot">${esc(info.plot)}</p>` : ''}
             <div class="cast" id="cast-row"></div>
             <div class="episodes">
@@ -950,11 +942,13 @@
               </div>
               <div id="ep-list">${episodesHtml(first, info.name, item.art)}</div>
             </div>
+            <div class="more-row" id="more-row"></div>
           </div>
           <aside class="detail-side">${factsHtml(info, item)}</aside>
         </div></div>`;
       host._seasons = seasons; host._series = info;
       loadCast(host, item, info);
+      loadMore(host, item, info);
       $$('.dd-opt[data-season]', host).forEach(b => b.addEventListener('click', () => {
         const dd = b.closest('.cat-dd');
         const s = seasons.find(x => String(x.number) === b.dataset.season);
@@ -966,6 +960,7 @@
       }));
     }
   };
+
   /* An episode still when the provider sends one, the series art when it does
      not: a column of empty grey boxes reads as broken images, and the series
      art is the right picture for a show whose episodes have none of their own. */
@@ -981,6 +976,56 @@
         <div class="ep-dur">${esc(fmtRuntime(e.duration))}</div>
       </div>`;
     }).join('');
+  }
+
+  /* The top of a detail page: the provider's wide backdrop across the full
+     width, a gradient into the page under it, the poster overlapping the left
+     edge, and the title and its buttons sitting over the artwork. With no
+     backdrop the poster itself is blown up and blurred behind the same
+     gradient, so the top is never a flat black block. */
+  function detailHero(item, info, o) {
+    const art = info.backdrop || item.backdrop || '';
+    const posterArt = info.art || item.art || '';
+    const bg = art || posterArt;
+    return `
+      <div class="detail-hero${art ? '' : ' is-poster'}">
+        ${bg ? `<div class="detail-hero-art"><img src="${esc(bg)}" alt="" onerror="this.remove()"></div>` : ''}
+        <div class="detail-hero-inner">
+          <div class="detail-poster">${artInner(item)}</div>
+          <div class="detail-head">
+            <div class="detail-eyebrow">${esc(o.kind)}</div>
+            <h1>${esc(o.name)}</h1>
+            ${o.caps && o.caps.length ? `<div class="detail-caps">${o.caps.map(esc).join('<i></i>')}</div>` : ''}
+            ${o.chips && o.chips.length ? `<div class="detail-meta">${o.chips.map((c) => `<span class="chip">${c}</span>`).join('')}</div>` : ''}
+            <div class="cta">${o.cta || ''}</div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  /* More like this, from his own catalogue: same genre, then the rest of the
+     catalogue around it. Nothing is fetched for this, and nothing invented. */
+  function loadMore(host, item, info) {
+    const box = host.querySelector('#more-row');
+    if (!box) return;
+    const kind = item.kind === 'series' ? 'series' : 'movie';
+    const pool = (kind === 'series' ? App.data.series : App.data.vod) || [];
+    if (pool.length < 8) { box.remove(); return; }
+    const genres = String((info && info.genre) || '').toLowerCase().split(/[,/|]/).map((g) => g.trim()).filter(Boolean);
+    const score = (m) => {
+      if (!m || String(m.id) === String(item.id)) return -1;
+      const g = String(m.genre || '').toLowerCase();
+      let n = 0;
+      for (const want of genres) if (g && g.indexOf(want) >= 0) n += 3;
+      if (m.art) n += 1;
+      if (Number(m.rating) >= 7) n += 1;
+      return n;
+    };
+    const ranked = pool.map((m) => ({ m, n: score(m) })).filter((x) => x.n > 0)
+      .sort((a, b) => b.n - a.n || (Number(b.m.rating) || 0) - (Number(a.m.rating) || 0))
+      .slice(0, 12).map((x) => x.m);
+    if (ranked.length < 4) { box.remove(); return; }
+    box.innerHTML = `<h2>More like this</h2><div class="grid more-grid">${ranked.map((m) => posterCard(m)).join('')}</div>`;
   }
 
   /* Cast for a title: the provider's own list when it sends one, otherwise

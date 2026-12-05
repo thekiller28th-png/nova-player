@@ -523,13 +523,15 @@
           colour and the artwork is never cut.
        3. Neither: the title's initials on a dark ground.
        A playing preview covers the area either way. */
-    paintArt(el, item, poster, backdrop) {
+    paintArt(el, item, poster, backdrop, pending) {
       const artEl = el.querySelector('.ph-art');
       if (!artEl) return;
       const bg = artEl.querySelector('.ph-art-bg');
       const posterEl = artEl.querySelector('.ph-art-poster');
       const ini = artEl.querySelector('.ph-art-initials');
-      const mode = backdrop ? 'backdrop' : poster ? 'poster' : 'initials';
+      /* Nothing yet, but the card does have an image coming: hold a neutral
+         ground rather than flashing initials that may be wrong. */
+      const mode = backdrop ? 'backdrop' : poster ? 'poster' : pending ? 'pending' : 'initials';
       artEl.dataset.mode = mode;
       if (mode === 'backdrop') {
         bg.style.backgroundImage = `url("${backdrop}")`;
@@ -553,9 +555,28 @@
       const r = card.getBoundingClientRect();
       const width = 338;
       const left = Math.max(12, Math.min(r.left - 10, window.innerWidth - width - 12));
-      const art = card.querySelector('.poster-art img, .chan-logo img, img');
-      const img = art ? art.getAttribute('src') : '';
-      this.paintArt(el, item, img, item.backdrop || '');
+      /* The card's image is lazy: at the moment the panel opens it may have a
+         data-src and no src yet, which used to leave the art area empty for the
+         whole hover. Read what is there now, fall back to the title's own art
+         from the catalogue, and repaint when the card's image actually lands. */
+      const cardImg = card.querySelector('.poster-art img, .chan-logo img, img');
+      const srcNow = cardImg ? (cardImg.currentSrc || cardImg.getAttribute('src') || cardImg.getAttribute('data-src') || '') : '';
+      const poster = srcNow || item.art || '';
+      this.backdropSrc = item.backdrop || '';
+      this.paintArt(el, item, poster, this.backdropSrc, !poster && !!cardImg && !this.backdropSrc);
+      if (this._artCleanup) { this._artCleanup(); this._artCleanup = null; }
+      if (cardImg && !cardImg.getAttribute('src')) {
+        const mine = item;
+        const onLoad = () => {
+          if (this.item !== mine || !this.el) return;
+          const src = cardImg.currentSrc || cardImg.getAttribute('src') || '';
+          /* A wide backdrop that arrived from the per-title call outranks the
+             card's poster: the card image loading must not downgrade it. */
+          if (src && this.artMode !== 'backdrop') this.paintArt(this.el, mine, src, this.backdropSrc || '');
+        };
+        cardImg.addEventListener('load', onLoad);
+        this._artCleanup = () => cardImg.removeEventListener('load', onLoad);
+      }
       el.querySelector('.ph-title b').textContent = item.name || '';
       const year = item.year || (item.released ? String(item.released).slice(0, 4) : '');
       el.querySelector('.ph-title span').textContent = year || (item.kind === 'series' ? 'Series' : item.kind === 'live' ? 'Live' : 'Film');
@@ -593,6 +614,7 @@
           /* The list row carries no wide art; when the title has one, the frame
              switches from the poster treatment to it. */
           if (d.backdrop && this.artMode !== 'backdrop' && this.el) {
+            this.backdropSrc = d.backdrop;
             this.paintArt(this.el, mine, this.el.querySelector('.ph-art-poster').getAttribute('src') || '', d.backdrop);
           }
         }).catch(() => {});
@@ -639,6 +661,7 @@
       clearTimeout(this.hideT);
       clearInterval(this.badgeT);
       this.badgeT = null;
+      if (this._artCleanup) { this._artCleanup(); this._artCleanup = null; }
       this.card = null;
       if (this.el) this.el.classList.remove('on');
       /* The billboard was paused for the panel; with the panel gone and no clip
