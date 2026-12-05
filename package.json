@@ -1,81 +1,13 @@
 {
   "name": "nova-player",
-  "productName": "Nova",
+  "productName": "Cinema Experience",
   "version": "1.0.0",
-  "description": "Nova - a premium IPTV player for Windows with Xtream Codes support",
+  "description": "Cinema Experience - a premium IPTV player for Windows with Xtream Codes support",
   "main": "main.js",
-  "author": "Nova",
+  "author": "Cinema Experience",
   "license": "UNLICENSED",
   "private": true,
   "scripts": {
-    "start": "electron .",
-    "build:win": "electron-builder --win nsis portable --x64 --publish never"
-  },
-  "devDependencies": {
-    "electron": "45.6.1",
-    "electron-builder": "26.0.12"
-  },
-  "build": {
-    "appId": "com.nova.player",
-    "productName": "Nova",
-    "copyright": "Copyright 2026 Nova",
-    "electronVersion": "45.6.1",
-    "directories": {
-      "output": "dist",
-      "buildResources": "build"
-    },
-    "files": [
-      "main.js",
-      "preload.js",
-      "lib/**/*",
-      "renderer/**/*",
-      "updater/**/*",
-      "!**/*.map",
-      "!**/{.git,.github,dist}/**"
-    ],
-    "extraResources": [
-      {
-        "from": "tmdb-key.txt",
-        "to": "tmdb-key.txt"
-      }
-    ],
-    "asar": true,
-    "win": {
-      "icon": "build/icon.ico",
-      "requestedExecutionLevel": "asInvoker",
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
-        }
-      ]
-    },
-    "nsis": {
-      "oneClick": true,
-      "perMachine": false,
-      "allowElevation": true,
-      "allowToChangeInstallationDirectory": false,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "Nova",
-      "runAfterFinish": true,
-      "deleteAppDataOnUninstall": false,
-      "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico",
-      "installerHeaderIcon": "build/icon.ico",
-      "artifactName": "Nova-Setup-${version}.${ext}"
-    },
-    "portable": {
-      "artifactName": "Nova-Portable-${version}.${ext}",
-      "requestExecutionLevel": "user"
-    }
+    "start": "electron ."
   }
 }

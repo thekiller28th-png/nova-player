@@ -14,6 +14,9 @@
   --brand-font:'Space Grotesk','Inter',sans-serif;
 }
 .brand-word,.connect-card .wordmark,.boot-mark{font-family:var(--brand-font);letter-spacing:.42em}
+.brand-word{letter-spacing:.16em;font-size:13px}
+.boot-mark{letter-spacing:.2em;font-size:13px}
+.connect-card .wordmark{letter-spacing:.22em;font-size:10px}
 .hero h1,.detail-body h1{font-family:var(--display);font-weight:600;letter-spacing:-.012em}
 .hero h1{font-size:56px}
 .eyebrow{font-family:var(--brand-font);letter-spacing:.26em;font-weight:500}

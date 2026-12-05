@@ -17,6 +17,7 @@ button{background:none;border:0;cursor:pointer}
 
 /* boot */
 .boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:var(--bg);z-index:100}
+/* boot wordmark is now a two-word name */
 .boot-mark{font-size:13px;letter-spacing:.44em;font-weight:700;color:#fff}
 .boot-bar{width:150px;height:2px;background:rgba(255,255,255,.1);overflow:hidden;border-radius:2px}
 .boot-bar i{display:block;height:100%;width:40%;background:var(--accent);animation:slide 1.1s infinite ease-in-out}
@@ -310,7 +311,7 @@ button{background:none;border:0;cursor:pointer}
 .connect-win svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.2;stroke-linecap:round}
 .connect-stage{display:grid;grid-template-columns:minmax(260px,1fr) minmax(360px,420px);gap:60px;align-items:center;width:min(1020px,86vw);-webkit-app-region:no-drag}
 .connect-brand{display:flex;flex-direction:column;gap:16px;max-width:420px}
-.cb-word{font-family:var(--brand-font);font-size:30px;letter-spacing:.42em;font-weight:500;color:#fff}
+.cb-word{font-family:var(--brand-font);font-size:20px;letter-spacing:.3em;font-weight:500;color:#fff}
 .cb-lead{font-size:14px;line-height:1.65;color:var(--muted)}
 .cb-points{list-style:none;display:flex;flex-direction:column;gap:12px;margin:8px 0 0;padding:18px 0 0;border-top:1px solid var(--line)}
 .cb-points li{display:flex;flex-direction:column;gap:2px}

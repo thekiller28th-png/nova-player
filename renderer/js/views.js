@@ -24,7 +24,7 @@
         </div>
         <div class="connect-stage">
           <aside class="connect-brand">
-            <div class="cb-word">NOVA</div>
+            <div class="cb-word">CINEMA EXPERIENCE</div>
             <p class="cb-lead">Everything your provider carries, in one window. Channels, films and series, with the player built in.</p>
             <ul class="cb-points">
               <li><b>Live TV</b><span>What is on now, and what is next</span></li>
@@ -33,7 +33,7 @@
             </ul>
           </aside>
           <div class="connect-card">
-            <div class="wordmark">NOVA</div>
+            <div class="wordmark">CINEMA EXPERIENCE</div>
             <h2>Connect your provider</h2>
             <p class="lead">Enter the Xtream Codes details from your IPTV provider. They stay on this PC, encrypted, and are only ever sent to your provider's own server.</p>
             <div class="field"><label>Server address</label><input id="c-server" placeholder="http://example.com:8080" spellcheck="false" autocomplete="off" value="${esc(p.server || '')}"></div>
@@ -41,7 +41,7 @@
             <div class="field"><label>Password</label><input id="c-pass" type="password" placeholder="Your password" autocomplete="off"></div>
             <button class="btn btn-primary" id="c-go">Connect</button>
             <div class="connect-err" id="c-err"></div>
-            <div class="connect-foot">Nova never sends your details anywhere else.<br>You can sign out at any time from Settings.</div>
+            <div class="connect-foot">Cinema Experience never sends your details anywhere else.<br>You can sign out at any time from Settings.</div>
           </div>
         </div>`;
       document.body.appendChild(wrap);
@@ -552,7 +552,7 @@
         <h3>Playback</h3>
         <div class="set-row"><div class="lbl">Preferred stream format<small>HLS plays smoother; MPEG-TS starts faster on some servers</small></div>
           <select class="select" id="s-format"><option value="m3u8" ${App.settings.streamFormat === 'm3u8' ? 'selected' : ''}>HLS (.m3u8)</option><option value="ts" ${App.settings.streamFormat === 'ts' ? 'selected' : ''}>MPEG-TS (.ts)</option></select></div>
-        <div class="set-row about-row"><div class="lbl">About<small>Nova is a player for your own IPTV provider. It is not affiliated with any provider, studio or service.</small></div>
+        <div class="set-row about-row"><div class="lbl">About<small>Cinema Experience is a player for your own IPTV provider. It is not affiliated with any provider, studio or service.</small></div>
           <div class="about-credit">
             <span class="tmdb-mark" aria-hidden="true">TMDB</span>
             <span>This product uses the TMDB API but is not endorsed or certified by TMDB. Artwork, logos and trailers come from <a href="https://www.themoviedb.org/" data-external>themoviedb.org</a>.</span>
@@ -588,7 +588,7 @@
       </div>
       <div class="set-card">
         <h3>About</h3>
-        <p>Nova ${esc(info.version || '1.0.0')} - a desktop player for Xtream Codes providers. Your subscription, channels and catalogue come from your provider; Nova only plays them.</p>
+        <p>Cinema Experience ${esc(info.version || '1.0.0')} - a desktop player for Xtream Codes providers. Your subscription, channels and catalogue come from your provider; Cinema Experience only plays them.</p>
       </div>
     </div>`;
     $('#s-logout').addEventListener('click', async () => {

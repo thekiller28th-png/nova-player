@@ -94,7 +94,7 @@ const TEST = process.env.NOVA_TEST === '1';
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1040, minHeight: 660,
-    frame: false, show: false, backgroundColor: '#07080a', title: 'Nova',
+    frame: false, show: false, backgroundColor: '#07080a', title: 'Cinema Experience',
     icon: path.join(__dirname, 'renderer', 'assets', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
