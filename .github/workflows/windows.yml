@@ -163,6 +163,7 @@ jobs:
           }
 
       - name: Uninstall silently and check removal
+        if: always()
         shell: pwsh
         run: |
           $un = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Filter 'Uninstall Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -173,6 +174,14 @@ jobs:
           if (Test-Path (Join-Path $dir 'Nova.exe')) { throw 'uninstall left Nova.exe behind' }
           "uninstall ok" | Out-File -Append -Encoding utf8 verify.txt
           Write-Output 'uninstall ok'
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nova-evidence
+          path: |
+            first-run.png
+            verify.txt
 
       - uses: actions/upload-artifact@v4
         if: always()
