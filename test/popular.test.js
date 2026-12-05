@@ -188,6 +188,15 @@ const ABSENT = ['Zephyr Protocol', 'Glass Harbour Returns', 'Nightfall Part Two'
     rm.matches.length === 4 && rm.matches[0].item.year === 2011 && rm.matches[1].item.year === 1982 && rm.matches[2].item.year === 2021 && rm.matches[3].item.year === 1994,
     picks);
 
+  /* no year on the entry: the newer release wins, then rating */
+  const noYear = P.matchCatalogue([{ title: 'Nightfall', kind: 'movie' }], remakeCat);
+  console.log(`  entry with no year -> picked the ${noYear.matches[0] && noYear.matches[0].item.year} copy`);
+  check('with no year on the entry the newer release wins', noYear.matched === 1 && noYear.matches[0].item.year === 2021, noYear.matches.map((m) => m.item.year));
+
+  const sameYear = [{ id: 'p', name: 'Harbour Lights', year: 2019, kind: 'movie', rating: 6.1 }, { id: 'q', name: 'Harbour Lights', year: 2019, kind: 'movie', rating: 7.8 }];
+  const byRating = P.matchCatalogue([{ title: 'Harbour Lights', kind: 'movie' }], sameYear);
+  check('with equal years the higher rating wins', byRating.matched === 1 && byRating.matches[0].item.id === 'q', byRating.matches.map((m) => m.item.id));
+
   /* year is a bonus, not a gate: a title whose year is three off still matches */
   const off = P.matchCatalogue([{ title: 'Nightfall', year: 2024, kind: 'movie' }], remakeCat);
   check('a title with no year nearby still matches on name alone', off.matched === 1, off.matches.map((m) => m.item.year));
