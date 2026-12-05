@@ -495,7 +495,7 @@
       /* The panel reads top to bottom as artwork with the title over it, the
          round action row, a line of meta badges, the genres as plain text and
          a still from the title under that. */
-      el.innerHTML = `<div class="ph-art"><div class="ph-title"><b></b><span></span></div></div>
+      el.innerHTML = `<div class="ph-art" data-mode="initials"><div class="ph-art-bg"></div><img class="ph-art-poster" alt="" onerror="this.style.display='none'"><div class="ph-art-initials"></div><div class="ph-title"><b></b><span></span></div></div>
         <div class="ph-bar">
           <button class="ph-btn ph-play" data-ph="play" title="Play">${ICONS.play}</button>
           <button class="ph-btn" data-ph="fav" title="Add to My list">${ICONS.plus}</button>
@@ -515,6 +515,37 @@
       return el;
     },
 
+    /* The art area has one job: show the title, never a cropped face. Three
+       cases, in the order the provider can satisfy them.
+       1. A wide backdrop: it fills the frame.
+       2. Only a poster: the poster itself sits inside, whole and centred, over a
+          blurred copy of itself scaled to cover, so the frame is never a flat
+          colour and the artwork is never cut.
+       3. Neither: the title's initials on a dark ground.
+       A playing preview covers the area either way. */
+    paintArt(el, item, poster, backdrop) {
+      const artEl = el.querySelector('.ph-art');
+      if (!artEl) return;
+      const bg = artEl.querySelector('.ph-art-bg');
+      const posterEl = artEl.querySelector('.ph-art-poster');
+      const ini = artEl.querySelector('.ph-art-initials');
+      const mode = backdrop ? 'backdrop' : poster ? 'poster' : 'initials';
+      artEl.dataset.mode = mode;
+      if (mode === 'backdrop') {
+        bg.style.backgroundImage = `url("${backdrop}")`;
+        posterEl.style.display = 'none';
+      } else if (mode === 'poster') {
+        bg.style.backgroundImage = `url("${poster}")`;
+        posterEl.style.display = '';
+        posterEl.src = poster;
+      } else {
+        bg.style.backgroundImage = '';
+        posterEl.style.display = 'none';
+        ini.textContent = window.UI && UI.initials ? UI.initials(item.name) : String(item.name || '').slice(0, 2).toUpperCase();
+      }
+      this.artMode = mode;
+    },
+
     show(card, item) {
       const el = this.ensure();
       this.card = card;
@@ -524,7 +555,7 @@
       const left = Math.max(12, Math.min(r.left - 10, window.innerWidth - width - 12));
       const art = card.querySelector('.poster-art img, .chan-logo img, img');
       const img = art ? art.getAttribute('src') : '';
-      el.querySelector('.ph-art').style.backgroundImage = img ? `url("${img}")` : '';
+      this.paintArt(el, item, img, item.backdrop || '');
       el.querySelector('.ph-title b').textContent = item.name || '';
       const year = item.year || (item.released ? String(item.released).slice(0, 4) : '');
       el.querySelector('.ph-title span').textContent = year || (item.kind === 'series' ? 'Series' : item.kind === 'live' ? 'Live' : 'Film');
@@ -556,7 +587,15 @@
       if (!item.genre && item.kind !== 'live' && window.API) {
         const mine = item;
         const info = item.kind === 'series' ? API.seriesInfo(item.id) : API.vodInfo(item.id);
-        info.then((d) => { if (this.item === mine && d && d.genre) paintGenres(d.genre); }).catch(() => {});
+        info.then((d) => {
+          if (this.item !== mine || !d) return;
+          if (d.genre) paintGenres(d.genre);
+          /* The list row carries no wide art; when the title has one, the frame
+             switches from the poster treatment to it. */
+          if (d.backdrop && this.artMode !== 'backdrop' && this.el) {
+            this.paintArt(this.el, mine, this.el.querySelector('.ph-art-poster').getAttribute('src') || '', d.backdrop);
+          }
+        }).catch(() => {});
       }
       const still = item.backdrop || item.art || '';
       const stillEl = el.querySelector('.ph-still');
@@ -805,8 +844,9 @@
        the detail sheet, were never asked to load their images at all. That is
        why the grid had posters while home and the detail sheet did not. */
     UI.Img.watch();
-    // window controls in the top bar
-    $$('.wctl button').forEach(b => b.addEventListener('click', () => window.nova.win(b.dataset.win)));
+    /* Window controls are handled once, by the delegated click listener above.
+       They were also bound here, so one click called win:action twice and the
+       window maximised then immediately restored: the button looked dead. */
     const searchInput = $('#search-input');
     if (searchInput) {
       let t, prev = '';

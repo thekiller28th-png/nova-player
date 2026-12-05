@@ -166,7 +166,8 @@
     const vod = full ? App.data.vod : (App.home ? App.home.trending || [] : []);
     const live = full ? App.data.live : (App.home ? App.home.live || [] : []);
     const series = full ? App.data.series : (App.home ? App.home.series || [] : []);
-    const featured = Dedupe.dedupe(full ? pickFeaturedList(App.data.vod, App.data.series) : ((App.home && App.home.featured) || []));
+    const featured = full ? featuredFor() : ((App.home && App.home.featured) || []);
+    API.bootMark && API.bootMark('home-featured');
     if (featured.length) await fillHero(v, featured[0]);
     else { const h = $('#hero', v); if (h) h.remove(); }
 
@@ -180,6 +181,7 @@
        the projection again costs ten items and guarantees the cards on screen
        carry the same artwork as the grid and the detail sheet. */
     const pop = App.decoratePopularRow ? App.decoratePopularRow(await App.popularRow()) : await App.popularRow();
+    API.bootMark && API.bootMark('home-popular');
     const popPool = (pop && pop.items && pop.items.length)
       ? pop.items
       : (full ? vod.slice().sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0)) : vod);
@@ -200,6 +202,7 @@
       return;
     }
     $('#h-shelves', v).innerHTML = shelves.join('');
+    API.bootMark && API.bootMark('home-shelves');
     bindEpgFor(v);
     Billboard.init($('#hero', v), featured);
   }
@@ -234,6 +237,24 @@
     return true;
   }
 
+  /* Choosing the billboard means normalising the name of every title in the
+     catalogue (32k films at his size), which is not work to repeat on each
+     render: it runs once per catalogue and is reused, which also stops the
+     billboard reshuffling under the viewer. */
+  let featuredCache = { key: '', list: [] };
+  function catalogueKey() {
+    const vod = App.data.vod || [], series = App.data.series || [];
+    const sig = (l) => l.length ? [l.length, l[0] && l[0].id, l[l.length - 1] && l[l.length - 1].id].join(':') : '0';
+    return sig(vod) + '|' + sig(series);
+  }
+  function featuredFor() {
+    const key = catalogueKey();
+    if (featuredCache.key === key) return featuredCache.list;
+    const list = Dedupe.dedupe(pickFeaturedList(App.data.vod, App.data.series));
+    featuredCache = { key, list };
+    return list;
+  }
+
   function pickFeaturedList(vod, series) {
     const pool = Dedupe.dedupe((vod || []).filter(isFeatureWorthy));
     const out = [];
@@ -251,16 +272,18 @@
     if (pool.length) return pool[Math.floor(Math.random() * Math.min(pool.length, 12))];
     return (series || [])[0] || (vod || [])[0] || null;
   }
-  async function fillHero(v, item) {
+  /* The hero paints from what the list row already carries, then fills in the
+     wide backdrop, the plot and the genre when the per-title call answers. It
+     used to await that call before painting anything, which put a network round
+     trip in front of the first screen. */
+  function paintHero(v, item, info) {
     let art = $('.hero-art', v);
     if (!art) { art = document.createElement('div'); art.className = 'hero-art'; v.querySelector('.hero').prepend(art); }
-    let backdrop = item.backdrop || item.art || '';
-    let plot = item.plot || '', duration = '', genres = item.genre || '';
-    if (item.kind === 'movie') {
-      const info = await API.vodInfo(item.id).catch(() => null);
-      if (info) { backdrop = info.backdrop || info.art || backdrop; plot = info.plot || plot; duration = info.duration || ''; genres = info.genre || genres; }
-    }
-    const hasBackdrop = !!(item.backdrop || (item.kind === 'movie' && backdrop && backdrop !== item.art));
+    const backdrop = (info && (info.backdrop || info.art)) || item.backdrop || item.art || '';
+    const plot = (info && info.plot) || item.plot || '';
+    const duration = (info && info.duration) || '';
+    const genres = (info && info.genre) || item.genre || '';
+    const hasBackdrop = !!(item.backdrop || (info && info.backdrop));
     if (backdrop) art.innerHTML = `<img src="${esc(backdrop)}" alt="" onerror="this.remove()"${hasBackdrop ? '' : ' class="ambient"'}>`;
     const meta = [];
     if (item.rating) meta.push(`<span class="hero-score">${esc(String(item.rating))} rating</span>`);
@@ -279,6 +302,20 @@
         <button class="btn btn-ghost btn-cta" data-open-detail="${esc(item.kind)}" data-id="${esc(item.id)}"><span class="btn-lbl">More info</span></button>
         <button class="btn btn-icon" data-fav="${esc(item.kind)}" data-id="${esc(item.id)}" title="My list"><span class="btn-ic-only">${ICONS.heart}</span></button>
       </div>`;
+    const hero = v.querySelector('.hero');
+    if (hero && window.markDir) window.markDir(hero);
+  }
+  async function fillHero(v, item) {
+    const hero = v.querySelector('.hero');
+    if (hero) hero.dataset.heroId = String(item.id);
+    paintHero(v, item, null);
+    if (item.kind !== 'movie') return;
+    try {
+      const info = await API.vodInfo(item.id);
+      const now = v.querySelector('.hero');
+      /* Only paint the answer if this title is still the one on the hero. */
+      if (info && now && now.isConnected && now.dataset.heroId === String(item.id)) paintHero(v, item, info);
+    } catch (e) {}
   }
   /* ---------------- billboard ---------------- */
   /* Plays the featured title's trailer muted, rotates to the next featured
