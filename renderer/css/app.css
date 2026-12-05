@@ -486,7 +486,12 @@ button{background:none;border:0;cursor:pointer}
   background:#141414;box-shadow:0 26px 64px -22px rgba(0,0,0,.95),0 0 0 1px rgba(255,255,255,.06);
   opacity:0;transform:scale(.955);transform-origin:top left;pointer-events:none;
   transition:opacity .15s ease,transform .15s ease}
-.ph.on{opacity:1;transform:none;pointer-events:auto}
+.ph.on{opacity:1;transform:none}
+/* The panel is a view of the card, not a surface of its own: it must never eat
+   the click that opens the title underneath it. Only the round buttons take
+   pointer events; everywhere else the click falls through to the card. */
+.ph,.ph.on{pointer-events:none}
+.ph .ph-btn{pointer-events:auto}
 .ph-art{position:relative;height:190px;background:#0b0f14;overflow:hidden}
 /* The backdrop is the wide artwork the provider sends; it is the only thing
    that may fill a landscape frame edge to edge. */

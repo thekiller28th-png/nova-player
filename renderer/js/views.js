@@ -166,10 +166,25 @@
     const vod = full ? App.data.vod : (App.home ? App.home.trending || [] : []);
     const live = full ? App.data.live : (App.home ? App.home.live || [] : []);
     const series = full ? App.data.series : (App.home ? App.home.series || [] : []);
-    const featured = full ? featuredFor() : ((App.home && App.home.featured) || []);
-    API.bootMark && API.bootMark('home-featured');
-    if (featured.length) await fillHero(v, featured[0]);
-    else { const h = $('#hero', v); if (h) h.remove(); }
+    /* Picking the billboard scans the catalogue, so it happens after the
+       shelves are drawn rather than in front of them. */
+    const pickFeatured = () => (full ? featuredFor() : ((App.home && App.home.featured) || []));
+    /* The billboard paints its own text and art synchronously; only the extra
+       detail call behind it is slow. Not waiting for that call means the first
+       shelf is drawn as soon as the catalogue is in memory instead of after a
+       per-title round trip, which on a slow machine is the difference between
+       seeing rows in the first second and watching a skeleton. */
+    /* The billboard is filled after the first shelf is on screen, not before:
+       its text and art are synchronous but they still cost a few hundred
+       milliseconds on a slow machine, and a row of real posters matters more
+       than a hero that arrives 300 ms sooner. */
+    let featured = [];
+    const fillHeroNow = () => {
+      featured = pickFeatured();
+      API.bootMark && API.bootMark('home-featured');
+      if (featured.length) fillHero(v, featured[0]);
+      else { const h = $('#hero', v); if (h) h.remove(); }
+    };
 
     API.bootMark && API.bootMark('home-t0');
     const shelves = [];
@@ -226,6 +241,7 @@
     API.bootMark && API.bootMark('home-inner');
     bindEpgFor(v);
     API.bootMark && API.bootMark('home-epg');
+    fillHeroNow();
     Billboard.init($('#hero', v), featured);
   }
   function greeting() {

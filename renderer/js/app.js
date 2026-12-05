@@ -869,6 +869,10 @@
     if (!card) return;
     const to = e.relatedTarget;
     if (to && card.contains(to)) return;
+    /* The panel sits over the card and is pointer-transparent except for its
+       buttons, so moving onto a button leaves the card. That is still the same
+       hover, not the end of it. */
+    if (to && HoverCard.el && HoverCard.el.contains(to)) return;
     hoverEl = null;
     clearTimeout(hoverTimer);
     if (HoverCard.el && (!to || !HoverCard.el.contains(to))) {
