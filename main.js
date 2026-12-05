@@ -389,27 +389,42 @@ ipcMain.handle('settings:set', async (_e, s) => {
   out.tmdbKeySet = store.hasSecret('tmdbKey');
   return out;
 });
+/* A YouTube id can arrive as a bare id or as a full watch/short URL. */
+function ytId(v) {
+  const t = String(v || '').trim();
+  if (!t) return '';
+  const m = t.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([A-Za-z0-9_-]{11})/);
+  if (m) return m[1];
+  return /^[A-Za-z0-9_-]{11}$/.test(t) ? t : '';
+}
 ipcMain.handle('trailer:find', async (_e, item) => {
-  const key = tmdbKey();
-  if (!key) return { available: false, reason: 'no-key' };
-  if (!item || !item.name) return { available: true, trailer: null };
-  // corroborate against the provider's own record for this exact title
-  let meta = { kind: item.kind, name: item.name, released: item.released, added: item.added };
+  if (!item) return { available: true, trailer: null };
+  /* The provider's own record comes first. A youtube_trailer from his panel is
+     for this exact film, so it cannot be the wrong title, and it needs no
+     TMDB key and no matching. */
+  let provider = null, meta = { kind: item.kind, name: item.name, released: item.released, added: item.added };
   try {
     const s0 = ensureSession();
     if (item.kind === 'movie') {
       const r = await s0.xtream.call('get_vod_info', { vod_id: item.id });
       const d = (r && r.info) || {};
+      const pid = ytId(d.youtube_trailer || d.trailer || d.youtube_trailer_code || d.trailer_url);
+      if (pid) provider = pid;
       meta = { kind: 'movie', name: d.name || item.name, released: d.releasedate || d.release_date || item.released, runtime: d.duration || '', cast: d.cast || d.actors || '', director: d.director || '' };
     } else if (item.kind === 'series') {
       const r = await s0.xtream.call('get_series_info', { series_id: item.id });
       const d = (r && r.info) || {};
+      const pid = ytId(d.youtube_trailer || d.trailer || d.youtube_trailer_code);
+      if (pid) provider = pid;
       meta = { kind: 'series', name: d.name || item.name, released: d.releaseDate || d.releasedate || item.released, runtime: d.episode_run_time || '', cast: d.cast || '', director: d.director || '' };
     }
-  } catch (e) { /* provider metadata unavailable: no corroboration, no trailer */ }
+  } catch (e) { /* provider metadata unavailable: fall through to TMDB */ }
+  if (provider) return { available: true, trailer: { key: provider, source: 'provider' } };
+  const key = tmdbKey();
+  if (!key) return { available: false, reason: 'no-key' };
   try {
     const hit = await tmdb.lookup(key, meta);
-    return hit ? { available: true, trailer: hit } : { available: true, trailer: null };
+    return hit ? { available: true, trailer: Object.assign({ source: 'tmdb' }, hit) } : { available: true, trailer: null };
   } catch (e) {
     return { available: true, trailer: null, error: e.message };
   }
