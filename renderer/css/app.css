@@ -493,7 +493,7 @@ button{background:none;border:0;cursor:pointer}
 .ph-art[data-mode="backdrop"] .ph-art-bg{filter:none}
 /* No backdrop, only a poster: the blurred poster fills the frame and the poster
    itself stands inside it, whole, centred, at its own proportions. */
-.ph-art[data-mode="poster"] .ph-art-bg{inset:-8%;transform:scale(1.12);filter:blur(18px) saturate(.85) brightness(.55)}
+.ph-art[data-mode="poster"] .ph-art-bg{inset:-8%;transform:scale(1.12);filter:blur(20px) saturate(.9) brightness(.68)}
 .ph-art-poster{position:absolute;top:0;left:50%;transform:translateX(-50%);height:100%;width:auto;max-width:none;
   object-fit:contain;z-index:1;box-shadow:0 10px 30px -6px rgba(0,0,0,.75)}
 .ph-art-initials{display:none;position:absolute;inset:0;place-items:center;z-index:1;

@@ -597,7 +597,10 @@
           }
         }).catch(() => {});
       }
-      const still = item.backdrop || item.art || '';
+      /* The strip under the panel is a wide frame. A poster is not: cropping
+         one into a landscape box cuts faces, so with no backdrop there is no
+         strip, and the panel ends after the genre line. */
+      const still = item.backdrop || '';
       const stillEl = el.querySelector('.ph-still');
       stillEl.style.backgroundImage = still ? `url("${still}")` : '';
       stillEl.classList.toggle('empty', !still);
