@@ -62,7 +62,7 @@ jobs:
       - name: Install silently, launch, screenshot
         shell: pwsh
         run: |
-          $setup = Get-ChildItem dist\Nova-Setup-*.exe | Select-Object -First 1
+          $setup = Get-ChildItem dist\*-Setup-*.exe | Select-Object -First 1
           if (-not $setup) { throw 'no installer produced' }
           Write-Output "installer: $($setup.Name) $($setup.Length) bytes"
           $proc = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
@@ -70,7 +70,7 @@ jobs:
           "installer exit code: $($proc.ExitCode)" | Out-File -Append -Encoding utf8 verify.txt
           $deadline = (Get-Date).AddSeconds(90)
           do {
-            $found = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Filter 'Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+            $found = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Include 'Cinema.exe','Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($found) { break }
             Start-Sleep -Seconds 2
           } while ((Get-Date) -lt $deadline)
@@ -105,7 +105,7 @@ jobs:
       - name: Trailer self-test, file origin then loopback origin
         shell: pwsh
         run: |
-          $found = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Filter 'Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          $found = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Include 'Cinema.exe','Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $found) { throw 'Nova.exe not installed' }
           $exe = $found.FullName
           $dir = Join-Path $env:APPDATA 'Nova'
@@ -166,12 +166,12 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          $un = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Filter 'Uninstall Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          $un = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Include 'Uninstall Cinema.exe','Uninstall Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $un) { throw 'uninstaller missing' }
           $dir = $un.DirectoryName
           Start-Process -FilePath $un.FullName -ArgumentList '/S' -Wait
           Start-Sleep -Seconds 4
-          if (Test-Path (Join-Path $dir 'Nova.exe')) { throw 'uninstall left Nova.exe behind' }
+          if ((Test-Path (Join-Path $dir 'Cinema.exe')) -or (Test-Path (Join-Path $dir 'Nova.exe'))) { throw 'uninstall left the app exe behind' }
           "uninstall ok" | Out-File -Append -Encoding utf8 verify.txt
           Write-Output 'uninstall ok'
 
@@ -188,8 +188,8 @@ jobs:
         with:
           name: nova-windows
           path: |
-            dist/Nova-Setup-*.exe
-            dist/Nova-Portable-*.exe
+            dist/*-Setup-*.exe
+            dist/*-Portable-*.exe
             first-run.png
             verify.txt
 
@@ -197,6 +197,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
-          gh release create "${{ github.ref_name }}" dist/Nova-Setup-*.exe dist/Nova-Portable-*.exe --draft --title "Nova ${{ github.ref_name }}" --notes "Windows build. Unsigned: SmartScreen asks for More info then Run anyway."
+          gh release create "${{ github.ref_name }}" dist/*-Setup-*.exe dist/*-Portable-*.exe --draft --title "Cinema ${{ github.ref_name }}" --notes "Windows build. Unsigned: SmartScreen asks for More info then Run anyway."
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
