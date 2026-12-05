@@ -201,7 +201,7 @@ try {
   $script:bx = [int](($r0.W - $st.iw) / 2)
   $script:by = [int](($r0.H - $st.ih) / 2)
   Say ("window {0}; page {1}x{2}; border {3},{4}" -f (RectStr $r0), $st.iw, $st.ih, $script:bx, $script:by)
-  Shot 'home_101'
+  Shot 'home'
 
   # ---- maximize: one click each way, rect must change both times -------------
   $before = Get-WinRect
@@ -260,8 +260,29 @@ try {
     Start-Sleep -Milliseconds 1200
     $st = Get-State
     Say ("search: box value '{0}'; result cards {1}; drawn in {2} ms" -f $st.searchVal, $st.searchCards, $w.ms)
-    Shot 'search_101'
+    Shot 'search'
     Say ("card centre is over {0}; document clicks so far {1}; last target '{2}'" -f $st.hitSearchCard, $st.docClicks, $st.lastClick)
+
+    # ---- explicit check: a click on a card whose hover panel is open --------
+    # The defect this exists for: resting the pointer on a card opens a panel
+    # that covers the card's lower half, and the click lands on the panel
+    # instead of the card, so the card does nothing. The check is the plain
+    # user action: pointer on the card, panel open, click the card centre.
+    $hc = Px-Point $st.rects.searchCard0
+    if ($hc) {
+      [Ui3]::MoveTo($hc.X, $hc.Y)
+      Start-Sleep -Milliseconds 1000
+      $hp2 = Get-State
+      [Ui3]::Click($hc.X, $hc.Y)
+      Start-Sleep -Milliseconds 3200
+      $hst = Get-State
+      $verdict = 'FAIL'
+      if ($hst.detailOpen) { $verdict = 'PASS' }
+      Say ("hover panel click test: pointer resting on card, panel open {0}; clicked card centre {1},{2}; click reached {3}; detail sheet opened {4} => {5}" -f $hp2.phOn, $hc.X, $hc.Y, ($hst.docClicks - $st.docClicks), $hst.detailOpen, $verdict)
+      Shot 'hoverclick'
+      if ($hst.detailOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1800 }
+    }
+
     $sc = Px-Frac $st.rects.searchCard0 0.5 0.18
     if ($sc) {
       [Ui3]::Click($sc.X, $sc.Y)
@@ -271,7 +292,7 @@ try {
       $st = Get-State
       Say ("detail sheet open {0}; cast cards {1}; cast faces loaded {2}; first actor '{3}'" -f $st.detailOpen, $st.castCards, $st.castFaces, $st.firstActor)
       Say ("  click reached: document clicks {0}; last target '{1}'" -f $st.docClicks, $st.lastClick)
-      Shot 'detail_101'
+      Shot 'detail'
       $found = $true
       if ($st.castCards -gt 0) {
         $cp = Px-Point $st.rects.castCard0
@@ -281,7 +302,7 @@ try {
         Start-Sleep -Milliseconds 4000
         $st2 = Get-State
         Say ("actor page: '{0}'; titles in the grid {1}; face image {2}; note '{3}'" -f $st2.actorCount, $st2.actorGrid, $st2.actorFace, $st2.actorEmpty)
-        Shot 'actor_101'
+        Shot 'actor'
         $bp = Px-Point $st2.rects.detailBack
         if ($bp) { [Ui3]::Click($bp.X, $bp.Y); Start-Sleep -Milliseconds 2500 }
       }
@@ -304,7 +325,7 @@ try {
       Start-Sleep -Milliseconds 8000
       $st3 = Get-State
       Say ("player open {0}; opened in {1} ms; back button css {2}" -f $st3.playerOpen, $w3.ms, ($st3.rects.plBack -join ','))
-      Shot 'player_101'
+      Shot 'player'
 
       # ---- back button hit area, measured off the drawn circle ------------
       # Coordinates are computed from a window rect read at the moment of each

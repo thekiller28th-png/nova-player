@@ -1,9 +1,14 @@
-name: verify-101
-# Builds the 1.0.1 NSIS installer from the tag on a Windows box, installs it as an
-# upgrade over the 1.0.0 he already has, and verifies the installed app with real
-# input. Dispatch only; it publishes nothing to the release page.
+name: verify-build
+# Builds the NSIS installer for one tag on a Windows box, installs it as an
+# upgrade over the 1.0.0 he already has, and verifies the installed app with
+# real input. Dispatch only; it publishes nothing to the release page.
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build and verify (e.g. v1.0.2)'
+        required: true
+        default: 'v1.0.1'
 
 permissions:
   contents: read
@@ -15,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: v1.0.1
+          ref: ${{ inputs.tag }}
           path: app
 
       - uses: actions/checkout@v4
@@ -27,15 +32,17 @@ jobs:
         with:
           node-version: 22
 
-      - name: Build the installer from v1.0.1
+      - name: Build the installer from the tag
         shell: pwsh
         working-directory: app
         env:
           TMDB: ${{ secrets.NOVA_TMDB_KEY }}
-          TMDB_KEY: ${{ secrets.NOVA_TMDB_KEY }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          TAG: ${{ inputs.tag }}
         run: |
           New-Item -ItemType Directory -Force C:\probe\out3 | Out-Null
+          $ver = $env:TAG -replace '^v', ''
+          "tag $($env:TAG); expected version $ver" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
           $v = $env:TMDB
           if ([string]::IsNullOrWhiteSpace($v)) { throw 'no TMDB key in secrets' }
           Set-Content -Path tmdb-key.txt -Value $v -NoNewline -Encoding ascii
@@ -46,18 +53,19 @@ jobs:
           if (-not (Test-Path lib\data\trending.json)) { throw 'the trending generator wrote nothing' }
           npx electron-builder --win nsis --x64 --publish never
           if ($LASTEXITCODE -ne 0) { throw 'electron-builder failed' }
-          $setup = Get-ChildItem dist\*-Setup-*.exe | Select-Object -First 1
-          if (-not $setup) { throw 'no installer produced' }
-          if ($setup.Name -ne 'Cinema-Setup-1.0.1.exe') { throw "installer name is $($setup.Name)" }
+          $setup = Get-ChildItem "dist\Cinema-Setup-$ver.exe" -ErrorAction SilentlyContinue
+          if (-not $setup) { throw "no dist\Cinema-Setup-$ver.exe produced; dist holds: $((Get-ChildItem dist | Select-Object -ExpandProperty Name) -join ', ')" }
           $h = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower()
           "installer: $($setup.Name) $($setup.Length) bytes sha256 $h" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
           Write-Output "installer $($setup.Name) $($setup.Length) bytes sha256 $h"
 
-      - name: Install 1.0.0 first, then 1.0.1 over it
+      - name: Install 1.0.0 first, then the new build over it
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
         run: |
+          $ver = $env:TAG -replace '^v', ''
           gh release download v1.0.0 --repo "${{ github.repository }}" --pattern 'Cinema-Setup-1.0.0.exe' --dir C:\probe --clobber
           $p0 = Start-Process -FilePath C:\probe\Cinema-Setup-1.0.0.exe -ArgumentList '/S' -Wait -PassThru
           "1.0.0 installer exit: $($p0.ExitCode)" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
@@ -65,16 +73,16 @@ jobs:
           $old = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Include 'Cinema.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $old) { throw '1.0.0 did not install' }
           "before upgrade: $($old.FullName) version $($old.VersionInfo.ProductVersion)" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
-          $new = Get-ChildItem app\dist\*-Setup-1.0.1.exe | Select-Object -First 1
+          $new = Get-Item "app\dist\Cinema-Setup-$ver.exe"
           $p1 = Start-Process -FilePath $new.FullName -ArgumentList '/S' -Wait -PassThru
-          "1.0.1 installer exit: $($p1.ExitCode)" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
-          if ($p1.ExitCode -ne 0) { throw "the 1.0.1 installer exited $($p1.ExitCode)" }
+          "$ver installer exit: $($p1.ExitCode)" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+          if ($p1.ExitCode -ne 0) { throw "the $ver installer exited $($p1.ExitCode)" }
           Start-Sleep -Seconds 4
           $exes = @(Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Include 'Cinema.exe' -ErrorAction SilentlyContinue)
           "install folders with Cinema.exe: $($exes.Count)" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
           foreach ($e in $exes) { "  $($e.FullName) version $($e.VersionInfo.ProductVersion)" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt }
           if ($exes.Count -ne 1) { throw "expected one install, found $($exes.Count)" }
-          if ($exes[0].VersionInfo.ProductVersion -notlike '1.0.1*') { throw "installed version is $($exes[0].VersionInfo.ProductVersion)" }
+          if ($exes[0].VersionInfo.ProductVersion -notlike "$ver*") { throw "installed version is $($exes[0].VersionInfo.ProductVersion), expected $ver" }
           $un = @()
           foreach ($k in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*')) {
             $un += Get-ItemProperty $k -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*Cinema*' -or $_.DisplayName -like '*Nova*' }
@@ -91,7 +99,7 @@ jobs:
           ffmpeg -v error -y -f lavfi -i "testsrc2=size=1280x720:rate=25" -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 45 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac probesrc\mock\media\movie.mp4
           "movie.mp4 $((Get-Item probesrc\mock\media\movie.mp4).Length) bytes" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
 
-      - name: Verify the installed 1.0.1 with real input
+      - name: Verify the installed build with real input
         shell: pwsh
         run: |
           $env:PATH = "C:\ProgramData\chocolatey\bin;$env:PATH"
@@ -111,13 +119,12 @@ jobs:
           } else {
             "installed key file: MISSING at $res" | Out-File -Append -Encoding utf8 (Join-Path $dst 'results.txt')
           }
-          Get-ChildItem $dst | Select-Object Name, Length | Format-Table | Out-String | Write-Output
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: verify-101
+          name: verify-build
           path: |
             out3/**
-            app/dist/*-Setup-1.0.1.exe
+            app/dist/*-Setup-*.exe
           if-no-files-found: warn
