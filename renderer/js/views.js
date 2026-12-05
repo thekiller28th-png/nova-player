@@ -896,9 +896,11 @@
             </div>
             ${prog && prog.dur ? `<div class="meta" style="margin-top:10px;color:var(--dim)">${esc(fmtLeft(prog.pos, prog.dur) || (isFinished(prog.pos, prog.dur) ? 'Watched' : fmtDur(prog.pos) + ' watched'))}</div>` : ''}
             ${info.plot ? `<p class="detail-plot">${esc(info.plot)}</p>` : ''}
+            <div class="cast" id="cast-row"></div>
           </div>
           <aside class="detail-side">${factsHtml(info, item)}</aside>
         </div></div>`;
+      loadCast(host, item, info);
     },
     async series(host, id) {
       const info = await API.seriesInfo(id);
@@ -936,6 +938,7 @@
               <button class="btn btn-ghost" data-fav="series" data-id="${esc(id)}">${ICONS.heart}<span style="width:6px"></span>${App.isFav(item) ? 'In my list' : 'My list'}</button>
             </div>
             ${info.plot ? `<p class="detail-plot">${esc(info.plot)}</p>` : ''}
+            <div class="cast" id="cast-row"></div>
             <div class="episodes">
               <div class="ep-head"><h2>Episodes</h2>
                 <div class="cat-dd" data-dd="season">
@@ -951,6 +954,7 @@
           <aside class="detail-side">${factsHtml(info, item)}</aside>
         </div></div>`;
       host._seasons = seasons; host._series = info;
+      loadCast(host, item, info);
       $$('.dd-opt[data-season]', host).forEach(b => b.addEventListener('click', () => {
         const dd = b.closest('.cat-dd');
         const s = seasons.find(x => String(x.number) === b.dataset.season);
@@ -979,11 +983,39 @@
     }).join('');
   }
 
+  /* Cast for a title: the provider's own list when it sends one, otherwise
+     TMDB, resolved once per title and cached on both sides. Names are buttons
+     because every name opens the actor page. */
+  async function loadCast(host, item, info) {
+    const box = host.querySelector('#cast-row');
+    if (!box) return;
+    let r = null;
+    try {
+      r = await API.credits({
+        kind: item.kind, id: item.id, name: (info && info.name) || item.name,
+        released: (info && (info.released || info.releaseDate)) || item.released,
+        cast: (info && info.cast) || '', director: (info && info.director) || ''
+      });
+    } catch (e) { r = null; }
+    if (!box.isConnected) return;
+    const cast = (r && r.cast) || [];
+    if (!cast.length) { box.remove(); return; }
+    box.innerHTML = `<h2>Cast</h2><div class="cast-list">${cast.map((c) => `
+      <button class="cast-card" data-actor="${esc(c.name)}" title="${esc(c.name)}">
+        <span class="cast-face">${c.profile
+          ? `<img src="${esc(c.profile)}" alt="" loading="lazy" onerror="this.remove()"><span class="cast-initials">${esc(initials(c.name))}</span>`
+          : `<span class="cast-initials">${esc(initials(c.name))}</span>`}</span>
+        <b>${esc(c.name)}</b>
+        ${c.character ? `<span class="cast-role">${esc(c.character)}</span>` : ''}
+      </button>`).join('')}</div>`;
+  }
+
   /* The facts column his sheet carries down the right-hand side. Only fields
      the provider actually sends appear; nothing is invented to fill the list. */
   function factsHtml(info, item) {
     const rows = [];
-    if (info.cast) rows.push(['Cast', String(info.cast).split(',').slice(0, 4).map((x) => x.trim()).join(', ')]);
+    /* Cast has its own row with faces now, so the facts column does not repeat
+       four names as a line of text. */
     if (info.director) rows.push(['Director', info.director]);
     if (info.genre) rows.push(['Genres', info.genre]);
     if (info.audio) rows.push(['Audio', info.audio]);

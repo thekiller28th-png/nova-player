@@ -112,7 +112,7 @@ const TEST = process.env.NOVA_TEST === '1';
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 1040, minHeight: 660,
+    width: 1440, height: 900, minWidth: 880, minHeight: 540,
     frame: false, show: false, backgroundColor: '#07080a', title: 'Cinema',
     icon: path.join(__dirname, 'renderer', 'assets', 'icon.png'),
     webPreferences: {
@@ -352,6 +352,7 @@ function tellWindowState() {
   try { win.webContents.send('win:state', { maximized: win.isMaximized() }); } catch (e) {}
 }
 ipcMain.handle('win:action', (_e, action) => {
+  console.log('NOVA T win-action ' + action + ' ' + (Date.now() - BOOT_T0));
   if (!win) return null;
   if (action === 'min') win.minimize();
   else if (action === 'max') {
@@ -605,6 +606,26 @@ ipcMain.handle('trailer:find', async (_e, item) => {
     return hit ? { available: true, trailer: Object.assign({ source: 'tmdb' }, hit) } : { available: true, trailer: null };
   } catch (e) {
     return { available: true, trailer: null, error: e.message };
+  }
+});
+/* Cast for the detail page. The provider's own cast wins whenever it sends
+   one; only when it sends none does TMDB answer, and that answer is cached per
+   title in lib/tmdb.js so a title costs one lookup. */
+ipcMain.handle('tmdb:credits', async (_e, item) => {
+  const it = item || {};
+  const providerCast = String(it.cast || '').split(/[,;|]/).map((x) => x.trim()).filter(Boolean);
+  const director = String(it.director || '');
+  if (providerCast.length) {
+    return { source: 'provider', director, cast: providerCast.slice(0, 8).map((n) => ({ name: n, character: '', profile: '' })) };
+  }
+  const key = tmdbKey();
+  if (!key) return { source: 'none', director, cast: [], reason: 'no-key' };
+  try {
+    const r = await tmdb.credits(key, { kind: it.kind, name: it.name, released: it.released, year: it.year });
+    if (!r) return { source: 'none', director, cast: [] };
+    return { source: 'tmdb', director: r.director || director, cast: r.cast, tmdbId: r.tmdbId };
+  } catch (e) {
+    return { source: 'none', director, cast: [], error: e.message };
   }
 });
 ipcMain.handle('trailer:test', async () => {
