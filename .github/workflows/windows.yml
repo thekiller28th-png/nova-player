@@ -48,7 +48,7 @@ jobs:
       - name: Network reachability for the trailer test
         shell: pwsh
         run: |
-          foreach ($u in @('https://www.youtube.com/iframe_api','https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=aqz-KE-bpKQ&format=json','https://www.youtube-nocookie.com/iframe_api')) {
+          foreach ($u in @('https://www.youtube.com/iframe_api','https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=aqz-KE-bpKQ&format=json','https://www.youtube-nocookie.com/iframe_api?html5=1')) {
             try {
               $r = Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec 20
               "reach $u -> $($r.StatusCode)" | Out-File -Append -Encoding utf8 verify.txt
