@@ -542,12 +542,22 @@
       if (quality) badges.push({ t: String(quality).toUpperCase() });
       if (item.audio) badges.push({ t: String(item.audio) });
       el.querySelector('.ph-meta').innerHTML = badges.map((b) => `<span${b.score ? ' class="ph-score"' : ''}>${esc(b.t)}</span>`).join('<i></i>');
-      const genres = String(item.genre || '').split(/[,/|]/).map((g) => g.trim()).filter(Boolean).slice(0, 3);
-      /* No genre from the provider means no genre line: the type badge above
-         already says Film or Series, and repeating it is noise. */
       const genresEl = el.querySelector('.ph-genres');
-      genresEl.innerHTML = genres.map((g) => `<span>${esc(g)}</span>`).join('');
-      genresEl.style.display = genres.length ? '' : 'none';
+      const paintGenres = (raw) => {
+        const list = String(raw || '').split(/[,/|]/).map((g) => g.trim()).filter(Boolean).slice(0, 3);
+        genresEl.innerHTML = list.map((g) => `<span>${esc(g)}</span>`).join('');
+        genresEl.style.display = list.length ? '' : 'none';
+      };
+      paintGenres(item.genre);
+      /* The list rows his provider sends carry no genre: it only comes back from
+         the per-title info call the billboard and the detail sheet already use.
+         That call is cached, so a hover costs nothing after the first time, and
+         the line is filled only if the pointer is still on the same title. */
+      if (!item.genre && item.kind !== 'live' && window.API) {
+        const mine = item;
+        const info = item.kind === 'series' ? API.seriesInfo(item.id) : API.vodInfo(item.id);
+        info.then((d) => { if (this.item === mine && d && d.genre) paintGenres(d.genre); }).catch(() => {});
+      }
       const still = item.backdrop || item.art || '';
       const stillEl = el.querySelector('.ph-still');
       stillEl.style.backgroundImage = still ? `url("${still}")` : '';

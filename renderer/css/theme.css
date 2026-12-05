@@ -112,6 +112,13 @@
 .hero-art.has-video img{opacity:0;transition:opacity .5s}
 .hero-art.has-video img.ambient{opacity:0}
 .yt-mount,.inline-video{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;z-index:0}
+/* The mount enters the DOM as soon as the player is constructed. On a slow or
+   blocked network that is a black rectangle over the artwork for as long as the
+   embed takes to answer, which is what made the hover panel's top half black.
+   It only becomes visible once the player reports playing (the host gets
+   has-video at that moment), so a failed trailer leaves the art showing. */
+.yt-mount{opacity:0;transition:opacity .3s ease}
+.has-video .yt-mount{opacity:1}
 /* The poster sits above the player while it loads: the iframe keeps a real,
    laid-out box (a zero-size or display:none player never starts), and the
    image is the scrim that keeps it out of sight until it is actually playing. */

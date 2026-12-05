@@ -52,6 +52,14 @@
       try { handle.video.pause(); handle.video.removeAttribute('src'); handle.video.load(); } catch (e) {}
     }
     if (handle.node && handle.node.parentNode) handle.node.parentNode.removeChild(handle.node);
+    /* YT.Player replaces the mount div with its own iframe, so handle.node can
+       already be detached while a dead iframe is still sitting in the host. In
+       the hover panel that iframe is a black rectangle over the artwork, which
+       is exactly what a failed trailer used to leave behind. Clear anything the
+       mount left in the host. */
+    if (handle.host) {
+      for (const n of Array.from(handle.host.querySelectorAll('.yt-mount, iframe'))) { try { n.remove(); } catch (e) {} }
+    }
     if (handle.timer) clearTimeout(handle.timer);
   }
 
@@ -128,7 +136,7 @@
         if (ok) return handle;
         if (this.current !== handle) return null;
         console.info('[trailer] youtube unavailable or refused, using the stream opening');
-        teardown(handle.player ? { node: handle.node, player: handle.player } : { node: handle.node });
+        teardown(handle.player ? { node: handle.node, player: handle.player, host: handle.host } : { node: handle.node, host: handle.host });
         handle.node = null; handle.player = null;
       }
 
