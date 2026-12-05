@@ -30,6 +30,10 @@
     App.waiters[section] = [];
     for (const fn of w) fn(App.data[section]);
     if (App.view === 'home' && window.Views) App.refreshHome();
+    /* Warm the search index the moment the catalogue is complete, so the first
+       keystroke does not pay for the 5 MB disk read. At boot the catalogue is
+       still empty, which is why the earlier warm-up did nothing. */
+    if (App.ready.vod && App.ready.series && App.ready.live && window.Search) Search.ensure(App.data).catch(() => {});
   };
   /* resolve a stored favourite/recent entry against the live catalogue */
   App.lookup = function (kind, id) {
