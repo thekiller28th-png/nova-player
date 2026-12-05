@@ -645,6 +645,11 @@ ipcMain.handle('trailer:find', async (_e, item) => {
 /* Cast for the detail page. The provider's own cast wins whenever it sends
    one; only when it sends none does TMDB answer, and that answer is cached per
    title in lib/tmdb.js so a title costs one lookup. */
+ipcMain.handle('tmdb:backdrop', async (_e, item) => {
+  const key = tmdbKey();
+  if (!key) return null;
+  try { return await tmdb.backdrop(key, item || {}); } catch (e) { return null; }
+});
 ipcMain.handle('tmdb:actor', async (_e, name) => {
   const key = tmdbKey();
   if (!key) return { ok: false, reason: 'no-key' };

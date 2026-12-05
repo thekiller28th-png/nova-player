@@ -208,6 +208,24 @@
         const pool = (pop && pop.items && pop.items.length)
           ? pop.items
           : (full ? vod.slice().sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0)) : vod);
+        /* Two rankings, one for films and one for series. He had two rows
+           labelled Top 10 that were the same list, which is what happens when
+           one mixed pool is drawn twice. Each row now ranks its own half. */
+        const films = pool.filter((x) => x && x.kind !== 'series');
+        const shows = pool.filter((x) => x && x.kind === 'series');
+        const out = [];
+        if (films.length) out.push(top10Shelf(films.slice(0, 10), { label: 'Top 10 films', sub: 'Ranked by popularity' }));
+        if (shows.length) out.push(top10Shelf(shows.slice(0, 10), { label: 'Top 10 series', sub: 'Ranked by popularity' }));
+        else {
+          /* The popularity row is matched against film releases, so it carries
+             no series. Rank the series he actually has instead of leaving him
+             with one row where he asked for two. */
+          const pool2 = (series && series.length ? series : []).slice().sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0));
+          if (pool2.length >= 4) out.push(top10Shelf(pool2.slice(0, 10), { label: 'Top 10 series', sub: 'Ranked by rating' }));
+        }
+        if (out.length) return out.join('');
+        /* One pool only: say what the single row actually is rather than
+           printing the same list twice under two headings. */
         return pool.length ? top10Shelf(pool.slice(0, 10), pop) : '';
       } catch (e) { return ''; }
     })();
@@ -323,6 +341,35 @@
     const genres = (info && info.genre) || item.genre || '';
     const hasBackdrop = !!(item.backdrop || (info && info.backdrop));
     if (backdrop) art.innerHTML = `<img src="${esc(backdrop)}" alt="" onerror="this.remove()"${hasBackdrop ? '' : ' class="ambient"'}>`;
+    /* No wide art from the provider means the poster is standing in for one.
+       Stretched across a 1900px hero a poster is what "blurry billboard" looks
+       like, so it is used only as a soft wash underneath, and a real backdrop
+       is fetched from TMDB at its original size and swapped in when it lands. */
+    /* The provider's backdrop field is not always wide art: many panels put the
+       poster path in it. Judging the image by its own shape is the only check
+       that survives that, so a portrait "backdrop" is demoted to the wash and
+       a real wide frame is fetched for the hero. */
+    const demoteIfPortrait = (node) => {
+      if (!node || !node.naturalWidth) return;
+      if (node.naturalHeight > node.naturalWidth * 1.05) { node.className = 'ambient'; node.dataset.portrait = '1'; }
+    };
+    const firstImg = art.querySelector('img');
+    if (firstImg) {
+      if (firstImg.complete) demoteIfPortrait(firstImg); else firstImg.addEventListener('load', () => demoteIfPortrait(firstImg), { once: true });
+    }
+    if ((!hasBackdrop || (firstImg && firstImg.dataset.portrait === '1')) && backdrop && window.API && API.tmdbBackdrop) {
+      const wantId = String(item.id);
+      API.tmdbBackdrop({ kind: item.kind, name: item.name, released: item.released || item.added })
+        .then((wide) => {
+          if (!wide) return;
+          const now = $('.hero-art', v);
+          if (!now || v.querySelector('.hero') && v.querySelector('.hero').dataset.heroId && v.querySelector('.hero').dataset.heroId !== wantId) return;
+          const img = now.querySelector('img');
+          if (img) { img.className = ''; img.src = wide; }
+          else now.insertAdjacentHTML('afterbegin', `<img src="${esc(wide)}" alt="">`);
+        })
+        .catch(() => {});
+    }
     const meta = [];
     if (item.rating) meta.push(`<span class="hero-score">${esc(String(item.rating))} rating</span>`);
     const year = item.released ? String(item.released).slice(0, 4) : '';

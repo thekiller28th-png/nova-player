@@ -255,6 +255,7 @@
     indexPut: (d) => nova.indexPut(d),
     bootMark: (n) => nova.bootMark(n),
     popularGet: () => nova.popularGet(),
+    tmdbBackdrop: (item) => cached('wide:' + (item.kind || 'movie') + ':' + (item.name || '') + ':' + (item.released || ''), () => nova.tmdbBackdrop(item)),
     popularRefresh: () => nova.popularRefresh(),
     onWinState: (cb) => nova.onWinState(cb),
     winRestoreAt: (relX) => nova.winRestoreAt(relX),

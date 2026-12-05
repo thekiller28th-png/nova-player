@@ -266,13 +266,7 @@ button{background:none;border:0;cursor:pointer}
 .player{position:fixed;inset:0;background:#000;z-index:60}
 .player video{width:100%;height:100%;object-fit:contain;background:#000}
 .player.idle{cursor:none}
-.pl-top{position:absolute;top:0;left:0;right:0;padding:18px 22px;display:flex;align-items:center;gap:14px;background:transparent;transition:background .25s;-webkit-app-region:drag;z-index:3}
-/* The way out of the player is never hidden. The bottom bar and the title fade
-   with the pointer; the back button does not, because a player whose only exit
-   is Esc is a player with no exit. */
-.player.show-ui .pl-top{background:linear-gradient(to bottom,rgba(0,0,0,.72),transparent)}
-.pl-title{opacity:0;transition:opacity .2s}
-.player.show-ui .pl-title{opacity:1}
+.pl-top{position:absolute;top:0;left:0;right:0;padding:18px 22px;display:flex;align-items:center;gap:14px;background:linear-gradient(to bottom,rgba(0,0,0,.72),transparent);opacity:0;transition:opacity .2s;-webkit-app-region:drag;z-index:3}
 .pl-top>*{-webkit-app-region:no-drag}
 .pl-title{display:flex;flex-direction:column;gap:3px;min-width:0;padding:5px 12px 5px 10px;border-radius:8px;
   background:linear-gradient(to right,rgba(0,0,0,.66),rgba(0,0,0,.3));backdrop-filter:blur(10px)}
@@ -284,7 +278,7 @@ button{background:none;border:0;cursor:pointer}
 .pl-top .pl-btn.stroke{border-radius:50%;width:38px;height:38px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.26)}
 .pl-controls .pl-btn.stroke{border-radius:50%;width:34px;height:34px}
 .pl-bottom{position:absolute;left:0;right:0;bottom:0;padding:0 22px 16px;background:linear-gradient(to top,rgba(0,0,0,.85),transparent);opacity:0;transition:opacity .2s;z-index:3}
-.player.show-ui .pl-bottom{opacity:1}
+.player.show-ui .pl-top,.player.show-ui .pl-bottom{opacity:1}
 .pl-progress{position:relative;height:26px;display:flex;align-items:center;cursor:pointer}
 .pl-track{position:relative;height:4px;width:100%;background:rgba(255,255,255,.22);border-radius:3px;overflow:hidden;transition:height .12s}
 .pl-progress:hover .pl-track{height:6px}
@@ -700,3 +694,11 @@ button{background:none;border:0;cursor:pointer}
 .wctl button::before{content:'';position:absolute;inset:-3px}
 /* A trailer sheet with nothing to play says so instead of vanishing. */
 .tm-empty{display:grid;place-items:center;height:100%;min-height:220px;color:rgba(255,255,255,.72);font-size:13px;letter-spacing:.02em}
+/* A poster standing in for a wide backdrop is a wash, not a picture: blurred
+   and scaled up on purpose, with the gradient over it, so it reads as colour
+   instead of as a stretched portrait. The visible image is never filtered. */
+.hero-art img.ambient{filter:blur(34px) saturate(1.05) brightness(.72);transform:scale(1.18)}
+/* An empty poster box is never the answer: the initials tile sits under the
+   numeral with its own ground so the card reads as deliberate. */
+.t10-art .art-fallback{background:linear-gradient(150deg,#1a1e26,#0c0f14);color:rgba(255,255,255,.5);font-size:26px}
+.t10-art .art-fallback span{z-index:1}

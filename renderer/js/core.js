@@ -240,8 +240,18 @@
 
   /* ---------- shared markup ---------- */
   function artInner(item, big) {
+    /* Poster first, then the wide frame, then a tile that is meant to be empty.
+       The number one card of a Top 10 row is the worst place in the app to show
+       a blank box, and a title whose provider sends only a backdrop had one. */
+    if (item && !item.art && item.backdrop) {
+      return `<img data-src="${esc(item.backdrop)}" alt="" decoding="async" onload="this.nextElementSibling.style.display='none'" onerror="this.style.display='none'"><div class="art-fallback"><span>${esc(initials(item.name))}</span></div>`;
+    }
     if (item && item.art) {
-      return `<img data-src="${esc(item.art)}" alt="" decoding="async" onerror="this.style.display='none';this.nextElementSibling.style.display='grid'"><div class="art-fallback" style="display:none"><span>${esc(initials(item.name))}</span></div>`;
+      /* The initials tile is drawn first and the picture covers it when it
+         arrives. The other way round leaves a blank box for as long as the
+         image takes, which on a slow disk is exactly what an empty Top 10
+         number one looked like. */
+      return `<img data-src="${esc(item.art)}" alt="" decoding="async" onload="this.nextElementSibling.style.display='none'" onerror="this.style.display='none'"><div class="art-fallback"><span>${esc(initials(item.name))}</span></div>`;
     }
     return `<div class="art-fallback"><span>${esc(initials(item && item.name))}</span></div>`;
   }
