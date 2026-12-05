@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld('nova', {
   bootMark: (name) => ipcRenderer.invoke('boot:mark', { name }),
   onEpgReady: (cb) => ipcRenderer.on('epg:ready', (_e, r) => cb(r)),
   onCatalogProgress: (cb) => ipcRenderer.on('catalog:progress', (_e, r) => cb(r)),
+  onWinState: (cb) => ipcRenderer.on('win:state', (_e, r) => cb(r)),
   onPopularUpdated: (cb) => ipcRenderer.on('popular:updated', (_e, r) => cb(r)),
   onAuthReady: (cb) => ipcRenderer.on('auth:ready', (_e, r) => cb(r))
 });

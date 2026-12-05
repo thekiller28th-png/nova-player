@@ -178,6 +178,7 @@
   }
 
   async function setView(name) {
+    if (App.record && App.view !== name) App.record({ type: 'view', key: name });
     if (window.Preview) Preview.stop();
     if (name !== 'home' && window.Billboard) Billboard.stop();
     if (name === 'home' && window.Billboard && !Billboard.hero) Billboard.init(document.querySelector('#view-home .hero'), Billboard.items);
@@ -299,6 +300,30 @@
     if (kind === 'series') { Views.Detail.open('series', id); return; }
   }
 
+  /* ------- history -------
+     Back means "where I came from", so every screen and every detail sheet is
+     recorded on the way in and popped on the way out. The player is closed
+     first because it is the topmost surface, then the sheet, then the view. */
+  App.history = [];
+  App.record = function (entry) {
+    const top = App.history[App.history.length - 1];
+    if (top && top.type === entry.type && top.key === entry.key) return;
+    App.history.push(entry);
+    if (App.history.length > 40) App.history.shift();
+  };
+  App.back = function () {
+    if (window.Player && Player.open) { Player.close(); return true; }
+    if (window.Views && Views.Detail && Views.Detail.isOpen && Views.Detail.isOpen()) { Views.Detail.close(); return true; }
+    App.history.pop();
+    for (let i = App.history.length - 1; i >= 0; i--) {
+      const e = App.history[i];
+      if (e.type === 'view' && e.key !== App.view) { setView(e.key); return true; }
+      if (e.type === 'detail') { Views.Detail.open(e.kind, e.id); return true; }
+    }
+    if (App.view !== 'home') { setView('home'); return true; }
+    return false;
+  };
+
   /* ------- global wiring ------- */
   document.addEventListener('click', async (e) => {
     const winBtn = e.target.closest('[data-win]');
@@ -362,6 +387,9 @@
     const extLink = e.target.closest('[data-external]');
     if (extLink) { e.preventDefault(); window.nova.open(extLink.getAttribute('href')); return; }
 
+    const backBtn = e.target.closest('[data-back-detail]');
+    if (backBtn) { App.back(); return; }
+
     const openDetail = e.target.closest('[data-open-detail]');
     if (openDetail) { Views.Detail.open(openDetail.dataset.openDetail, openDetail.dataset.id); return; }
 
@@ -388,6 +416,113 @@
     if (seasonBtn) return; // handled locally
   });
 
+  /* One hover card for the whole page. A panel per card would add tens of
+     thousands of hidden nodes to a 58,000-title library, so this is a single
+     element that moves over whichever card the pointer is on. It grows out of
+     the card, shows the provider's own art, and carries the actions so the
+     card never has to be opened to start or save something. */
+  const HoverCard = {
+    el: null, card: null, item: null, hideT: null, badgeT: null,
+
+    ensure() {
+      if (this.el) return this.el;
+      const el = document.createElement('div');
+      el.className = 'ph';
+      el.innerHTML = `<div class="ph-art"><div class="ph-title"><b></b><span></span></div></div>
+        <div class="ph-bar">
+          <button class="ph-btn ph-play" data-ph="play" title="Play">${ICONS.play}</button>
+          <button class="ph-btn" data-ph="fav" title="Add to My list">${ICONS.plus}</button>
+          <button class="ph-btn" data-ph="mute" title="Mute the preview">${ICONS.vol}</button>
+          <span class="ph-gap"></span>
+          <span class="ph-badge"><span class="ph-badge-t">Still frame</span></span>
+          <button class="ph-btn ph-more" data-ph="open" title="More info">${ICONS.chevR}</button>
+        </div>
+        <div class="ph-meta"><span class="ph-score"></span><span class="ph-genre"></span></div>
+        <div class="ph-name"></div>`;
+      document.body.appendChild(el);
+      el.addEventListener('mouseenter', () => clearTimeout(this.hideT));
+      el.addEventListener('mouseleave', () => this.hide());
+      el.addEventListener('click', (e) => this.click(e));
+      this.el = el;
+      return el;
+    },
+
+    show(card, item) {
+      const el = this.ensure();
+      this.card = card;
+      this.item = item;
+      const r = card.getBoundingClientRect();
+      const width = 338;
+      const left = Math.max(12, Math.min(r.left - 10, window.innerWidth - width - 12));
+      const art = card.querySelector('.poster-art img, .chan-logo img, img');
+      const img = art ? art.getAttribute('src') : '';
+      el.querySelector('.ph-art').style.backgroundImage = img ? `url("${img}")` : '';
+      el.querySelector('.ph-title b').textContent = item.name || '';
+      const year = item.year || (item.released ? String(item.released).slice(0, 4) : '');
+      el.querySelector('.ph-title span').textContent = year || (item.kind === 'series' ? 'Series' : item.kind === 'live' ? 'Live' : 'Film');
+      el.querySelector('.ph-name').textContent = item.name || '';
+      const score = Number(item.rating) || 0;
+      el.querySelector('.ph-score').textContent = score ? score.toFixed(1) + ' rating' : '';
+      el.querySelector('.ph-genre').textContent = item.genre || (item.kind === 'live' ? 'Live channel' : '');
+      const fav = el.querySelector('[data-ph="fav"]');
+      const on = App.isFav(item);
+      fav.innerHTML = on ? ICONS.check : ICONS.plus;
+      fav.classList.toggle('on', on);
+      el.style.left = left + 'px';
+      el.style.top = Math.max(8, r.top - 6) + 'px';
+      el.classList.add('on');
+      clearTimeout(this.badgeT);
+      this.badge();
+      this.badgeT = setInterval(() => this.badge(), 700);
+    },
+
+    /* The badge says what is actually happening: a muted preview when one is
+       running, a still frame when there is nothing to play. */
+    badge() {
+      if (!this.el || !this.item) return;
+      const key = (this.item.kind || 'movie') + ':' + this.item.id;
+      const live = window.Preview && Preview.active && Preview.active.key === key;
+      const t = this.el.querySelector('.ph-badge-t');
+      if (t) t.textContent = live ? 'Preview muted' : 'Still frame';
+      this.el.classList.toggle('playing', !!live);
+    },
+
+    hide() {
+      clearTimeout(this.hideT);
+      clearInterval(this.badgeT);
+      this.badgeT = null;
+      this.card = null;
+      if (this.el) this.el.classList.remove('on');
+    },
+
+    async click(e) {
+      const b = e.target.closest('[data-ph]');
+      if (!b || !this.item) return;
+      const item = this.item;
+      const act = b.dataset.ph;
+      if (act === 'play') {
+        this.hide();
+        const kind = item.kind || 'movie';
+        if (kind === 'series') Views.Detail.open('series', item.id);
+        else resolvePlay(kind, item.id);
+        return;
+      }
+      if (act === 'open') { this.hide(); Views.Detail.open(item.kind || 'movie', item.id); return; }
+      if (act === 'fav') {
+        App.toggleFav(item);
+        const on = App.isFav(item);
+        b.innerHTML = on ? ICONS.check : ICONS.plus;
+        b.classList.toggle('on', on);
+        return;
+      }
+      if (act === 'mute') {
+        const v = (window.Preview && Preview.active && Preview.active.video) || null;
+        if (v) { v.muted = !v.muted; b.innerHTML = v.muted ? ICONS.vol : ICONS.mute; }
+      }
+    }
+  };
+  window.HoverCard = HoverCard;
+
   let hoverTimer = null, hoverEl = null;
   document.addEventListener('mouseover', (e) => {
     const card = e.target.closest && e.target.closest('.poster, .chan-card');
@@ -400,6 +535,7 @@
       if (!kind || !id) return;
       const pool = kind === 'live' ? App.data.live : kind === 'movie' ? App.data.vod : App.data.series;
       const item = (pool || []).find(x => String(x.id) === String(id)) || { kind, id };
+      if (!/chan-card/.test(card.className)) HoverCard.show(card, item);
       Preview.start(item, card);
     }, 450);
   });
@@ -410,15 +546,28 @@
     if (to && card.contains(to)) return;
     hoverEl = null;
     clearTimeout(hoverTimer);
+    if (HoverCard.el && (!to || !HoverCard.el.contains(to))) {
+      HoverCard.hideT = setTimeout(() => HoverCard.hide(), 120);
+    }
     Preview.stop();
   });
   /* Scrolling cancels a pending or running preview: starting a decode or an HLS
      fetch mid-scroll is the one thing that makes a fast flick stutter. */
   document.addEventListener('scroll', () => {
     if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
+    if (window.HoverCard) HoverCard.hide();
     if (Preview.active || Preview.pending) Preview.stop();
   }, { capture: true, passive: true });
   window.addEventListener('beforeunload', () => Preview.stop());
+  /* The mouse's back button and the browser back shortcut both mean back. */
+  window.addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); App.back(); } });
+  /* A double-click on the title bar does what it does on any Windows window. */
+  document.addEventListener('dblclick', (e) => {
+    if (e.target.closest('.wctl, button, input, a, .nav-item')) return;
+    if (!e.target.closest('.topbar')) return;
+    API.win('max');
+  });
+  window.addEventListener('auxclick', (e) => { if (e.button === 3) e.preventDefault(); });
 
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
@@ -450,11 +599,21 @@
     }
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); searchInput && searchInput.focus(); searchInput && searchInput.select(); }
-      if (e.key === 'Escape' && !Player.open) Views.Detail.close();
+      if (e.key === 'Escape') App.back();
     });
     const av = $('#avatar');
     if (av) av.addEventListener('click', () => setView('settings'));
 
+    /* The maximize glyph follows the real window state, so a system
+       double-click or a snap keeps the button honest. */
+    if (API.onWinState) API.onWinState(({ maximized }) => {
+      const b = document.querySelector('[data-win="max"]');
+      if (!b) return;
+      b.title = maximized ? 'Restore' : 'Maximise';
+      b.innerHTML = maximized
+        ? '<svg viewBox="0 0 12 12"><rect x="2" y="4" width="6" height="6" rx="1"/><path d="M4 4V2.6h5.4V8H8"/></svg>'
+        : '<svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg>';
+    });
     API.onPopularUpdated((row) => {
       App.popular = { at: Date.now(), row: row };
       if (App.refreshHome) App.refreshHome();

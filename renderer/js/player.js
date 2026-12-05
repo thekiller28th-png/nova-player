@@ -438,23 +438,10 @@
         return;
       }
 
-      // no trailer: a few seconds from inside the film, if a connection is free
-      if (P.open || this.active) { this.pending = null; return; }
-      const v = document.createElement('video');
-      v.className = 'preview-video';
-      v.muted = true; v.playsInline = true; v.preload = 'auto';
-      box.appendChild(v);
-      this.active = { key, box, video: v, mode: 'seek' };
-      let url;
-      try {
-        const kind = item.kind === 'live' ? 'live' : item.kind === 'movie' ? 'movie' : 'series';
-        const ext = item.kind === 'live' ? (App.settings.streamFormat === 'ts' ? 'ts' : 'm3u8') : (item.ext || 'mp4');
-        url = await API.streamUrl(kind, item.id, ext);
-      } catch (e) { this.fail(key); return; }
-      if (this.pending !== key || !this.active || this.active.video !== v) { this.fail(key); return; }
-      if (this.attach(v, url, item)) {
-        this.timer = setTimeout(() => this.stop(), 12000);
-      }
+      /* No trailer: no preview at all. Playing a random part of the film was
+         the wrong fallback, because it reads as a broken trailer. The card
+         stays still and says so. */
+      this.pending = null;
     },
 
     /* Attach a stream, seek a third of the way in, and start. Returns false and

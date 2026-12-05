@@ -168,6 +168,7 @@
     const series = full ? App.data.series : (App.home ? App.home.series || [] : []);
     const featured = Dedupe.dedupe(full ? pickFeaturedList(App.data.vod, App.data.series) : ((App.home && App.home.featured) || []));
     if (featured.length) await fillHero(v, featured[0]);
+    else { const h = $('#hero', v); if (h) h.remove(); }
 
     const shelves = [];
     const cont = continueList();
@@ -210,16 +211,35 @@
   /* The billboard rotates through this list, so one title must not enter it
      twice: a film listed under two categories or two qualities is one entry
      here, and a remake (same name, different year) is still two. */
+  /* What may stand on the billboard. His server carries dated clips, replays
+     and sports summaries that rank as high as films, so a rating bar alone is
+     not enough: the title has to be a film or a series, carry artwork, clear
+     the bar, and not read as a clip, a replay, a match summary or an episode.
+     If nothing clears it, nothing is featured. */
+  const FEATURE_JUNK = /\b(highlight(s)?|replay|full match|match|vs\.?|live|episode|ep\.?\s*\d+|season\s*\d+|daily|today|news|round ?up|review|trailer|teaser|sample|test|clip)\b/i;
+  const FEATURE_DATED = /\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b|\b(19|20)\d{2}[./-]\d{1,2}[./-]\d{1,2}\b/;
+  const FEATURE_RATING = 7.5;
+
+  function isFeatureWorthy(m) {
+    if (!m || !m.art || !m.name) return false;
+    const kind = m.kind || (m.series_id != null ? 'series' : 'movie');
+    if (kind !== 'movie' && kind !== 'series') return false;
+    if (!(Number(m.rating) >= FEATURE_RATING)) return false;
+    const text = [m.name, m.genre, m.plot, m.category_name].filter(Boolean).join(' ');
+    if (FEATURE_JUNK.test(text) || FEATURE_DATED.test(text)) return false;
+    return true;
+  }
+
   function pickFeaturedList(vod, series) {
-    const pool = Dedupe.dedupe((vod || []).filter(m => m.art));
+    const pool = Dedupe.dedupe((vod || []).filter(isFeatureWorthy));
     const out = [];
     for (let i = 0; i < pool.length && out.length < 5; i++) {
       const m = pool[Math.floor(Math.random() * Math.min(pool.length, 20))];
       if (!m) continue;
       out.push(m);
     }
-    if (!out.length) { const s0 = Dedupe.dedupe(series)[0]; if (s0) out.push(s0); }
-    if (!out.length && (vod || [])[0]) out.push(vod[0]);
+    if (!out.length) { const s0 = Dedupe.dedupe((series || []).filter(isFeatureWorthy))[0]; if (s0) out.push(s0); }
+    /* Nothing cleared the bar: feature nothing rather than something weak. */
     return Dedupe.dedupe(out);
   }
   function pickFeatured(vod, series) {
@@ -783,6 +803,7 @@
   /* ---------------- detail ---------------- */
   const Detail = {
     async open(kind, id) {
+      if (window.UI && UI.App && UI.App.record) UI.App.record({ type: 'detail', key: kind + ':' + id, kind: kind, id: id });
       const host = $('#detail');
       host.classList.remove('hidden');
       host.innerHTML = `<div class="detail-inner"><div class="spinner-sm"></div></div>`;
@@ -790,16 +811,17 @@
         if (kind === 'movie') await this.movie(host, id);
         else if (kind === 'series') await this.series(host, id);
       } catch (e) {
-        host.innerHTML = `<button class="detail-close" data-close-detail>${ICONS.close}</button><div class="detail-inner">${emptyState('Could not load this title', e.message || '')}</div>`;
+        host.innerHTML = `<button class="detail-back" data-back-detail title="Back (Esc)">${ICONS.back}</button><div class="detail-inner">${emptyState('Could not load this title', e.message || '')}</div>`;
       }
     },
     close() { const h = $('#detail'); h.classList.add('hidden'); h.innerHTML = ''; },
+    isOpen() { const h = $('#detail'); return !!(h && !h.classList.contains('hidden')); },
     async movie(host, id) {
       const info = await API.vodInfo(id);
       const item = Object.assign({ kind: 'movie', id: String(id) }, info);
       const prog = App.getProgress('movie:' + id);
       host.innerHTML = `
-        <button class="detail-close" data-close-detail>${ICONS.close}</button>
+        <button class="detail-back" data-back-detail title="Back (Esc)">${ICONS.back}</button>
         <div class="detail-bg">${(info.backdrop || info.art) ? `<img src="${esc(info.backdrop || info.art)}" alt="" onerror="this.remove()">` : ''}</div>
         <div class="detail-inner"><div class="detail-main">
           <div class="detail-poster">${artInner(item)}</div>
@@ -831,7 +853,7 @@
       const seasons = info.seasons || [];
       const first = seasons[0] || { episodes: [] };
       host.innerHTML = `
-        <button class="detail-close" data-close-detail>${ICONS.close}</button>
+        <button class="detail-back" data-back-detail title="Back (Esc)">${ICONS.back}</button>
         <div class="detail-bg">${(info.backdrop || info.art) ? `<img src="${esc(info.backdrop || info.art)}" alt="" onerror="this.remove()">` : ''}</div>
         <div class="detail-inner"><div class="detail-main">
           <div class="detail-poster">${artInner(item)}</div>

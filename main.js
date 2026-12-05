@@ -153,6 +153,8 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   }
   win.once('ready-to-show', () => win.show());
+  win.on('maximize', () => tellWindowState());
+  win.on('unmaximize', () => tellWindowState());
   win.on('closed', () => { win = null; });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
 }
@@ -338,12 +340,29 @@ ipcMain.handle('boot:mark', async (_e, { name }) => {
   return true;
 });
 
+/* The unmaximized bounds are remembered here and restored exactly, because
+   unmaximize() alone does not always put a frameless window back where it was.
+   He runs the app at about 1000x600, so that size has to come back untouched. */
+let normalBounds = null;
+function tellWindowState() {
+  if (!win || win.isDestroyed()) return;
+  try { win.webContents.send('win:state', { maximized: win.isMaximized() }); } catch (e) {}
+}
 ipcMain.handle('win:action', (_e, action) => {
   if (!win) return null;
   if (action === 'min') win.minimize();
-  else if (action === 'max') { win.isMaximized() ? win.unmaximize() : win.maximize(); }
-  else if (action === 'close') win.close();
-  return { maximized: win.isMaximized() };
+  else if (action === 'max') {
+    if (win.isMaximized()) {
+      win.unmaximize();
+      if (normalBounds) win.setBounds(normalBounds);
+    } else {
+      const b = win.getBounds();
+      if (b.width > 0 && b.height > 0) normalBounds = b;
+      win.maximize();
+    }
+    tellWindowState();
+  } else if (action === 'close') win.close();
+  return { maximized: win.isMaximized(), bounds: win.getBounds() };
 });
 
 ipcMain.handle('auth:connect', async (_e, { server, username, password, remember }) => {

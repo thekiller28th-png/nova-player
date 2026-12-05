@@ -401,3 +401,46 @@ button{background:none;border:0;cursor:pointer}
   .connect-stage { padding: 8px 0 24px; }
   .connect-brand p.cb-lead { margin-bottom: 10px; }
 }
+
+/* ---------- hover card ----------
+   One element for the whole page, grown out of the card under the pointer.
+   Frame proportions: 338 wide, art 190 tall, an action bar, then the meta
+   line, the title and the genre line. */
+.ph{position:fixed;width:338px;z-index:80;border-radius:8px;overflow:hidden;
+  background:#141414;box-shadow:0 26px 64px -22px rgba(0,0,0,.95),0 0 0 1px rgba(255,255,255,.06);
+  opacity:0;transform:scale(.955);transform-origin:top left;pointer-events:none;
+  transition:opacity .15s ease,transform .15s ease}
+.ph.on{opacity:1;transform:none;pointer-events:auto}
+.ph-art{position:relative;height:190px;background:#0d1219 center/cover no-repeat}
+.ph-art::after{content:'';position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,.82),rgba(0,0,0,.15) 46%,transparent 70%)}
+.ph-title{position:absolute;left:16px;right:16px;bottom:12px;z-index:2;display:flex;flex-direction:column;gap:2px}
+.ph-title b{font-family:'Playfair Display',serif;font-size:20px;font-weight:600;letter-spacing:.01em;line-height:1.15;text-shadow:0 1px 12px rgba(0,0,0,.7)}
+.ph-title span{font-size:10.5px;color:rgba(255,255,255,.72);letter-spacing:.04em}
+.ph-bar{display:flex;align-items:center;gap:8px;padding:10px 12px 8px}
+.ph-btn{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;flex:0 0 auto;
+  border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.06);color:#fff;transition:background .12s,border-color .12s}
+.ph-btn svg{width:16px;height:16px}
+.ph-btn:hover{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.5)}
+.ph-btn.on{background:rgba(255,255,255,.9);border-color:transparent;color:#0b0b0b}
+.ph-play{background:#fff;border-color:transparent;color:#0b0b0b}
+.ph-play svg{width:18px;height:18px}
+.ph-more svg{transform:rotate(90deg);width:15px;height:15px}
+.ph-gap{flex:1 1 auto}
+.ph-badge{display:flex;align-items:center;gap:6px;font-size:9.5px;letter-spacing:.05em;color:rgba(255,255,255,.66);
+  border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:4px 8px;white-space:nowrap}
+.ph-badge::before{content:'';width:5px;height:5px;border-radius:50%;background:rgba(255,255,255,.45)}
+.ph.playing .ph-badge{color:#f3d6a6;border-color:rgba(226,178,115,.42)}
+.ph.playing .ph-badge::before{background:var(--accent)}
+.ph-meta{display:flex;align-items:center;gap:8px;padding:2px 14px 0;font-size:10.5px;color:rgba(255,255,255,.62)}
+.ph-score{color:#8ee08e;font-weight:600}
+.ph-score:empty{display:none}
+.ph-genre:empty{display:none}
+.ph-name{padding:5px 14px 12px;font-size:13px;font-weight:600;color:#fff}
+
+/* The way back sits on the left, where a back control belongs. Closing the
+   sheet and going back are the same thing here, so there is no X. */
+.detail-back{position:fixed;top:18px;left:22px;z-index:3;width:36px;height:36px;border-radius:50%;
+  background:rgba(0,0,0,.55);display:grid;place-items:center;backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,.14);transition:background .12s,border-color .12s}
+.detail-back:hover{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.34)}
+.detail-back svg{width:16px;height:16px;stroke:#fff;fill:none;stroke-width:1.7}
