@@ -15,12 +15,18 @@
   function num(v, d) { const n = Number(v); return Number.isFinite(n) ? n : d; }
   let SERVER = '';
   function setServer(url) { SERVER = String(url || '').replace(/\/+$/, ''); }
+  /* Providers are inconsistent about artwork paths: absolute URLs, a path
+     with a leading slash, a bare relative path, a protocol-relative URL, or a
+     Windows-style backslash path. All of them have to resolve, because a path
+     that does not is a blank card, and a blank card reads as "no library". */
   function absArt(v) {
-    const s = String(v || '').trim();
+    let s = String(v == null ? '' : v).trim().replace(/^["']+|["']+$/g, '').replace(/\\/g, '/');
     if (!s) return '';
     if (/^https?:\/\//i.test(s)) return s;
-    if (/^\//.test(s) && SERVER) return SERVER + s;
-    return '';
+    if (!SERVER) return '';
+    if (/^\/\//.test(s)) return SERVER.split('://')[0] + ':' + s;
+    if (/^\//.test(s)) return SERVER + s;
+    return SERVER + '/' + s.replace(/^(\.\/)+/, '');
   }
 
   async function cached(key, fn) {
@@ -62,7 +68,7 @@
         name: s.name || 'Channel',
         num: num(s.num, 0),
         catId: String(s.category_id || ''),
-        art: absArt(s.stream_icon),
+        art: absArt(pick(s, ['stream_icon', 'movie_image', 'cover', 'cover_big', 'backdrop_path'], '')),
         epgId: s.epg_channel_id ? String(s.epg_channel_id) : '',
         archive: String(s.tv_archive) === '1',
         ext: 'm3u8'
@@ -81,7 +87,7 @@
         id: String(s.stream_id),
         name: s.name || 'Untitled',
         catId: String(s.category_id || ''),
-        art: absArt(s.stream_icon),
+        art: absArt(pick(s, ['stream_icon', 'movie_image', 'cover', 'cover_big', 'backdrop_path'], '')),
         rating: num(s.rating, 0),
         added: num(s.added, 0),
         ext: s.container_extension || 'mp4'
@@ -121,7 +127,7 @@
         id: String(s.series_id),
         name: s.name || 'Untitled',
         catId: String(s.category_id || ''),
-        art: absArt(pick(s, ['cover', 'stream_icon'], '')),
+        art: absArt(pick(s, ['cover', 'stream_icon', 'movie_image', 'cover_big', 'backdrop_path'], '')),
         backdrop: absArt(pick(s, ['backdrop_path'], '')),
         plot: pick(s, ['plot'], ''),
         rating: num(pick(s, ['rating'], 0), 0),

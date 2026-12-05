@@ -564,6 +564,17 @@ ipcMain.handle('trailer:test', async () => {
 ipcMain.handle('clipboard:write', (_e, text) => { clipboard.writeText(String(text == null ? '' : text)); return true; });
 
 let lastDiag = null;
+/* The same join the renderer does, so the diagnostics test the URL the grid
+   actually requests. */
+function artUrl(base, raw) {
+  let v = String(raw == null ? '' : raw).trim().replace(/^["']+|["']+$/g, '').replace(/\\/g, '/');
+  if (!v) return '';
+  if (/^https?:\/\//i.test(v)) return v;
+  if (/^\/\//.test(v)) return String(base).split('://')[0] + ':' + v;
+  if (/^\//.test(v)) return String(base).replace(/\/+$/, '') + v;
+  return String(base).replace(/\/+$/, '') + '/' + v.replace(/^(\.\/)+/, '');
+}
+
 async function diagReport() {
   const creds = store.getCreds();
   if (!creds) return { ok: false, error: 'Not signed in', calls: [], notes: [] };
@@ -628,8 +639,45 @@ async function diagReport() {
   if (winner) {
     calls.push(await probeCall('get_live_categories', q(winner, 'action=get_live_categories')));
     calls.push(await probeCall('get_live_streams', q(winner, 'action=get_live_streams')));
-    calls.push(await probeCall('get_vod_streams', q(winner, 'action=get_vod_streams')));
-    calls.push(await probeCall('get_series', q(winner, 'action=get_series')));
+    const vodProbe = await probeCall('get_vod_streams', q(winner, 'action=get_vod_streams'), { keepData: true });
+    calls.push(vodProbe);
+    const seriesProbe = await probeCall('get_series', q(winner, 'action=get_series'), { keepData: true });
+    calls.push(seriesProbe);
+
+    /* Artwork, checked the way the grid checks it. Three questions answered in
+       one look: does the provider put artwork on the rows at all, which field
+       carries it, and does that URL answer with an image or with a page. */
+    const rows = Array.isArray(vodProbe.data) ? vodProbe.data : [];
+    const FIELDS = ['stream_icon', 'movie_image', 'cover', 'cover_big', 'backdrop_path'];
+    const fieldCount = {};
+    let withArt = 0;
+    for (const m of rows.slice(0, 200)) {
+      if (!m) continue;
+      let hit = null;
+      for (const f of FIELDS) { if (m[f] && String(m[f]).trim()) { hit = f; break; } }
+      if (hit) { withArt++; fieldCount[hit] = (fieldCount[hit] || 0) + 1; }
+    }
+    if (rows.length) {
+      notes.push({ label: 'Artwork on films', value: withArt + ' of ' + Math.min(200, rows.length) + ' rows carry a path' + (Object.keys(fieldCount).length ? ' (' + Object.entries(fieldCount).map(([k, v]) => k + ' ' + v).join(', ') + ')' : '') });
+    }
+    const firstWithArt = rows.find((m) => m && FIELDS.some((f) => m[f] && String(m[f]).trim()));
+    if (firstWithArt) {
+      const field = FIELDS.find((f) => firstWithArt[f] && String(firstWithArt[f]).trim());
+      const raw = String(firstWithArt[field]).trim();
+      notes.push({ label: 'Artwork field', value: field + ' = ' + raw.slice(0, 120) });
+      const art = await probeCall('artwork (' + (firstWithArt.name || 'first film') + ')', artUrl(winner, raw));
+      if (art.status === 200 && /^image\//i.test(String(art.type || ''))) {
+        /* an image is the answer we wanted, not a failure to be JSON */
+        art.error = null;
+        art.head = '';
+        art.items = null;
+      } else if (art.status === 200) {
+        art.error = 'answered with ' + (art.type || 'no content type') + ', not an image';
+      }
+      calls.push(art);
+    } else if (rows.length) {
+      calls.push({ label: 'artwork', url: '(none)', status: 0, bytes: 0, type: 'no artwork field on any row', items: null, error: 'every artwork field was empty', ms: 0 });
+    }
   }
   calls.forEach((c) => { delete c.data; });
 
