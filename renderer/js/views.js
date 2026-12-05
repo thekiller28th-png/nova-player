@@ -484,21 +484,27 @@
   }
 
   /* ---------------- search ---------------- */
-  function search(q) {
+  let searchSeq = 0;
+  async function search(q) {
     const v = view('search');
     const raw = String(q || '').trim();
     if (!raw) { v.innerHTML = emptyState('Search everything', 'Type a film, a show or a channel name in the box above.'); return; }
-    Search.ensure(App.data);
-    const res = Search.run(raw, { limit: 60 });
-    const by = (kind) => res.results.filter(r => r.entry.kind === kind);
-    const m = by('movie'), s = by('series'), l = by('live');
+    const mine = ++searchSeq;
+    if (!Search.ready) v.innerHTML = `<div class="page-head"><div><h1>Search</h1><div class="sub">Preparing the index...</div></div></div>`;
+    await Search.ensure(App.data);
+    const res = await Search.runAsync(raw, { limit: 60 });
+    if (mine !== searchSeq) return;                 /* a newer keystroke won */
+    const pick = (r) => ({ kind: r.k, item: (r.k === 'movie' ? App.data.vod : r.k === 'series' ? App.data.series : App.data.live)[r.i], why: r.why });
+    const rows = (res.results || []).map(pick).filter((r) => r.item);
+    const by = (kind) => rows.filter(r => r.kind === kind);
+    const m = by('movie'), s2 = by('series'), l = by('live');
     const total = res.total || 0;
-    const card = (r) => r.entry.kind === 'live'
-      ? `<div class="srch-live"><div class="why">${esc(r.why)}</div><div style="width:230px">${channelCard(r.entry.item)}</div></div>`
-      : posterCard(r.entry.item, { sub: r.why });
-    v.innerHTML = `<div class="page-head"><div><h1>Search</h1><div class="sub">${total} result${total === 1 ? '' : 's'} for "${esc(raw)}"${res.results.some(r => r.why === 'Close spelling') ? ' · including close spellings' : ''}</div></div></div>
+    const card = (r) => r.kind === 'live'
+      ? `<div class="srch-live"><div class="why">${esc(r.why)}</div><div style="width:230px">${channelCard(r.item)}</div></div>`
+      : posterCard(r.item, { sub: r.why });
+    v.innerHTML = `<div class="page-head"><div><h1>Search</h1><div class="sub">${total} result${total === 1 ? '' : 's'} for "${esc(raw)}"${rows.some(r => r.why === 'Close spelling') ? ' · including close spellings' : ''}</div></div></div>
       ${m.length ? `<section class="shelf"><div class="shelf-head"><h2>Movies</h2></div><div class="row">${m.map(card).join('')}</div></section>` : ''}
-      ${s.length ? `<section class="shelf"><div class="shelf-head"><h2>Series</h2></div><div class="row">${s.map(card).join('')}</div></section>` : ''}
+      ${s2.length ? `<section class="shelf"><div class="shelf-head"><h2>Series</h2></div><div class="row">${s2.map(card).join('')}</div></section>` : ''}
       ${l.length ? `<section class="shelf"><div class="shelf-head"><h2>Channels</h2></div><div class="channels-row">${l.map(card).join('')}</div></section>` : ''}
       ${total ? '' : emptyState('No matches', 'Nothing on your server matches that, even loosely.')}`;
     bindEpgFor(v);

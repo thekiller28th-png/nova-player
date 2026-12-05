@@ -224,6 +224,7 @@
     await setView('home');
     API.bootMark('home-ready');
     hydrateAll();
+    if (window.Search) Search.ensure(App.data).catch(() => {});
     autoRefreshCheck(App.cachedAt);   // silent, behind the window, only when due
   }
 
@@ -455,6 +456,7 @@
         renderSync();
         hydrateAll();
         App.refreshHome();
+        if (window.Search) Search.ensure(App.data).catch(() => {});
         API.bootMark('library-ready');
         if (App.view === 'settings' && window.Views) Views.settings();
         if (p.error) App.toast('Some of the library could not be read; your saved copy stays in place', 4000);
