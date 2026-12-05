@@ -27,8 +27,8 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright 2026 Nova"
 VIAddVersionKey /LANG=1033 "CompanyName" "Nova"
 VIAddVersionKey /LANG=1033 "OriginalFilename" "Nova-Setup-${APPVER}.exe"
 
-!define MUI_ICON "/home/sandbox/nova-work/build/build/icon.ico"
-!define MUI_UNICON "/home/sandbox/nova-work/build/build/icon.ico"
+!define MUI_ICON "../build/icon-nsis.ico"
+!define MUI_UNICON "../build/icon-nsis.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Nova"
 !define MUI_WELCOMEPAGE_TEXT "Nova installs for your Windows account only. No administrator rights, no background services.$\r$\n$\r$\nSetup puts a Nova shortcut on your desktop and in the Start menu."
