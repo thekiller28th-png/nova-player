@@ -95,7 +95,11 @@ function createWindow() {
       win.loadURL('http://127.0.0.1:' + lb.port + '/' + lb.token + '/index.html');
     });
   } else {
-    win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+    if (process.env.NOVA_UA_CHROME === '1') {
+    const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+    try { win.webContents.setUserAgent(chrome); win.webContents.session.setUserAgent(chrome, 'en-US,en;q=0.9'); } catch (e) {}
+  }
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   }
   win.once('ready-to-show', () => win.show());
   win.on('closed', () => { win = null; });
