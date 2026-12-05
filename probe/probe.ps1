@@ -24,12 +24,10 @@ public class Ui {
   [StructLayout(LayoutKind.Explicit, Size = 40)] public struct INPUT { [FieldOffset(0)] public uint type; [FieldOffset(8)] public MOUSEINPUT mi; [FieldOffset(8)] public KEYBDINPUT ki; }
 
   [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] p, int cb);
-  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
 
   static int SZ = Marshal.SizeOf(typeof(INPUT));
@@ -74,6 +72,15 @@ public class Ui {
     Thread.Sleep(150);
   }
 
+  public static void Wheel(int delta) {
+    INPUT[] a = new INPUT[1];
+    a[0].type = 0;
+    a[0].mi.mouseData = (uint)delta;
+    a[0].mi.dwFlags = 0x0800u;
+    SendInput(1, a, SZ);
+    Thread.Sleep(150);
+  }
+
   public static void Down(ushort vk) { INPUT[] a = new INPUT[1]; a[0].type = 1; a[0].ki.wVk = vk; SendInput(1, a, SZ); Thread.Sleep(40); }
   public static void Up(ushort vk) { INPUT[] a = new INPUT[1]; a[0].type = 1; a[0].ki.wVk = vk; a[0].ki.dwFlags = 2; SendInput(1, a, SZ); Thread.Sleep(40); }
 
@@ -90,8 +97,8 @@ public class Ui {
 '@
 
 $script:hwnd = [IntPtr]::Zero
-$script:bx = 0
-$script:by = 0
+$script:bx = 8
+$script:by = 4
 
 function Get-WinRect {
   $r = New-Object Ui+RECT
@@ -118,8 +125,6 @@ function ClickCount($st, [string]$key) {
   return [int]$v
 }
 
-# The frameless window still carries a resize border, so the client area starts
-# a few pixels inside the window rect. Measure it once instead of guessing.
 function Calibrate([int]$iw, [int]$ih) {
   $r = Get-WinRect
   $script:bx = [int](($r.W - $iw) / 2)
@@ -209,6 +214,25 @@ function Launch-App([string]$exe, [string]$tag) {
   return @{ Proc = $p; tWin = [Math]::Round($tWin); tRows = $tRows }
 }
 
+# Hover the first card that is actually on screen; scroll if the rows start below
+# the fold, which they do on this 1024x768 desktop.
+function Hover-Card([string]$tag) {
+  for ($i = 0; $i -lt 5; $i++) {
+    $st = Get-State
+    if ($st.rects.card0) {
+      $pt = Px-Point $st.rects.card0
+      [Ui]::MoveTo($pt.X, $pt.Y)
+      Start-Sleep -Milliseconds 3500
+      return (Get-State)
+    }
+    $c = Px-Point @(500, 500, 1, 1)
+    [Ui]::MoveTo($c.X, $c.Y)
+    [Ui]::Wheel(-120); [Ui]::Wheel(-120); [Ui]::Wheel(-120)
+    Start-Sleep -Milliseconds 1200
+  }
+  return (Get-State)
+}
+
 try {
   $exe = Find-Exe
   if (-not $exe) { throw 'Cinema.exe is not installed' }
@@ -243,7 +267,7 @@ try {
   $st = Get-State
   Calibrate ([int]$st.iw) ([int]$st.ih)
 
-  $sizes = @(@(1000, 600, $false), @(1040, 660, $false), @(1000, 600, $true))
+  $sizes = @(@(1000, 600, $false), @(1040, 660, $false), @(1016, 608, $true))
   foreach ($sz in $sizes) {
     $want = "{0}x{1}" -f $sz[0], $sz[1]
     if ($sz[2]) { $want = $want + 'f' }
@@ -253,18 +277,11 @@ try {
       Say ("[{0}] asked for {1}x{2}; window rect {3}; page viewport {4}x{5}" -f $want, $sz[0], $sz[1], (RectStr $r), $st.iw, $st.ih)
       Shot ("home_" + $want)
 
-      # hover: injected pointer onto the first home poster
-      $st = Get-State
-      $pt = Px-Point $st.rects.poster0
-      if ($pt) {
-        [Ui]::MoveTo($pt.X, $pt.Y)
-        Start-Sleep -Milliseconds 3500
-        $st = Get-State
-        Say ("[{0}] poster0 css rect {1}; hover panel on {2}; panel rect {3}" -f $want, ($st.rects.poster0 -join ','), $st.phOn, ($st.rects.ph -join ','))
-        Shot ("hover_" + $want)
-        [Ui]::MoveTo(8, 640)
-        Start-Sleep -Milliseconds 900
-      } else { Say ("[{0}] no home poster to hover" -f $want) }
+      $st = Hover-Card $want
+      Say ("[{0}] hovered card {1}; hover panel on {2}; panel rect {3}" -f $want, ($st.rects.card0 -join ','), $st.phOn, ($st.rects.ph -join ','))
+      Shot ("hover_" + $want)
+      [Ui]::MoveTo(8, 640)
+      Start-Sleep -Milliseconds 900
 
       # search: real click in the field, then real keystrokes
       $st = Get-State
@@ -278,27 +295,20 @@ try {
       [Ui]::Down(0x1B); [Ui]::Up(0x1B)
       Start-Sleep -Milliseconds 1800
 
-      # detail sheet: real click on a poster
+      # detail sheet: real click on the hero's More info button
       $st = Get-State
-      $pt = Px-Point $st.rects.poster0
-      $pc0 = $st.posterClicks
-      if ($pt) {
-        Say ("[{0}] clicking poster0 at screen {1},{2}" -f $want, $pt.X, $pt.Y)
-        [Ui]::Click($pt.X, $pt.Y)
+      $dp = Px-Point $st.rects.heroMore
+      if ($dp) {
+        [Ui]::Click($dp.X, $dp.Y)
         Start-Sleep -Milliseconds 3000
         $st = Get-State
-        Say ("[{0}] detail sheet open {1}; poster clicks seen by the page {2} (was {3})" -f $want, $st.detailOpen, $st.posterClicks, $pc0)
-        if (-not $st.detailOpen) {
-          $pt = Px-Point $st.rects.poster0
-          if ($pt) { [Ui]::Click($pt.X, $pt.Y); Start-Sleep -Milliseconds 3000; $st = Get-State }
-          Say ("[{0}] detail sheet open after a second click {1}; poster clicks {2}" -f $want, $st.detailOpen, $st.posterClicks)
-        }
+        Say ("[{0}] detail sheet open {1}; play button rect {2}" -f $want, $st.detailOpen, ($st.rects.detailPlay -join ','))
         Shot ("detail_" + $want)
         if ($st.detailOpen) {
           $pp = Px-Point $st.rects.detailPlay
           if ($pp) {
             [Ui]::Click($pp.X, $pp.Y)
-            Start-Sleep -Milliseconds 12000
+            Start-Sleep -Milliseconds 13000
             $st = Get-State
             Say ("[{0}] player open {1}; back button rect {2}" -f $want, $st.playerOpen, ($st.rects.plBack -join ','))
             Shot ("player_" + $want)
@@ -316,7 +326,7 @@ try {
         }
         [Ui]::Down(0x1B); [Ui]::Up(0x1B)
         Start-Sleep -Milliseconds 1500
-      }
+      } else { Say ("[{0}] no More info button on the hero" -f $want) }
     } catch {
       Say ("[{0}] step failed: {1}" -f $want, $_.Exception.Message)
     }
@@ -349,14 +359,14 @@ try {
 
   # same intent through a different path: double-click the empty title bar
   $st = Get-State
-  $tp = Px-Point @(400, 30, 1, 1)
+  $tp = Px-Point @(60, 30, 1, 1)
   [Ui]::DoubleClick($tp.X, $tp.Y)
   Start-Sleep -Milliseconds 2500
   $r3 = Get-WinRect
   $st3 = Get-State
-  Say ("title-bar double-click: window rect {0}; win:state payloads {1}; button title '{2}'" -f (RectStr $r3), ($st3.winSeq -join ','), $st3.maxTitle)
+  Say ("title-bar double-click at 60,30: window rect {0}; win:state payloads {1}; button title '{2}'" -f (RectStr $r3), ($st3.winSeq -join ','), $st3.maxTitle)
   Shot 'max_titlebar'
-  $tp2 = Px-Point @(400, 30, 1, 1)
+  $tp2 = Px-Point @(60, 30, 1, 1)
   [Ui]::DoubleClick($tp2.X, $tp2.Y)
   Start-Sleep -Milliseconds 2500
   Say ("title-bar double-click again: window rect {0}" -f (RectStr (Get-WinRect)))
@@ -393,40 +403,32 @@ try {
   } else { Say 'movies nav button not found' }
 
   # ---- hover panel: chevron then play ----------------------------------------
-  $st = Get-State
-  $pt = Px-Point $st.rects.poster0
-  if ($pt) {
-    [Ui]::MoveTo($pt.X, $pt.Y)
-    Start-Sleep -Milliseconds 3500
-    $st = Get-State
-    $c0 = ClickCount $st 'phOpen'
-    $op = Px-Point $st.rects.phOpen
-    if ($op) {
-      [Ui]::Click($op.X, $op.Y)
-      Start-Sleep -Milliseconds 3000
-      $st2 = Get-State
-      Say ("hover chevron: clicks that reached it {0} (was {1}); detail sheet open {2}" -f (ClickCount $st2 'phOpen'), $c0, $st2.detailOpen)
-      Shot 'hover_chevron_result'
-      [Ui]::Down(0x1B); [Ui]::Up(0x1B); Start-Sleep -Milliseconds 1800
-    } else { Say 'hover chevron not found (panel not open)' }
+  $st = Hover-Card 'panel'
+  Say ("hover panel open before the chevron test: {0}" -f $st.phOn)
+  $c0 = ClickCount $st 'phOpen'
+  $op = Px-Point $st.rects.phOpen
+  if ($op -and $st.phOn) {
+    [Ui]::Click($op.X, $op.Y)
+    Start-Sleep -Milliseconds 3000
+    $st2 = Get-State
+    Say ("hover chevron: clicks that reached it {0} (was {1}); detail sheet open {2}" -f (ClickCount $st2 'phOpen'), $c0, $st2.detailOpen)
+    Shot 'hover_chevron_result'
+    [Ui]::Down(0x1B); [Ui]::Up(0x1B); Start-Sleep -Milliseconds 1800
+  } else { Say 'hover chevron not tested (panel not open)' }
 
-    $st = Get-State
-    $pt = Px-Point $st.rects.poster0
-    if ($pt) { [Ui]::MoveTo($pt.X, $pt.Y); Start-Sleep -Milliseconds 3000 }
-    $st = Get-State
-    $c1 = ClickCount $st 'phPlay'
-    $pl = Px-Point $st.rects.phPlay
-    if ($pl) {
-      [Ui]::Click($pl.X, $pl.Y)
-      Start-Sleep -Milliseconds 11000
-      $st3 = Get-State
-      Say ("hover play: clicks that reached it {0} (was {1}); player open {2}" -f (ClickCount $st3 'phPlay'), $c1, $st3.playerOpen)
-      Shot 'hover_play_result'
-      $bp = Px-Point $st3.rects.plBack
-      if ($bp) { [Ui]::Click($bp.X, $bp.Y); Start-Sleep -Milliseconds 2500 }
-      [Ui]::Down(0x1B); [Ui]::Up(0x1B); Start-Sleep -Milliseconds 1500
-    } else { Say 'hover play button not found' }
-  } else { Say 'no home poster for the hover panel tests' }
+  $st = Hover-Card 'panel2'
+  $c1 = ClickCount $st 'phPlay'
+  $pl = Px-Point $st.rects.phPlay
+  if ($pl -and $st.phOn) {
+    [Ui]::Click($pl.X, $pl.Y)
+    Start-Sleep -Milliseconds 12000
+    $st3 = Get-State
+    Say ("hover play: clicks that reached it {0} (was {1}); player open {2}" -f (ClickCount $st3 'phPlay'), $c1, $st3.playerOpen)
+    Shot 'hover_play_result'
+    $bp = Px-Point $st3.rects.plBack
+    if ($bp) { [Ui]::Click($bp.X, $bp.Y); Start-Sleep -Milliseconds 2500 }
+    [Ui]::Down(0x1B); [Ui]::Up(0x1B); Start-Sleep -Milliseconds 1500
+  } else { Say 'hover play not tested (panel not open)' }
 
   Say ("timings (measured run): window visible {0} ms, home rows populated {1} ms after launch" -f $run.tWin, $run.tRows)
   Say ("window rect at the end: {0}" -f (RectStr (Get-WinRect)))

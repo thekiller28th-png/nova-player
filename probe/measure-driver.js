@@ -36,6 +36,13 @@ const PROBE = `(() => {
   const ph = document.querySelector('.ph');
   const view = document.querySelector('.view.active, .view.on');
   const ddList = document.querySelector('#view-movies .dd-list');
+  const inView = (b) => b && b.width > 40 && b.height > 40 && b.top >= 0 && b.left >= 0 &&
+                       b.bottom <= window.innerHeight && b.right <= window.innerWidth;
+  let card0 = null;
+  for (const c of document.querySelectorAll('#view-home .poster, #view-home .t10-card, #view-home .chan-card')) {
+    const b = c.getBoundingClientRect();
+    if (inView(b)) { card0 = [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; break; }
+  }
   return {
     ts: Date.now(),
     dpr: window.devicePixelRatio, iw: window.innerWidth, ih: window.innerHeight,
@@ -59,7 +66,8 @@ const PROBE = `(() => {
     rects: {
       max: r('[data-win="max"]'), min: r('[data-win="min"]'), close: r('[data-win="close"]'),
       search: r('#searchbox'), navHome: r('.nav [data-view="home"]'), navMovies: r('.nav [data-view="movies"]'),
-      poster0: r('#view-home .poster'),
+      poster0: r('#view-home .poster'), card0: card0,
+      heroMore: r('#view-home [data-open-detail]'), heroPlay: r('#view-home [data-open]'),
       ph: r('.ph'), phPlay: r('.ph [data-ph="play"]'), phOpen: r('.ph [data-ph="open"]'),
       detailPlay: r('[data-play="movie"]'), detailClose: r('[data-close-detail]'),
       plBack: r('#pl-back'), plVideo: r('#pl-video'),

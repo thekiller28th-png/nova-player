@@ -34,9 +34,13 @@ jobs:
         shell: pwsh
         run: |
           node probe\make-media.js
+          choco install ffmpeg -y --no-progress | Out-Null
+          $env:PATH = "C:\ProgramData\chocolatey\bin;$env:PATH"
+          "ffmpeg on PATH: $([bool](Get-Command ffmpeg -ErrorAction SilentlyContinue))" | Out-File -Append -Encoding utf8 C:\probe\out\results.txt
           if (-not (Test-Path mock\media\art\poster1.png)) { throw 'the artwork generator produced nothing' }
           $ff = Get-Command ffmpeg -ErrorAction SilentlyContinue
           if ($ff) {
+            "PATH=$env:PATH" | Out-File -Append -Encoding utf8 C:\probe\out\results.txt
             ffmpeg -v error -y -f lavfi -i "testsrc2=size=1280x720:rate=25" -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 45 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac mock\media\movie.mp4
             "ffmpeg: $($ff.Source)" | Out-File -Append -Encoding utf8 C:\probe\out\results.txt
             "movie.mp4: $((Get-Item mock\media\movie.mp4).Length) bytes" | Out-File -Append -Encoding utf8 C:\probe\out\results.txt
@@ -61,7 +65,9 @@ jobs:
 
       - name: Drive the window with real input
         shell: pwsh
-        run: pwsh -NoProfile -ExecutionPolicy Bypass -File probe\probe.ps1
+        run: |
+          $env:PATH = "C:\ProgramData\chocolatey\bin;$env:PATH"
+          pwsh -NoProfile -ExecutionPolicy Bypass -File probe\probe.ps1
 
       - uses: actions/upload-artifact@v4
         if: always()
