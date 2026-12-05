@@ -13,10 +13,36 @@
   App.popular = null;
   /* The Top 10 row answers from the main process cache and never waits on the
      network; a background refresh lands as popular:updated and redraws home. */
+  /* One projection for the popularity row, used by both the request path and
+     the background refresh that lands later. The row is matched in the main
+     process against the provider's own records, so its items arrive without
+     resolved artwork; each one borrows the canonical catalogue row for the
+     same title, so the Top 10 card, the grid card and the detail sheet all
+     draw one poster for one item. */
+  function decoratePopularRow(row) {
+    if (!row || !Array.isArray(row.items)) return row;
+    row.items = row.items.map((it) => {
+      const kind = it.kind || (it.series_id != null ? 'series' : it.stream_id != null ? 'movie' : 'live');
+      const canon = App.lookup ? App.lookup(kind, it.id) : null;
+      if (!canon) return API.decorate(kind, it);
+      return API.decorate(kind, Object.assign({}, it, {
+        art: it.art || canon.art || '',
+        backdrop: it.backdrop || canon.backdrop || '',
+        name: it.name || canon.name
+      }));
+    });
+    return row;
+  }
+  App.decoratePopularRow = decoratePopularRow;
+
   App.popularRow = async function () {
-    if (App.popular && (Date.now() - App.popular.at) < 60000) return App.popular.row;
+    const cachedRow = App.popular && (Date.now() - App.popular.at) < 60000 ? App.popular.row : null;
+    /* A row cached before the catalogue index existed has no artwork to draw;
+       treat that as a miss instead of keeping blank cards for a minute. */
+    if (cachedRow && !(cachedRow.items || []).some((x) => x && x.art)) { App.popular = null; }
+    else if (cachedRow) return cachedRow;
     try {
-      const row = await API.popularGet();
+      const row = decoratePopularRow(await API.popularGet());
       App.popular = { at: Date.now(), row: row };
       return row;
     } catch (e) { return null; }
@@ -230,14 +256,16 @@
 
   /* The launch that matters: no provider call before the first screen. */
   async function bootFromCache(cat) {
-    /* The cached home projection comes off disk as raw provider rows, so it
-       goes through the same projection as the sections: artwork included. */
+    /* The cached home projection comes off disk already projected by the
+       catalogue store, so it carries `kind` and resolved `art`. Pass its own
+       kind through instead of guessing from provider id fields the store
+       dropped: guessing there relabelled every film as a live channel. */
     if (cat.home) {
-      const d = (list) => (list || []).map((it) => API.decorate(it.series_id != null ? 'series' : it.stream_id != null ? 'movie' : 'live', it));
-      cat.home.trending = d(cat.home.trending);
-      cat.home.live = d(cat.home.live);
-      cat.home.series = d(cat.home.series);
-      cat.home.featured = d(cat.home.featured);
+      const d = (list, fallback) => (list || []).map((it) => API.decorate(it.kind || fallback, it));
+      cat.home.trending = d(cat.home.trending, 'vod');
+      cat.home.live = d(cat.home.live, 'live');
+      cat.home.series = d(cat.home.series, 'series');
+      cat.home.featured = d(cat.home.featured, 'vod');
     }
     App.home = cat.home || null;
     App.user = { username: cat.username || '', status: '' };
@@ -587,6 +615,12 @@
   });
 
   document.addEventListener('DOMContentLoaded', async () => {
+    /* Start the artwork loader before the first screen is drawn. Nothing else
+       starts it: the virtual grid drives it for its own recycled cards, so the
+       screens that are not virtualised, the home shelves, the billboard and
+       the detail sheet, were never asked to load their images at all. That is
+       why the grid had posters while home and the detail sheet did not. */
+    UI.Img.watch();
     // window controls in the top bar
     $$('.wctl button').forEach(b => b.addEventListener('click', () => window.nova.win(b.dataset.win)));
     const searchInput = $('#search-input');
@@ -624,7 +658,7 @@
         : '<svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg>';
     });
     API.onPopularUpdated((row) => {
-      App.popular = { at: Date.now(), row: row };
+      App.popular = { at: Date.now(), row: decoratePopularRow(row) };
       if (App.refreshHome) App.refreshHome();
     });
     API.onCatalogProgress((p) => {

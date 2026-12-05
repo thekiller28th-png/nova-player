@@ -60,19 +60,27 @@
     // ---- auth
     /* Catalogue rows come off disk raw, with the provider's own field names.
        This is where they become what the screens draw, artwork included. */
+    /* The catalogue store has usually finished a row before it gets here: it
+       resolves art against the server address and stamps the kind. So this
+       fills gaps and never blanks a field that is already set. Blanking was
+       the bug that left every card on the home screen without a poster: the
+       store rows carry `art` and no raw provider field names, so a rebuild
+       from those names wrote an empty string over a good URL. */
     decorate: (section, it) => {
       if (!it) return it;
-      if (section === 'series') {
-        it.kind = 'series';
-        it.art = absArt(pick(it, ['cover', 'stream_icon', 'movie_image', 'cover_big', 'backdrop_path'], ''));
-        it.backdrop = absArt(pick(it, ['backdrop_path', 'cover'], ''));
-      } else if (section === 'live') {
-        it.kind = 'live';
-        it.art = absArt(pick(it, ['stream_icon', 'icon'], ''));
-      } else {
-        it.kind = 'movie';
-        it.art = absArt(pick(it, ['stream_icon', 'movie_image', 'cover', 'cover_big', 'backdrop_path'], ''));
-        it.backdrop = absArt(pick(it, ['backdrop_path', 'movie_image'], ''));
+      const raw = it.kind || section || 'movie';
+      const kind = raw === 'vod' ? 'movie' : raw;
+      if (!it.kind) it.kind = kind;
+      const chains = kind === 'series'
+        ? [['art', 'cover', 'stream_icon', 'movie_image', 'cover_big', 'backdrop_path'], ['backdrop', 'backdrop_path', 'cover']]
+        : kind === 'live'
+          ? [['art', 'stream_icon', 'icon']]
+          : [['art', 'stream_icon', 'movie_image', 'cover', 'cover_big', 'backdrop_path'], ['backdrop', 'backdrop_path', 'movie_image']];
+      for (const chain of chains) {
+        const field = chain[0];
+        const found = (it[field] ? absArt(it[field]) : '') || absArt(pick(it, chain.slice(1), ''));
+        if (found) it[field] = found;
+        else if (it[field] === undefined) it[field] = '';
       }
       return it;
     },

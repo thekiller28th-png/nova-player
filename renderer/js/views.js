@@ -175,7 +175,11 @@
     if (cont.length) shelves.push(continueShelf(cont));
     /* Top 10 comes from the popularity row: already ranked, already deduped by
        resolved local id, and it never waits on the network. */
-    const pop = await App.popularRow();
+    /* Re-project at draw time. The row can land before the catalogue index is
+       warm, and a row projected then has no poster to borrow; drawing through
+       the projection again costs ten items and guarantees the cards on screen
+       carry the same artwork as the grid and the detail sheet. */
+    const pop = App.decoratePopularRow ? App.decoratePopularRow(await App.popularRow()) : await App.popularRow();
     const popPool = (pop && pop.items && pop.items.length)
       ? pop.items
       : (full ? vod.slice().sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0)) : vod);
