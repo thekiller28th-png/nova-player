@@ -18,7 +18,7 @@
   "build": {
     "appId": "com.nova.player",
     "productName": "Nova",
-    "copyright": "Copyright 2026 Nova",
+    "copyright": "Copyright 2026 Cinema",
     "electronVersion": "45.6.1",
     "directories": {
       "output": "dist",
@@ -65,7 +65,7 @@
       "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Nova",
+      "shortcutName": "Cinema",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
       "installerIcon": "build/icon.ico",
