@@ -1,0 +1,321 @@
+# Verification of the installed 1.0.1 build on the runner's real Windows desktop.
+# Every click, hover and keystroke is Win32 injected input; the renderer is only
+# read for geometry, counts and text.
+param([string]$ProbeRoot = '.')
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$out = 'C:\probe\out3'
+New-Item -ItemType Directory -Force $out | Out-Null
+$results = Join-Path $out 'results.txt'
+function Say([string]$s) { Write-Host $s; Add-Content -Path $results -Value $s -Encoding utf8 }
+
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+public class Ui3 {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr dwExtraInfo; }
+  [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr dwExtraInfo; }
+  [StructLayout(LayoutKind.Explicit, Size = 40)] public struct INPUT { [FieldOffset(0)] public uint type; [FieldOffset(8)] public MOUSEINPUT mi; [FieldOffset(8)] public KEYBDINPUT ki; }
+
+  [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] p, int cb);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+
+  static int SZ = Marshal.SizeOf(typeof(INPUT));
+
+  static void Abs(int x, int y, uint extra) {
+    int w = GetSystemMetrics(0), h = GetSystemMetrics(1);
+    INPUT[] a = new INPUT[1];
+    a[0].type = 0;
+    a[0].mi.dx = (int)Math.Round(x * 65535.0 / Math.Max(1, w - 1));
+    a[0].mi.dy = (int)Math.Round(y * 65535.0 / Math.Max(1, h - 1));
+    a[0].mi.dwFlags = 0x0001u | 0x8000u | extra;
+    SendInput(1, a, SZ);
+  }
+
+  public static void MoveTo(int x, int y) {
+    Abs(x, y, 0); Thread.Sleep(70);
+    Abs(x + 3, y + 2, 0); Thread.Sleep(60);
+    Abs(x, y, 0); Thread.Sleep(90);
+  }
+  public static void Click(int x, int y) {
+    MoveTo(x, y); Thread.Sleep(120);
+    Abs(x, y, 0x0002u); Thread.Sleep(80);
+    Abs(x, y, 0x0004u); Thread.Sleep(140);
+  }
+  public static void Down(ushort vk) { INPUT[] a = new INPUT[1]; a[0].type = 1; a[0].ki.wVk = vk; SendInput(1, a, SZ); Thread.Sleep(40); }
+  public static void Up(ushort vk) { INPUT[] a = new INPUT[1]; a[0].type = 1; a[0].ki.wVk = vk; a[0].ki.dwFlags = 2; SendInput(1, a, SZ); Thread.Sleep(40); }
+  public static void Wheel(int delta) {
+    INPUT[] a = new INPUT[1]; a[0].type = 0; a[0].mi.mouseData = (uint)delta; a[0].mi.dwFlags = 0x0800u;
+    SendInput(1, a, SZ); Thread.Sleep(150);
+  }
+}
+'@
+
+$script:hwnd = [IntPtr]::Zero
+$script:bx = 8
+$script:by = 4
+
+function Get-WinRect {
+  $r = New-Object Ui3+RECT
+  [void][Ui3]::GetWindowRect($script:hwnd, [ref]$r)
+  return @{ L = $r.Left; T = $r.Top; W = ($r.Right - $r.Left); H = ($r.Bottom - $r.Top) }
+}
+function RectStr($r) { return ("{0}x{1} at {2},{3}" -f $r.W, $r.H, $r.L, $r.T) }
+
+function Get-State {
+  for ($i = 0; $i -lt 40; $i++) {
+    try {
+      $raw = Get-Content (Join-Path $out 'latest.json') -Raw -ErrorAction Stop
+      if ($raw) { return ($raw | ConvertFrom-Json) }
+    } catch { }
+    Start-Sleep -Milliseconds 80
+  }
+  return $null
+}
+
+function ClickCount($st, [string]$key) {
+  if ($null -eq $st -or $null -eq $st.clicks) { return 0 }
+  $v = $st.clicks.$key
+  if ($null -eq $v) { return 0 }
+  return [int]$v
+}
+
+function Px-Point($css) {
+  if ($null -eq $css) { return $null }
+  $r = Get-WinRect
+  return @{ X = [int]($r.L + $script:bx + [double]$css[0] + [double]$css[2] / 2); Y = [int]($r.T + $script:by + [double]$css[1] + [double]$css[3] / 2) }
+}
+
+function Shot([string]$name) {
+  $r = Get-WinRect
+  $w = [Math]::Max(1, $r.W); $h = [Math]::Max(1, $r.H)
+  $bmp = New-Object System.Drawing.Bitmap($w, $h)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $hdc = $g.GetHdc()
+  [void][Ui3]::PrintWindow($script:hwnd, $hdc, 2)
+  $g.ReleaseHdc($hdc)
+  $g.Dispose()
+  $path = Join-Path $out ($name + '.png')
+  $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+  $bmp.Dispose()
+  Say ("shot {0}: {1}x{2}" -f $name, $w, $h)
+}
+
+function Wait-Until([scriptblock]$test, [int]$timeoutSec, [int64]$t0) {
+  $deadline = (Get-Date).AddSeconds($timeoutSec)
+  while ((Get-Date) -lt $deadline) {
+    $st = Get-State
+    if ($st -and (& $test $st)) { return @{ ms = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $t0); st = $st } }
+    Start-Sleep -Milliseconds 60
+  }
+  return @{ ms = -1; st = (Get-State) }
+}
+
+function Find-Exe {
+  $deadline = (Get-Date).AddSeconds(90)
+  do {
+    $found = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Include 'Cinema.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($found) { return $found.FullName }
+    Start-Sleep -Seconds 2
+  } while ((Get-Date) -lt $deadline)
+  return $null
+}
+
+function Launch-App([string]$exe, [string]$tag) {
+  $t0ms = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  $p = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput (Join-Path $out ("boot-" + $tag + ".out")) -RedirectStandardError (Join-Path $out ("boot-" + $tag + ".err"))
+  $deadline = (Get-Date).AddSeconds(120)
+  while ((Get-Date) -lt $deadline) {
+    $p.Refresh()
+    if ($p.MainWindowHandle -ne 0) { break }
+    Start-Sleep -Milliseconds 30
+  }
+  $p.Refresh()
+  if ($p.MainWindowHandle -eq 0) { throw 'the app opened no window' }
+  $tWin = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $t0ms
+  $script:hwnd = $p.MainWindowHandle
+  $w = Wait-Until { param($s) $s.rowsReady } 300 $t0ms
+  Say ("[{0}] window visible {1} ms; home rows populated {2} ms" -f $tag, $tWin, $w.ms)
+  return @{ Proc = $p; tWin = $tWin; tRows = $w.ms }
+}
+
+try {
+  $exe = Find-Exe
+  if (-not $exe) { throw 'Cinema.exe is not installed' }
+  $vi = (Get-Item $exe).VersionInfo
+  Say ("installed exe: {0}; product {1} version {2}" -f $exe, $vi.ProductName, $vi.ProductVersion)
+
+  $mockScript = Join-Path $ProbeRoot 'probe\mock-big.js'
+  if (-not (Test-Path $mockScript)) { throw "missing mock: $mockScript" }
+  $env:MOCK_PORT = '8100'
+  $env:MOCK_TITLES = '32000'
+  $env:MOCK_SERIES = '1000'
+  $env:MOCK_CHANNELS = '300'
+  $mock = Start-Process -FilePath 'node' -ArgumentList $mockScript -WorkingDirectory $ProbeRoot -PassThru -RedirectStandardOutput (Join-Path $out 'mock.out') -RedirectStandardError (Join-Path $out 'mock.err')
+  $up = $false
+  for ($i = 0; $i -lt 150; $i++) {
+    try { $c = New-Object Net.Sockets.TcpClient; $c.Connect('127.0.0.1', 8100); $c.Close(); $up = $true; break } catch { Start-Sleep -Milliseconds 400 }
+  }
+  if (-not $up) { throw 'the mock provider never started' }
+  Say 'mock provider: 32,000 films, 1,000 series, 300 channels on 127.0.0.1:8100'
+
+  $env:NOVA_SERVER = 'http://127.0.0.1:8100'
+  $env:NOVA_USERNAME = 'test'
+  $env:NOVA_PASSWORD = 'test'
+  $env:NOVA_USERDATA = 'C:\probe\ud3'
+  $env:NOVA_E2E_DRIVER = (Join-Path $ProbeRoot 'probe\measure-driver.js')
+  $env:PROBE_OUT = $out
+  $env:PROBE_INTERVAL = '60'
+
+  $cold = Launch-App $exe 'cold'
+  Start-Sleep -Seconds 5
+  Stop-Process -Id $cold.Proc.Id -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 5
+  Remove-Item (Join-Path $out 'latest.json') -ErrorAction SilentlyContinue
+
+  $warm = Launch-App $exe 'warm'
+  [void][Ui3]::SetForegroundWindow($script:hwnd)
+  Start-Sleep -Seconds 2
+  $st = Get-State
+  $r0 = Get-WinRect
+  $script:bx = [int](($r0.W - $st.iw) / 2)
+  $script:by = [int](($r0.H - $st.ih) / 2)
+  Say ("window {0}; page {1}x{2}; border {3},{4}" -f (RectStr $r0), $st.iw, $st.ih, $script:bx, $script:by)
+  Shot 'home_101'
+
+  # ---- maximize: one click each way, rect must change both times -------------
+  $before = Get-WinRect
+  $mp = Px-Point $st.rects.max
+  $c0 = ClickCount $st 'max'
+  [Ui3]::Click($mp.X, $mp.Y)
+  Start-Sleep -Milliseconds 2200
+  $after1 = Get-WinRect
+  $st1 = Get-State
+  Say ("maximize click 1: {0} -> {1}; button title '{2}'; clicks reaching it {3} (was {4})" -f (RectStr $before), (RectStr $after1), $st1.maxTitle, (ClickCount $st1 'max'), $c0)
+  Shot 'max1'
+  $mp2 = Px-Point $st1.rects.max
+  [Ui3]::Click($mp2.X, $mp2.Y)
+  Start-Sleep -Milliseconds 2200
+  $after2 = Get-WinRect
+  $st2 = Get-State
+  Say ("maximize click 2: {0} -> {1}; button title '{2}'" -f (RectStr $after1), (RectStr $after2), $st2.maxTitle)
+  Shot 'max2'
+
+  # ---- 1000x600 -------------------------------------------------------------
+  [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1000, 600, 0x0004 -bor 0x0010)
+  Start-Sleep -Milliseconds 1800
+  $r = Get-WinRect
+  $st = Get-State
+  $close = $st.rects.close
+  $inside = $false
+  if ($close) { $inside = ([double]$close[0] -ge 0) -and (([double]$close[0] + [double]$close[2]) -le [double]$st.iw) -and (([double]$close[1] + [double]$close[3]) -le [double]$st.ih) }
+  Say ("1000x600: window {0}; page {1}x{2}; close button css {3} fully inside the page {4}" -f (RectStr $r), $st.iw, $st.ih, ($close -join ','), $inside)
+  Shot 'size_1000x600'
+
+  # the close button is reachable: minimize with it instead, then restore
+  $mn = Px-Point $st.rects.min
+  [Ui3]::Click($mn.X, $mn.Y)
+  Start-Sleep -Milliseconds 1500
+  $iconic = [Ui3]::IsIconic($script:hwnd)
+  Say ("minimize button at 1000x600: window minimized {0}" -f $iconic)
+  [void][Ui3]::ShowWindow($script:hwnd, 9)
+  Start-Sleep -Milliseconds 1500
+  [void][Ui3]::SetForegroundWindow($script:hwnd)
+  Say ("restored: window {0}" -f (RectStr (Get-WinRect)))
+
+  # ---- detail sheet, cast with faces, then an actor page ---------------------
+  $st = Get-State
+  $hp = Px-Point $st.rects.heroMore
+  if ($hp) {
+    [Ui3]::Click($hp.X, $hp.Y)
+    Start-Sleep -Milliseconds 2000
+    $w = Wait-Until { param($s) $s.detailOpen } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+    Start-Sleep -Milliseconds 6000
+    $st = Get-State
+    Say ("detail sheet open {0}; cast cards {1}; cast faces loaded {2}; first actor '{3}'" -f $st.detailOpen, $st.castCards, $st.castFaces, $st.firstActor)
+    Shot 'detail_101'
+
+    if ($st.castCards -gt 0) {
+      $cp = Px-Point $st.rects.castCard0
+      $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+      [Ui3]::Click($cp.X, $cp.Y)
+      $w2 = Wait-Until { param($s) ($s.actorCount -ne '') } 30 $t0
+      Start-Sleep -Milliseconds 3000
+      $st2 = Get-State
+      Say ("actor page: '{0}'; titles in the grid {1}; face image {2}; opened in {3} ms" -f $st2.actorCount, $st2.actorGrid, $st2.actorFace, $w2.ms)
+      Shot 'actor_101'
+      $bp = Px-Point $st2.rects.detailBack
+      if ($bp) { [Ui3]::Click($bp.X, $bp.Y); Start-Sleep -Milliseconds 2500 }
+    }
+
+    # ---- play a title ------------------------------------------------------
+    $st = Get-State
+    if (-not $st.detailOpen) {
+      $hp = Px-Point $st.rects.heroMore
+      if ($hp) { [Ui3]::Click($hp.X, $hp.Y); Start-Sleep -Milliseconds 2500 }
+      $st = Get-State
+    }
+    $pp = Px-Point $st.rects.detailPlay
+    if ($pp) {
+      $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+      [Ui3]::Click($pp.X, $pp.Y)
+      $w3 = Wait-Until { param($s) $s.playerOpen } 40 $t0
+      Start-Sleep -Milliseconds 8000
+      $st3 = Get-State
+      Say ("player open {0}; opened in {1} ms; back button css {2}" -f $st3.playerOpen, $w3.ms, ($st3.rects.plBack -join ','))
+      Shot 'player_101'
+
+      # ---- back button hit area: 5 px outside the drawn circle ------------
+      $b = $st3.rects.plBack
+      if ($b) {
+        $cx = [int]($r0.L + $script:bx + [double]$b[0] + [double]$b[2] / 2)
+        $cy = [int]($r0.T + $script:by + [double]$b[1] + [double]$b[3] / 2)
+        $right = [int]($r0.L + $script:bx + [double]$b[0] + [double]$b[2])
+        $bottom = [int]($r0.T + $script:by + [double]$b[1] + [double]$b[3])
+        [Ui3]::Click($right + 5, $cy)
+        Start-Sleep -Milliseconds 2200
+        $s4 = Get-State
+        Say ("back button, 5 px outside the circle (right edge + 5): player still open {0}" -f $s4.playerOpen)
+        if (-not $s4.playerOpen) { Say 'the player closed from a click outside the drawn circle' }
+
+        # and 9 px outside, which should be past the new 6 px ring
+        $pp2 = Px-Point $s4.rects.detailPlay
+        if ($pp2) {
+          [Ui3]::Click($pp2.X, $pp2.Y)
+          $w4 = Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+          Start-Sleep -Milliseconds 1500
+          [Ui3]::Click($right + 9, $cy)
+          Start-Sleep -Milliseconds 2200
+          $s5 = Get-State
+          Say ("back button, 9 px outside the circle: player still open {0}" -f $s5.playerOpen)
+          if ($s5.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1500 }
+        }
+      }
+    } else { Say 'no play button in the detail sheet' }
+  } else { Say 'no More info button on the hero' }
+
+  Say '--- app boot marks ---'
+  if (Test-Path (Join-Path $out 'marks.log')) { Get-Content (Join-Path $out 'marks.log') | ForEach-Object { Say $_ } }
+  Say '--- driver timeline ---'
+  if (Test-Path (Join-Path $out 'timeline.log')) { Get-Content (Join-Path $out 'timeline.log') | ForEach-Object { Say $_ } }
+
+  Stop-Process -Id $warm.Proc.Id -Force -ErrorAction SilentlyContinue
+  Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
+  Say 'probe3 finished'
+} catch {
+  Say ("PROBE3 FAILED: " + $_.Exception.Message)
+  Say ($_.ScriptStackTrace)
+  throw
+}

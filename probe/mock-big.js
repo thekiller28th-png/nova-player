@@ -20,8 +20,13 @@ const VOD_CATS = Array.from({ length: 8 }, (_, i) => ({ category_id: String(20 +
 const SERIES_CATS = Array.from({ length: 4 }, (_, i) => ({ category_id: String(40 + i), category_name: 'Series ' + (i + 1), parent_id: 0 }));
 const LIVE_CATS = Array.from({ length: 4 }, (_, i) => ({ category_id: String(60 + i), category_name: 'Live ' + (i + 1), parent_id: 0 }));
 
+/* Real titles first, so the TMDB credits lookup and the actor page have
+   something they can actually resolve; the rest is filler. */
+const REAL = ['Inception', 'The Wolf of Wall Street', 'Shutter Island', 'The Revenant', 'Django Unchained',
+  'Interstellar', 'The Prestige', 'Whiplash', 'Arrival', 'Gravity', 'The Grand Budapest Hotel', 'Mad Max: Fury Road'];
+
 const VOD = Array.from({ length: N_VOD }, (_, i) => ({
-  num: i + 1, name: 'Title ' + String(i + 1).padStart(4, '0'), stream_type: 'movie', stream_id: 1000 + i,
+  num: i + 1, name: i < REAL.length ? REAL[i] : 'Title ' + String(i + 1).padStart(4, '0'), stream_type: 'movie', stream_id: 1000 + i,
   stream_icon: art(i), rating: String((6 + (i % 40) / 10).toFixed(1)), rating_5based: 4,
   added: String(now() - 86400 * (i % 900)), category_id: String(20 + (i % 8)),
   container_extension: 'mp4', custom_sid: '', direct_source: ''

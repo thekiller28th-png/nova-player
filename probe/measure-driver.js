@@ -52,6 +52,10 @@ const PROBE = `(() => {
     posters: n('#view-home .poster'), rows: n('#view-home .row'),
     moviePosters: n('#view-movies .poster'), liveCards: n('#view-live .chan-card'),
     detailOpen: !!document.querySelector('.detail-body'),
+    castCards: n('#cast-row .cast-card'), castFaces: n('#cast-row .cast-face img'),
+    firstActor: (document.querySelector('#cast-row .cast-card') || {}).dataset ? document.querySelector('#cast-row .cast-card').dataset.actor : '',
+    actorCount: (document.querySelector('#actor-count') || {}).textContent || '',
+    actorGrid: n('#actor-grid .poster'), actorFace: n('.actor-face img'),
     playerOpen: !!document.querySelector('#pl-video'),
     searchVal: (document.getElementById('search-input') || {}).value || '',
     phOn: !!(ph && ph.classList.contains('on')),
@@ -74,7 +78,8 @@ const PROBE = `(() => {
       ph: r('.ph'), phPlay: r('.ph [data-ph="play"]'), phOpen: r('.ph [data-ph="open"]'),
       detailPlay: r('[data-play="movie"]'), detailClose: r('[data-close-detail]'),
       plBack: r('#pl-back'), plVideo: r('#pl-video'),
-      catBtn: r('#view-movies .cat-dd .dd-btn'), ddOpt0: r('#view-movies .dd-opt')
+      catBtn: r('#view-movies .cat-dd .dd-btn'), ddOpt0: r('#view-movies .dd-opt'),
+      castCard0: r('#cast-row .cast-card'), detailBack: r('[data-back-detail]')
     }
   };
 })()`;
