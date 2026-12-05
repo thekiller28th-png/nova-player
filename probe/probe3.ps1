@@ -235,30 +235,48 @@ try {
   [void][Ui3]::SetForegroundWindow($script:hwnd)
   Say ("restored: window {0}" -f (RectStr (Get-WinRect)))
 
-  # ---- detail sheet, cast with faces, then an actor page ---------------------
+  # ---- detail sheet reached through the search box, so the title is a real
+  # film TMDB can resolve: cast names, cast faces, then an actor page ---------
   $st = Get-State
-  $hp = Px-Point $st.rects.heroMore
-  if ($hp) {
-    [Ui3]::Click($hp.X, $hp.Y)
-    Start-Sleep -Milliseconds 2000
-    $w = Wait-Until { param($s) $s.detailOpen } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
-    Start-Sleep -Milliseconds 6000
+  $found = $false
+  $si = Px-Point $st.rects.searchInput
+  if ($si) {
+    [Ui3]::Click($si.X, $si.Y)
+    Start-Sleep -Milliseconds 500
+    Set-Clipboard -Value 'Inception'
+    [Ui3]::Down(0x11); Start-Sleep -Milliseconds 60
+    [Ui3]::Down(0x56); Start-Sleep -Milliseconds 60
+    [Ui3]::Up(0x56); Start-Sleep -Milliseconds 60
+    [Ui3]::Up(0x11)
+    $w = Wait-Until { param($s) ([int]$s.searchCards -gt 0) } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+    Start-Sleep -Milliseconds 1200
     $st = Get-State
-    Say ("detail sheet open {0}; cast cards {1}; cast faces loaded {2}; first actor '{3}'" -f $st.detailOpen, $st.castCards, $st.castFaces, $st.firstActor)
-    Shot 'detail_101'
-
-    if ($st.castCards -gt 0) {
-      $cp = Px-Point $st.rects.castCard0
-      $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-      [Ui3]::Click($cp.X, $cp.Y)
-      $w2 = Wait-Until { param($s) ($s.actorCount -ne '') } 30 $t0
-      Start-Sleep -Milliseconds 3000
-      $st2 = Get-State
-      Say ("actor page: '{0}'; titles in the grid {1}; face image {2}; opened in {3} ms" -f $st2.actorCount, $st2.actorGrid, $st2.actorFace, $w2.ms)
-      Shot 'actor_101'
-      $bp = Px-Point $st2.rects.detailBack
-      if ($bp) { [Ui3]::Click($bp.X, $bp.Y); Start-Sleep -Milliseconds 2500 }
+    Say ("search: box value '{0}'; result cards {1}; drawn in {2} ms" -f $st.searchVal, $st.searchCards, $w.ms)
+    Shot 'search_101'
+    $sc = Px-Point $st.rects.searchCard0
+    if ($sc) {
+      [Ui3]::Click($sc.X, $sc.Y)
+      [void](Wait-Until { param($s) $s.detailOpen } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+      Start-Sleep -Milliseconds 7000
+      $st = Get-State
+      Say ("detail sheet open {0}; cast cards {1}; cast faces loaded {2}; first actor '{3}'" -f $st.detailOpen, $st.castCards, $st.castFaces, $st.firstActor)
+      Shot 'detail_101'
+      $found = $true
+      if ($st.castCards -gt 0) {
+        $cp = Px-Point $st.rects.castCard0
+        $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        [Ui3]::Click($cp.X, $cp.Y)
+        [void](Wait-Until { param($s) ($s.actorCount -ne '') } 30 $t0)
+        Start-Sleep -Milliseconds 4000
+        $st2 = Get-State
+        Say ("actor page: '{0}'; titles in the grid {1}; face image {2}; note '{3}'" -f $st2.actorCount, $st2.actorGrid, $st2.actorFace, $st2.actorEmpty)
+        Shot 'actor_101'
+        $bp = Px-Point $st2.rects.detailBack
+        if ($bp) { [Ui3]::Click($bp.X, $bp.Y); Start-Sleep -Milliseconds 2500 }
+      }
     }
+  }
+  if (-not $found) { Say 'search never produced a result card to open' }
 
     # ---- play a title ------------------------------------------------------
     $st = Get-State

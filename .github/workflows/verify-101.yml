@@ -98,11 +98,26 @@ jobs:
           $root = (Resolve-Path probesrc).Path
           pwsh -NoProfile -ExecutionPolicy Bypass -File "$root\probe\probe3.ps1" -ProbeRoot $root
 
+      - name: Collect the results and the installer into the workspace
+        if: always()
+        shell: pwsh
+        run: |
+          $dst = Join-Path $env:GITHUB_WORKSPACE 'out3'
+          New-Item -ItemType Directory -Force $dst | Out-Null
+          if (Test-Path C:\probe\out3) { Copy-Item -Recurse -Force C:\probe\out3\* $dst }
+          $res = Join-Path $env:APPDATA 'nova-player\resources\tmdb-key.txt'
+          if (Test-Path $res) {
+            "installed key file: present, $((Get-Item $res).Length) bytes" | Out-File -Append -Encoding utf8 (Join-Path $dst 'results.txt')
+          } else {
+            "installed key file: MISSING at $res" | Out-File -Append -Encoding utf8 (Join-Path $dst 'results.txt')
+          }
+          Get-ChildItem $dst | Select-Object Name, Length | Format-Table | Out-String | Write-Output
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: verify-101
           path: |
-            C:\probe\out3\**
+            out3/**
             app/dist/*-Setup-1.0.1.exe
           if-no-files-found: warn

@@ -39,6 +39,11 @@ const PROBE = `(() => {
   const inView = (b) => b && b.width > 40 && b.height > 40 && b.top >= 0 && b.left >= 0 &&
                        b.bottom <= window.innerHeight && b.right <= window.innerWidth;
   let card0 = null;
+  let searchCard0 = null;
+  for (const c of document.querySelectorAll('#view-search .poster')) {
+    const b = c.getBoundingClientRect();
+    if (inView(b)) { searchCard0 = [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; break; }
+  }
   for (const c of document.querySelectorAll('#view-home .poster, #view-home .t10-card, #view-home .chan-card')) {
     const b = c.getBoundingClientRect();
     if (inView(b)) { card0 = [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; break; }
@@ -51,11 +56,13 @@ const PROBE = `(() => {
     view: view ? view.id : '',
     posters: n('#view-home .poster'), rows: n('#view-home .row'),
     moviePosters: n('#view-movies .poster'), liveCards: n('#view-live .chan-card'),
-    detailOpen: !!document.querySelector('.detail-body'),
+    detailOpen: !!((document.querySelector('#detail .detail-body-wrap') || document.querySelector('#detail .detail-inner')) && !(document.querySelector('#detail') || {}).classList.contains?.('hidden')),
     castCards: n('#cast-row .cast-card'), castFaces: n('#cast-row .cast-face img'),
     firstActor: (document.querySelector('#cast-row .cast-card') || {}).dataset ? document.querySelector('#cast-row .cast-card').dataset.actor : '',
     actorCount: (document.querySelector('#actor-count') || {}).textContent || '',
     actorGrid: n('#actor-grid .poster'), actorFace: n('.actor-face img'),
+    actorEmpty: (document.querySelector('#actor-grid .actor-empty') || {}).textContent || '',
+    searchCards: n('#view-search .poster'),
     playerOpen: !!document.querySelector('#pl-video'),
     searchVal: (document.getElementById('search-input') || {}).value || '',
     phOn: !!(ph && ph.classList.contains('on')),
@@ -79,7 +86,8 @@ const PROBE = `(() => {
       detailPlay: r('[data-play="movie"]'), detailClose: r('[data-close-detail]'),
       plBack: r('#pl-back'), plVideo: r('#pl-video'),
       catBtn: r('#view-movies .cat-dd .dd-btn'), ddOpt0: r('#view-movies .dd-opt'),
-      castCard0: r('#cast-row .cast-card'), detailBack: r('[data-back-detail]')
+      castCard0: r('#cast-row .cast-card'), detailBack: r('[data-back-detail]'),
+      searchInput: r('#search-input'), searchCard0: searchCard0
     }
   };
 })()`;
