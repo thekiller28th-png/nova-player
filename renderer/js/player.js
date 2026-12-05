@@ -428,7 +428,15 @@
     async start(item, host) {
       this.stop();
       if (!this.enabled() || P.open || !host || !item || !item.id) return;
-      if (window.Trailer && Trailer.busy()) return;         // one video at a time
+      /* A trailer the user opened himself outranks a hover preview. */
+      if (window.Trailer && Trailer.modal) return;
+      /* Otherwise the panel owns the one video while it is open. The billboard
+         starts its own trailer when home comes into view, and if that attempt
+         is already running the embed is taken and the panel sits blank, which
+         is the race that made one hover in four show nothing. Cancel it here;
+         closing the panel resumes it. */
+      if (window.Billboard) { try { Billboard.pause(); } catch (e) {} }
+      if (window.Trailer) { try { Trailer.stop(); } catch (e) {} }
       const key = (item.kind || 'movie') + ':' + item.id;
       if (this.failed.has(key)) return;
       /* The preview belongs in the hover panel's artwork area: the panel is
@@ -440,10 +448,13 @@
       if (!box) return;
       this.pending = key;
 
-      const handle = await Trailer.previewInto(box, item, { maxSeconds: 20, onEnd: () => this.stop() });
+      /* Four seconds for the embed to report playing. Past that it is treated as
+         unavailable and the clip takes over, so the worst case is a clip rather
+         than a panel waiting on a video that never arrives. */
+      const handle = await Trailer.previewInto(box, item, { maxSeconds: 20, trailerTimeout: 4000, onEnd: () => this.stop() });
       if (this.pending !== key) { if (handle) Trailer.killHandle(handle); this.pending = null; return; }
       if (handle) {
-        this.active = { key, handle, box, mode: 'trailer' };
+        this.active = { key, handle, box, mode: 'trailer', tier: handle.tier || 'trailer' };
         this.timer = setTimeout(() => this.stop(), 20000);
         return;
       }
@@ -591,7 +602,11 @@
         if (this.mpeg) { try { this.mpeg.destroy(); } catch (e) {} this.mpeg = null; }
         try { a.box.classList.remove('has-video'); } catch (e) {}
       }
-      if (window.Billboard && !P.open) Billboard.resume();
+      /* The billboard comes back only when nothing else is on screen: not while
+         a player is open, and not while a hover panel is still up, or it would
+         start a trailer that immediately cancels the next preview. */
+      const panelUp = !!(window.HoverCard && HoverCard.el && HoverCard.el.classList.contains('on'));
+      if (window.Billboard && !P.open && !panelUp) Billboard.resume();
     }
   };
   window.Preview = Preview;

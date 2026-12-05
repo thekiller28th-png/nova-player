@@ -565,7 +565,11 @@ ipcMain.handle('trailer:find', async (_e, item) => {
   const key = tmdbKey();
   if (!key) return { available: false, reason: 'no-key' };
   try {
-    const hit = await tmdb.lookup(key, meta);
+    /* His language first inside each tier, then English, then anything. */
+    const hit = await tmdb.lookup(key, meta, { language: localeLanguage() });
+    /* Which tier answered is logged, not guessed: official trailer, plain
+       trailer, official teaser, plain teaser, in his language first. */
+    if (hit) console.log('[trailer] ' + meta.kind + ' "' + meta.name + '" tier=' + hit.tier + ' lang=' + (hit.language || '-') + ' official=' + !!hit.official);
     return hit ? { available: true, trailer: Object.assign({ source: 'tmdb' }, hit) } : { available: true, trailer: null };
   } catch (e) {
     return { available: true, trailer: null, error: e.message };

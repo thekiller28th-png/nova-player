@@ -552,7 +552,7 @@
       const t = this.el.querySelector('.ph-badge-t');
       /* The badge names what is actually running: his own trailer, or a clip
          from inside the title. Nothing running means the still frame. */
-      if (t) t.textContent = live ? (a.mode === 'trailer' ? 'Trailer' : 'Preview') : 'Still frame';
+      if (t) t.textContent = live ? (a.mode === 'trailer' ? (/teaser/.test(a.tier || '') ? 'Teaser' : 'Trailer') : 'Preview') : 'Still frame';
       this.el.classList.toggle('playing', live);
     },
 
@@ -562,6 +562,9 @@
       this.badgeT = null;
       this.card = null;
       if (this.el) this.el.classList.remove('on');
+      /* The billboard was paused for the panel; with the panel gone and no clip
+         running, it gets the screen back. */
+      if (window.Billboard && !(window.Preview && Preview.active) && !(window.Player && Player.open)) Billboard.resume();
     },
 
     async click(e) {

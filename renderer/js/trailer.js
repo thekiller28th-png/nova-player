@@ -374,8 +374,17 @@
       if (r && r.trailer && r.trailer.key) found = r.trailer;
     } catch (e) {}
     if (!found) return null;
-    const ok = await this._youtube(handle, found.key, { muted: true, controls: false, standalone: true, onEnd: o.onEnd, onFail: o.onFail });
-    if (!ok) { teardown(handle); return null; }
+    /* Which tier TMDB answered with travels with the handle, so the badge can
+       say Teaser when it is a teaser instead of calling everything a trailer. */
+    handle.tier = found.tier || (String(found.type || '').toLowerCase() === 'teaser' ? 'teaser' : 'trailer');
+    const yt = this._youtube(handle, found.key, { muted: true, controls: false, standalone: true, onEnd: o.onEnd, onFail: o.onFail });
+    /* A caller that cannot afford to wait on the embed passes a deadline. When
+       it passes without a playing state the embed is torn down and the caller
+       gets null, which is its cue to use its own fallback. */
+    const ok = o.trailerTimeout
+      ? await Promise.race([yt, new Promise((res) => setTimeout(() => res('deadline'), o.trailerTimeout))])
+      : await yt;
+    if (ok !== true) { teardown(handle); return null; }
     if (o.maxSeconds) handle.timer = setTimeout(() => { if (o.onEnd) o.onEnd(); }, o.maxSeconds * 1000);
     return handle;
   };
