@@ -2,9 +2,9 @@
   "name": "nova-player",
   "productName": "Cinema",
   "version": "1.0.0",
-  "description": "Cinema Experience - a premium IPTV player for Windows with Xtream Codes support",
+  "description": "Nova - a premium IPTV player for Windows with Xtream Codes support",
   "main": "main.js",
-  "author": "Cinema Experience",
+  "author": "Cinema",
   "license": "UNLICENSED",
   "private": true,
   "scripts": {
@@ -16,9 +16,9 @@
     "electron-builder": "26.0.12"
   },
   "build": {
-    "appId": "com.cinema.player",
-    "productName": "Cinema",
-    "copyright": "Copyright 2026 Cinema",
+    "appId": "com.nova.player",
+    "productName": "Nova",
+    "copyright": "Copyright 2026 Nova",
     "electronVersion": "45.6.1",
     "directories": {
       "output": "dist",
@@ -65,16 +65,16 @@
       "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Cinema",
+      "shortcutName": "Nova",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "installerHeaderIcon": "build/icon.ico",
-      "artifactName": "${productName}-Setup-${version}.${ext}"
+      "artifactName": "Nova-Setup-${version}.${ext}"
     },
     "portable": {
-      "artifactName": "${productName}-Portable-${version}.${ext}",
+      "artifactName": "Nova-Portable-${version}.${ext}",
       "requestExecutionLevel": "user"
     }
   }
