@@ -527,7 +527,7 @@
     const holder = document.createElement('div');
     holder.id = 'live-holder';
     $('#live-list', v).appendChild(holder);
-    listScreenInto(holder, 'live', { title: 'Live TV', cats: 'liveCats', items: 'live', unit: 'channels', type: 'channel' });
+    listScreenInto(holder, 'live', { title: 'Live TV', cats: 'liveCats', items: 'live', unit: 'channels', type: 'channel', dropdown: true });
     if (epg) { bindEpgFor(v); fillBillboard(first); fillLater(v); }
   }
 

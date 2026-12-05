@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, clipboard, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -363,6 +363,35 @@ ipcMain.handle('win:action', (_e, action) => {
     tellWindowState();
   } else if (action === 'close') win.close();
   return { maximized: win.isMaximized(), bounds: win.getBounds() };
+});
+
+/* Dragging a maximized frameless window. Windows restores a normal window as
+   soon as it is dragged; a frameless one gets no such treatment, so the drag
+   starts on a maximized window and stays maximized. This restores it at the
+   moment the drag begins and puts the window under the cursor at the same
+   relative point across it, which is what the system does for a framed
+   window. One message, no cursor polling, so nothing can fight the drag. */
+ipcMain.on('win:restoreAt', (_e, relX) => {
+  if (!win || win.isDestroyed() || !win.isMaximized()) return;
+  try {
+    const cursor = screen.getCursorScreenPoint();
+    const b = normalBounds || win.getNormalBounds();
+    const rel = Math.min(1, Math.max(0, Number(relX) || 0.5));
+    /* Defensive on purpose: this runs on a real drag, so the restored window
+       must never be zero-sized or end up off screen, whatever the stored
+       bounds say. */
+    const width = Math.max(360, Math.min(Number(b.width) || 1000, 8000));
+    const height = Math.max(240, Math.min(Number(b.height) || 600, 8000));
+    const area = screen.getDisplayNearestPoint(cursor).workArea;
+    let x = Math.round(cursor.x - rel * width);
+    let y = Math.round(cursor.y - 18);
+    x = Math.min(Math.max(x, area.x - width + 160), area.x + area.width - 160);
+    y = Math.min(Math.max(y, area.y), area.y + area.height - 80);
+    win.unmaximize();
+    win.setBounds({ x, y, width, height });
+    normalBounds = { x, y, width, height };
+    tellWindowState();
+  } catch (e) {}
 });
 
 ipcMain.handle('auth:connect', async (_e, { server, username, password, remember }) => {

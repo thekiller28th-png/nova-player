@@ -253,6 +253,7 @@
     popularGet: () => nova.popularGet(),
     popularRefresh: () => nova.popularRefresh(),
     onWinState: (cb) => nova.onWinState(cb),
+    winRestoreAt: (relX) => nova.winRestoreAt(relX),
     onPopularUpdated: (cb) => nova.onPopularUpdated(cb),
     onCatalogProgress: (cb) => nova.onCatalogProgress(cb),
     onAuthReady: (cb) => nova.onAuthReady(cb)

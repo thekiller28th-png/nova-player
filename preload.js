@@ -2,6 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('nova', {
   win: (a) => ipcRenderer.invoke('win:action', a),
+  winRestoreAt: (relX) => ipcRenderer.send('win:restoreAt', relX),
   connect: (p) => ipcRenderer.invoke('auth:connect', p),
   autoConnect: () => ipcRenderer.invoke('auth:auto'),
   logout: () => ipcRenderer.invoke('auth:logout'),

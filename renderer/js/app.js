@@ -411,7 +411,7 @@
          configuration the screens are built with, and leaving `dropdown` out
          here is what turned the control back into a chip row on the first
          pick. */
-      const cfg = name === 'live' ? { title: 'Live TV', cats: 'liveCats', items: 'live', unit: 'channels' }
+      const cfg = name === 'live' ? { title: 'Live TV', cats: 'liveCats', items: 'live', unit: 'channels', dropdown: true }
         : name === 'movies' ? { title: 'Movies', cats: 'vodCats', items: 'vod', unit: 'films', dropdown: true }
           : { title: 'Series', cats: 'seriesCats', items: 'series', unit: 'shows', dropdown: true };
       Views.listScreen(name, cfg);
@@ -761,9 +761,28 @@
     const av = $('#avatar');
     if (av) av.addEventListener('click', () => setView('settings'));
 
+    /* A drag that starts on a maximized window restores it under the cursor,
+       the way a normal window behaves. Only the title bar's own drag area
+       counts: a press on a button, the search box or the window controls is
+       that control's, not a drag. */
+    document.addEventListener('mousedown', (e) => {
+      /* Nothing in here may ever stop a click or a drag: the window controls
+         work whether or not this does. */
+      try {
+        if (e.button !== 0 || !App.winMaximized) return;
+        const bar = e.target.closest && e.target.closest('.topbar, .pl-top');
+        if (!bar) return;
+        if (e.target.closest('button, input, textarea, a, .wctl, .searchbox, .nav, .account, .avatar, .cat-dd')) return;
+        const r = bar.getBoundingClientRect();
+        if (!r.width) return;
+        if (API.winRestoreAt) API.winRestoreAt((e.clientX - r.left) / r.width);
+      } catch (err) {}
+    });
+
     /* The maximize glyph follows the real window state, so a system
        double-click or a snap keeps the button honest. */
     if (API.onWinState) API.onWinState(({ maximized }) => {
+      App.winMaximized = !!maximized;
       const b = document.querySelector('[data-win="max"]');
       if (!b) return;
       b.title = maximized ? 'Restore' : 'Maximise';
