@@ -884,6 +884,7 @@
           name: info.name,
           caps: caps,
           chips: [info.rating ? `${esc(String(info.rating))} rating` : '', item.ext ? esc(String(item.ext).toUpperCase()) : ''].filter(Boolean),
+          facts: factsPairs(info, item),
           cta: `
             <button class="btn btn-primary" data-play="movie" data-id="${esc(id)}">${ICONS.play}<span style="width:8px"></span>${prog ? 'Resume' : 'Play'}</button>
             <button class="btn btn-ghost" data-trailer="movie" data-id="${esc(id)}">${ICONS.play}<span style="width:6px"></span>Trailer</button>
@@ -896,7 +897,6 @@
             <div class="cast" id="cast-row"></div>
             <div class="more-row" id="more-row"></div>
           </div>
-          <aside class="detail-side">${factsHtml(info, item)}</aside>
         </div></div>`;
       loadCast(host, item, info);
       loadMore(host, item, info);
@@ -922,6 +922,7 @@
           name: info.name,
           caps: caps,
           chips: [info.rating ? `${esc(String(info.rating))} rating` : ''].filter(Boolean),
+          facts: factsPairs(info, item),
           cta: `
             ${first.episodes.length ? `<button class="btn btn-primary" data-play="episode" data-id="${esc(first.episodes[0].id)}" data-season="${first.number}" data-series="${esc(id)}">${ICONS.play}<span style="width:8px"></span>Play S${first.number} E${first.episodes[0].num}</button>` : ''}
             <button class="btn btn-ghost" data-trailer="series" data-id="${esc(id)}">${ICONS.play}<span style="width:6px"></span>Trailer</button>
@@ -944,7 +945,6 @@
             </div>
             <div class="more-row" id="more-row"></div>
           </div>
-          <aside class="detail-side">${factsHtml(info, item)}</aside>
         </div></div>`;
       host._seasons = seasons; host._series = info;
       loadCast(host, item, info);
@@ -989,7 +989,7 @@
     const bg = art || posterArt;
     return `
       <div class="detail-hero${art ? '' : ' is-poster'}">
-        ${bg ? `<div class="detail-hero-art"><img src="${esc(bg)}" alt="" onerror="this.remove()"></div>` : ''}
+        ${bg ? `<div class="detail-hero-art"><img src="${esc(bg)}" alt="" onerror="this.remove()"></div><div class="detail-hero-fade"></div><div class="detail-tint" style="background-image:url('${esc(bg)}')"></div>` : ''}
         <div class="detail-hero-inner">
           <div class="detail-poster">${artInner(item)}</div>
           <div class="detail-head">
@@ -998,6 +998,7 @@
             ${o.caps && o.caps.length ? `<div class="detail-caps">${o.caps.map(esc).join('<i></i>')}</div>` : ''}
             ${o.chips && o.chips.length ? `<div class="detail-meta">${o.chips.map((c) => `<span class="chip">${c}</span>`).join('')}</div>` : ''}
             <div class="cta">${o.cta || ''}</div>
+            ${o.facts && o.facts.length ? `<div class="detail-facts-row">${o.facts.map((f) => `<span><b>${esc(f[0])}</b>${esc(f[1])}</span>`).join('')}</div>` : ''}
           </div>
         </div>
       </div>`;
@@ -1057,6 +1058,17 @@
 
   /* The facts column his sheet carries down the right-hand side. Only fields
      the provider actually sends appear; nothing is invented to fill the list. */
+  /* The facts that used to sit in a column in the far margin: a compact row
+     under the buttons, where the eye already is. */
+  function factsPairs(info, item) {
+    const out = [];
+    if (info.director) out.push(['Director', info.director]);
+    if (info.genre) out.push(['Genres', String(info.genre).split(',').slice(0, 2).join(', ')]);
+    if (info.audio) out.push(['Audio', info.audio]);
+    if (info.episode_run_time) out.push(['Episode', fmtRuntime(info.episode_run_time) || String(info.episode_run_time)]);
+    return out;
+  }
+
   function factsHtml(info, item) {
     const rows = [];
     /* Cast has its own row with faces now, so the facts column does not repeat
@@ -1071,6 +1083,101 @@
     return rows.map(([k, v]) => `<div class="fact"><b>${esc(k)}</b><span>${esc(v)}</span></div>`).join('');
   }
 
+  /* ---------------- actor page ----------------
+     One TMDB lookup per actor, then his catalogue is searched for every title
+     that actor is credited in, with the same matcher the Top 10 uses: the same
+     token normalisation, which is what makes Arabic titles match, and the year
+     gate, so a remake does not stand in for the original. Anything the
+     provider itself credits the name in is added on top. */
+  let catIndex = null, catIndexKey = '';
+  function catalogueIndex() {
+    const key = ((App.data.vod || []).length) + ':' + ((App.data.series || []).length);
+    if (catIndex && catIndexKey === key) return catIndex;
+    const map = new Map();
+    const add = (list) => (list || []).forEach((m) => {
+      const k = Match.tokens(m.name).join(' ');
+      if (!k) return;
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(m);
+    });
+    add(App.data.vod); add(App.data.series);
+    catIndex = map; catIndexKey = key;
+    return map;
+  }
+
+  function actorMatches(person) {
+    const map = catalogueIndex();
+    const seen = new Set();
+    const out = [];
+    /* A provider lists one film under two categories with two stream ids: the
+       actor page counts the title once, not once per listing. */
+    const push = (m) => {
+      const id = (m.kind || 'movie') + ':' + Match.tokens(m.name).join(' ') + ':' + (Match.yearOf(m) || '');
+      if (seen.has(id)) return;
+      seen.add(id); out.push(m);
+    };
+    for (const c of (person && person.credits) || []) {
+      const k = Match.tokens(c.title).join(' ');
+      const cands = map.get(k);
+      if (!cands) continue;
+      for (const m of cands) {
+        /* The year gate: when both sides know the year, they have to agree
+           within a year, or a remake answers for the original. */
+        const have = Match.yearOf(m);
+        if (have && c.year && Math.abs(Number(have) - Number(c.year)) > 1) continue;
+        push(m);
+      }
+    }
+    /* Union with what the provider itself says: a name in the provider's own
+       cast line counts even when TMDB does not list the title. */
+    const lists = [App.data.vod, App.data.series];
+    for (const list of lists) for (const m of list || []) {
+      const cast = String(m.cast || '');
+      if (!cast) continue;
+      if (cast.toLowerCase().split(/[,;|]/).some((n) => n.trim() === String(person.name || '').toLowerCase())) push(m);
+    }
+    return out;
+  }
+
+  const Actor = {
+    async open(name) {
+      const host = $('#detail');
+      host.classList.remove('hidden');
+      host.innerHTML = `<button class="detail-back" data-back-detail title="Back (Esc)">${ICONS.back}</button>
+        <div class="actor-head"><div class="actor-face"><span>${esc(initials(name))}</span></div>
+          <div class="actor-id"><div class="detail-eyebrow">Actor</div><h1>${esc(name)}</h1>
+          <div class="actor-count" id="actor-count">Looking through your catalogue…</div></div></div>
+        <div class="detail-body-wrap"><div id="actor-grid"></div></div>`;
+      const grid = $('#actor-grid', host);
+      const count = $('#actor-count', host);
+      let r = null;
+      try { r = await API.actor(name); } catch (e) { r = null; }
+      if (!host.isConnected) return;
+      const person = r && r.person;
+      if (person && person.profile) {
+        const face = $('.actor-face', host);
+        if (face) face.innerHTML = `<img src="${esc(person.profile)}" alt="" onerror="this.remove()"><span>${esc(initials(person.name))}</span>`;
+      }
+      const hits = person ? actorMatches(person) : [];
+      if (count) {
+        count.textContent = hits.length
+          ? hits.length + (hits.length === 1 ? ' title in your catalogue' : ' titles in your catalogue')
+          : 'Nothing in your catalogue with this name';
+      }
+      if (!hits.length) {
+        grid.innerHTML = `<div class="actor-empty">${
+          person
+            ? `Your provider's catalogue has no title with ${esc(person.name)} in it. TMDB lists ${person.credits.length} credits for them, none of which match a title you carry.`
+            : (r && r.reason === 'no-key'
+              ? 'Add a TMDB key in Settings and this page can look actors up. Until then it can only show what your provider sends.'
+              : `No lookup result for ${esc(name)}, so there is nothing to match against your catalogue.`)
+        }</div>`;
+        return;
+      }
+      grid.innerHTML = `<div class="grid more-grid">${hits.map((m) => posterCard(m)).join('')}</div>`;
+    }
+  };
+
   window.Billboard = Billboard;
-  window.Views = { Connect, Detail, home, live, movies, series, search, favs, settings, bindEpgFor, renderGrid, listScreen };
+  window.Views = { Connect, Detail, Actor, home, live, movies, series, search, favs, settings, bindEpgFor, renderGrid, listScreen };
 })();

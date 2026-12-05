@@ -86,6 +86,7 @@
     },
     /* Cast, provider first, TMDB when the provider sends none. Cached in the
        main process per title; the renderer keeps its own copy per title too. */
+    actor: (name) => cached('actor:' + String(name || '').toLowerCase(), () => nova.actor(name)),
     credits: (item) => cached('cast:' + (item && item.kind) + ':' + (item && item.id), () => nova.credits(item)),
     connect: async (p) => { const r = await nova.connect(p); if (r && r.server_url) setServer(r.server_url); return r; },
     autoConnect: async () => { const r = await nova.autoConnect(); if (r && r.server_url) setServer(r.server_url); return r; },

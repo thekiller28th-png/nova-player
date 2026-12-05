@@ -449,6 +449,10 @@
     const backBtn = e.target.closest('[data-back-detail]');
     if (backBtn) { App.back(); return; }
 
+    /* Every cast name opens the actor page. */
+    const actorBtn = e.target.closest('[data-actor]');
+    if (actorBtn) { Views.Actor.open(actorBtn.dataset.actor); return; }
+
     const openDetail = e.target.closest('[data-open-detail]');
     if (openDetail) { Views.Detail.open(openDetail.dataset.openDetail, openDetail.dataset.id); return; }
 

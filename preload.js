@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('nova', {
   popularRefresh: () => ipcRenderer.invoke('popular:refresh'),
   trailerTest: () => ipcRenderer.invoke('trailer:test'),
   credits: (item) => ipcRenderer.invoke('tmdb:credits', item),
+  actor: (name) => ipcRenderer.invoke('tmdb:actor', name),
   info: () => ipcRenderer.invoke('app:info'),
   open: (u) => ipcRenderer.invoke('open:external', u),
   quit: () => ipcRenderer.invoke('app:quit'),

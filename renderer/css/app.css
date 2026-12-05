@@ -584,14 +584,28 @@ button{background:none;border:0;cursor:pointer}
    poster overlapping the left edge, and the title and its buttons over the
    artwork. With no wide backdrop the poster itself is blurred behind the same
    gradient, so the top is never a flat black block. */
+/* The overlay keeps its fixed position: a later relative here put the page
+   into the document flow and let the screen behind it show through. */
 #detail{overflow-y:auto;overflow-x:hidden}
+#detail .detail-body-wrap{position:relative;z-index:2}
 .detail-hero{position:relative;width:100%;height:clamp(300px,46vh,470px);overflow:hidden}
 .detail-hero-art{position:absolute;inset:0}
 .detail-hero-art img{width:100%;height:100%;object-fit:cover;object-position:50% 22%}
 .detail-hero.is-poster .detail-hero-art img{filter:blur(38px) saturate(1.15) brightness(.92);transform:scale(1.3)}
+/* The artwork has to dissolve into the page, not stop at a line: a long ramp
+   over the last half of the band, plus a soft blur under it so the pixel edge
+   of the image never reads as a seam. */
 .detail-hero::after{content:'';position:absolute;inset:0;pointer-events:none;
-  background:linear-gradient(to bottom,rgba(6,7,10,.28) 0%,rgba(6,7,10,.12) 26%,rgba(6,7,10,.72) 68%,var(--bg) 99%),
-             linear-gradient(to right,rgba(6,7,10,.86) 0%,rgba(6,7,10,.45) 38%,rgba(6,7,10,0) 62%)}
+  background:linear-gradient(to bottom,rgba(6,7,10,.34) 0%,rgba(6,7,10,.10) 22%,rgba(6,7,10,.22) 46%,rgba(6,7,10,.55) 64%,rgba(6,7,10,.84) 80%,rgba(6,7,10,.96) 92%,var(--bg) 100%),
+             linear-gradient(to right,rgba(6,7,10,.88) 0%,rgba(6,7,10,.46) 36%,rgba(6,7,10,0) 64%)}
+.detail-hero-fade{position:absolute;left:0;right:0;bottom:0;height:56%;z-index:1;pointer-events:none;
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0%,rgba(0,0,0,.55) 55%,#000 100%);
+  mask-image:linear-gradient(to bottom,transparent 0%,rgba(0,0,0,.55) 55%,#000 100%)}
+/* Under the band the page carries the artwork's own colour, faintly, so the
+   black below it is the same black the art faded into. */
+.detail-tint{position:absolute;left:0;right:0;top:0;height:100%;z-index:0;pointer-events:none;
+  background-position:50% 20%;background-size:cover;filter:blur(90px) saturate(1.3);opacity:.16}
 .detail-hero-inner{position:absolute;left:0;right:0;bottom:0;z-index:2;max-width:1180px;margin:0 auto;
   padding:0 46px;display:grid;grid-template-columns:196px minmax(0,1fr);gap:34px;align-items:end}
 .detail-hero .detail-poster{width:196px;aspect-ratio:2/3;border-radius:10px;overflow:hidden;position:relative;
@@ -602,6 +616,8 @@ button{background:none;border:0;cursor:pointer}
 .detail-head .detail-caps{margin-top:0;margin-bottom:12px}
 .detail-head .detail-meta{margin-bottom:16px}
 .detail-head .cta{margin-top:0}
+.detail-facts-row{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:16px;font-size:11.5px;color:rgba(255,255,255,.62)}
+.detail-facts-row b{display:block;font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;color:rgba(255,255,255,.4);margin-bottom:2px;font-weight:500}
 .detail-body-wrap{max-width:1180px;margin:0 auto;padding:64px 46px 96px}
 .detail-cols{display:grid;grid-template-columns:minmax(0,1fr) 236px;gap:46px;align-items:start}
 .detail-main-col{min-width:0}
@@ -622,4 +638,20 @@ button{background:none;border:0;cursor:pointer}
   .detail-cols{grid-template-columns:minmax(0,1fr);gap:28px}
   .detail-side{flex-direction:row;flex-wrap:wrap;gap:14px 26px}
   .more-grid{grid-template-columns:repeat(auto-fill,minmax(112px,1fr))}
+}
+
+/* ---------- actor page ----------
+   One person, their face, and what of theirs his catalogue actually carries. */
+.actor-head{position:relative;z-index:2;max-width:1180px;margin:0 auto;padding:76px 46px 0;
+  display:grid;grid-template-columns:132px minmax(0,1fr);gap:28px;align-items:center}
+.actor-face{position:relative;width:132px;height:132px;border-radius:50%;overflow:hidden;display:grid;place-items:center;
+  background:linear-gradient(140deg,#232c38,#12171e);border:1px solid rgba(255,255,255,.09)}
+.actor-face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
+.actor-face span{font-family:'Playfair Display',serif;font-size:34px;color:rgba(255,255,255,.5)}
+.actor-id h1{font-family:'Playfair Display',serif;font-size:clamp(26px,3.2vw,42px);font-weight:600;line-height:1.05;margin:0 0 8px}
+.actor-count{font-size:12px;color:var(--muted);letter-spacing:.01em}
+.actor-empty{font-size:13px;line-height:1.7;color:#b9bec6;max-width:60ch;margin-top:8px}
+@media (max-width:1100px){
+  .actor-head{padding:64px 30px 0;grid-template-columns:96px minmax(0,1fr);gap:20px}
+  .actor-face{width:96px;height:96px}
 }
