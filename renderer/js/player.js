@@ -448,10 +448,12 @@
       if (!box) return;
       this.pending = key;
 
-      /* Four seconds for the embed to report playing. Past that it is treated as
-         unavailable and the clip takes over, so the worst case is a clip rather
-         than a panel waiting on a video that never arrives. */
-      const handle = await Trailer.previewInto(box, item, { maxSeconds: 20, trailerTimeout: 4000, onEnd: () => this.stop() });
+      /* Eight seconds, counted from the embed's own ready signal, for it to
+         report playing. Past that it is treated as unavailable and the clip
+         takes over, so the worst case is a clip rather than a panel waiting on
+         a video that never arrives. A trailer that does start is never
+         swapped out afterwards. */
+      const handle = await Trailer.previewInto(box, item, { maxSeconds: 20, trailerTimeout: 8000, onEnd: () => this.stop() });
       if (this.pending !== key) { if (handle) Trailer.killHandle(handle); this.pending = null; return; }
       if (handle) {
         this.active = { key, handle, box, mode: 'trailer', tier: handle.tier || 'trailer' };

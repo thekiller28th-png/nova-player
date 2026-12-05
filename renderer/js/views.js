@@ -461,10 +461,23 @@
     const items = App.data[cfg.items] || [];
     const cur = App.filters[name] || '';
     const filtered = cur ? items.filter(i => String(i.catId) === String(cur)) : items;
+    /* Movies and Series carry the provider's categories in one dropdown beside
+       the title: his server sends dozens of them, and a chip row of dozens is a
+       sideways scroll with no visible end. The list is his own categories, in
+       his own order, with All first, and nothing is grouped or renamed. */
+    const curName = cur ? ((cats.find(c => String(c.id) === String(cur)) || {}).name || 'All') : 'All';
+    const dd = cfg.dropdown ? `<div class="cat-dd" data-dd="${name}">
+        <button class="dd-btn" aria-haspopup="listbox" aria-expanded="false" title="Category"><span class="dd-label">${esc(curName)}</span>${ICONS.chevD || ICONS.chevR}</button>
+        <div class="dd-list" role="listbox" hidden>
+          <button class="dd-opt ${cur ? '' : 'on'}" role="option" data-cat="${name}:">All</button>
+          ${cats.map(c => `<button class="dd-opt ${String(cur) === String(c.id) ? 'on' : ''}" role="option" data-cat="${name}:${esc(c.id)}">${esc(c.name)}</button>`).join('')}
+        </div>
+      </div>` : '';
+    const chips = cfg.dropdown ? '' : `<div class="chips"><button class="chip-btn ${cur ? '' : 'on'}" data-cat="${name}:">All</button>${cats.map(c => `<button class="chip-btn ${String(cur) === String(c.id) ? 'on' : ''}" data-cat="${name}:${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>`;
     v.innerHTML = `
-      <div class="page-head"><div><h1>${esc(cfg.title)}</h1><div class="sub">${filtered.length.toLocaleString()} ${cfg.unit}${cur ? ' in this category' : ' on your server'}</div></div>
+      <div class="page-head"><div><div class="title-row"><h1>${esc(cfg.title)}</h1>${dd}</div><div class="sub">${filtered.length.toLocaleString()} ${filtered.length === 1 ? cfg.unit.replace(/s$/, '') : cfg.unit}${cur ? ' in this category' : ' on your server'}</div></div>
       ${cfg.type === 'channel' ? '' : `<div class="seg"><button class="on" data-layout="${name}:grid">${ICONS.grid}</button><button data-layout="${name}:list">${ICONS.list}</button></div>`}</div>
-      <div class="chips"><button class="chip-btn ${cur ? '' : 'on'}" data-cat="${name}:">All</button>${cats.map(c => `<button class="chip-btn ${String(cur) === String(c.id) ? 'on' : ''}" data-cat="${name}:${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>
+      ${chips}
       <div id="${name}-body">${items.length ? '' : emptyState('Nothing here yet', 'Pick another category, or your provider has none in this one.')}</div>`;
     renderGrid(name, filtered, cfg);
   }
@@ -571,7 +584,7 @@
       v.innerHTML = `<div class="page-head"><div><h1>Movies</h1><div class="sub">Loading${n ? ' ' + n.toLocaleString() + ' films' : ''}...</div></div></div>${skelRow(8)}`;
       await App.ensure('vod');
     }
-    listScreen('movies', { title: 'Movies', cats: 'vodCats', items: 'vod', unit: 'films' });
+    listScreen('movies', { title: 'Movies', cats: 'vodCats', items: 'vod', unit: 'films', dropdown: true });
   }
   async function series() {
     const v = view('series');
@@ -579,7 +592,7 @@
       v.innerHTML = `<div class="page-head"><div><h1>Series</h1><div class="sub">Loading...</div></div></div>${skelRow(8)}`;
       await App.ensure('series');
     }
-    listScreen('series', { title: 'Series', cats: 'seriesCats', items: 'series', unit: 'shows' });
+    listScreen('series', { title: 'Series', cats: 'seriesCats', items: 'series', unit: 'shows', dropdown: true });
   }
 
   /* ---------------- epg fill ---------------- */

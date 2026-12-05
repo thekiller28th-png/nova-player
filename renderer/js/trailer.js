@@ -199,6 +199,10 @@
             }, pageOrigin ? { origin: pageOrigin, widget_referrer: pageOrigin + '/' } : {}),
             events: {
               onReady: (e) => {
+                /* The embed has answered: a caller waiting with a deadline starts
+                   its clock here, not when the iframe was created, because a
+                   slow connection spends that time fetching the player itself. */
+                if (o.onSignal) { try { o.onSignal('ready'); } catch (_) {} }
                 const ifr = mount.querySelector('iframe') || handle.host.querySelector('iframe');
                 if (ifr) {
                   ifr.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
@@ -237,7 +241,8 @@
                 handle.states.push([Math.round(performance.now()), e.data]);
                 // 1 = playing: only now do we accept the trailer, and only now
                 // does the surface become visible, so nothing composites early
-                if (e.data === 1) { this.setEmbedOK(true); handle.host.classList.add('has-video'); give(true); }
+                if (e.data === 3 && o.onSignal) { try { o.onSignal('buffering'); } catch (_) {} }
+                if (e.data === 1) { if (o.onSignal) { try { o.onSignal('playing'); } catch (_) {} } this.setEmbedOK(true); handle.host.classList.add('has-video'); give(true); }
                 if (e.data === 0 && o.onEnd) o.onEnd();
               },
               onError: (e) => { handle.ytError = e && e.data != null ? e.data : -1; give(false); }
@@ -377,13 +382,25 @@
     /* Which tier TMDB answered with travels with the handle, so the badge can
        say Teaser when it is a teaser instead of calling everything a trailer. */
     handle.tier = found.tier || (String(found.type || '').toLowerCase() === 'teaser' ? 'teaser' : 'trailer');
-    const yt = this._youtube(handle, found.key, { muted: true, controls: false, standalone: true, onEnd: o.onEnd, onFail: o.onFail });
-    /* A caller that cannot afford to wait on the embed passes a deadline. When
-       it passes without a playing state the embed is torn down and the caller
-       gets null, which is its cue to use its own fallback. */
-    const ok = o.trailerTimeout
-      ? await Promise.race([yt, new Promise((res) => setTimeout(() => res('deadline'), o.trailerTimeout))])
-      : await yt;
+    /* A caller that cannot afford to wait passes a deadline. The clock starts
+       at the embed's own ready or buffering signal, not at iframe creation, so a
+       slow line gets the full window to actually start playing. Once anything
+       has played the deadline is disarmed: a trailer that started is kept, and
+       nothing swaps sources under him after playback began. */
+    let timer = null, playing = false;
+    const fire = { fn: null };
+    const deadline = o.trailerTimeout ? new Promise((res) => { fire.fn = res; }) : null;
+    const arm = () => {
+      if (!o.trailerTimeout || timer || playing) return;
+      timer = setTimeout(() => { if (!playing && fire.fn) fire.fn('deadline'); }, o.trailerTimeout);
+    };
+    const onSignal = (what) => {
+      if (what === 'playing') { playing = true; if (timer) { clearTimeout(timer); timer = null; } return; }
+      arm();
+    };
+    const yt = this._youtube(handle, found.key, { muted: true, controls: false, standalone: true, onEnd: o.onEnd, onFail: o.onFail, onSignal: onSignal });
+    const ok = deadline ? await Promise.race([yt, deadline]) : await yt;
+    if (timer) { clearTimeout(timer); timer = null; }
     if (ok !== true) { teardown(handle); return null; }
     if (o.maxSeconds) handle.timer = setTimeout(() => { if (o.onEnd) o.onEnd(); }, o.maxSeconds * 1000);
     return handle;
