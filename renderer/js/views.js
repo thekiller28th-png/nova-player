@@ -244,9 +244,9 @@
       <div class="meta">${meta.join('<i></i>')}</div>
       ${plot ? `<p class="syn">${esc(plot)}</p>` : ''}
       <div class="cta">
-        <button class="btn btn-primary" data-open="${esc(item.kind)}" data-id="${esc(item.id)}">${ICONS.play}<span style="width:8px"></span>Play</button>
-        <button class="btn btn-ghost" data-open-detail="${esc(item.kind)}" data-id="${esc(item.id)}">${ICONS.info}<span style="width:7px"></span>More info</button>
-        <button class="btn btn-icon" data-fav="${esc(item.kind)}" data-id="${esc(item.id)}" title="My list">${ICONS.heart}</button>
+        <button class="btn btn-primary btn-cta" data-open="${esc(item.kind)}" data-id="${esc(item.id)}"><span class="btn-ic">${ICONS.play}</span><span class="btn-lbl">Play</span></button>
+        <button class="btn btn-ghost btn-cta" data-open-detail="${esc(item.kind)}" data-id="${esc(item.id)}"><span class="btn-ic">${ICONS.info}</span><span class="btn-lbl">More info</span></button>
+        <button class="btn btn-icon" data-fav="${esc(item.kind)}" data-id="${esc(item.id)}" title="My list"><span class="btn-ic-only">${ICONS.heart}</span></button>
       </div>`;
   }
   /* ---------------- billboard ---------------- */

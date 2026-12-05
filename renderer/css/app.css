@@ -100,6 +100,15 @@ button{background:none;border:0;cursor:pointer}
 .btn-icon:active{box-shadow:inset 0 2px 6px rgba(0,0,0,.35)}
 .btn-icon svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7}
 .cta{gap:12px}
+/* the label is centred on the button's true centre; the icon is taken out of
+   the flow at the left padding so it cannot push the words off centre */
+.btn-cta{position:relative;padding:0 22px}
+.btn-cta .btn-ic{position:absolute;left:17px;top:50%;transform:translateY(-50%);display:flex;align-items:center}
+.btn-cta .btn-ic svg{width:15px;height:15px}
+.btn-cta .btn-lbl{display:block;width:100%;text-align:center;line-height:1;position:relative;top:.75px}
+.btn-icon{position:relative}
+.btn-icon .btn-ic-only{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center}
+.btn-icon .btn-ic-only svg{width:16px;height:16px}
 
 /* shelves */
 .shelf{margin-top:26px}
