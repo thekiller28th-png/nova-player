@@ -59,12 +59,17 @@ function tmdbKey() {
 let loopback = null;
 function startLoopback(cb) {
   const token = crypto.randomBytes(16).toString('hex');
-  const root = path.join(__dirname, 'renderer');
+  /* The app's own directory, not just renderer/: the page loads
+     ../lib/match.js and ../lib/dedupe.js, which under file:// reach outside
+     renderer/, and a server rooted at renderer/ answers those with 403. Nothing
+     outside this directory is reachable, and nothing is served without the
+     per-launch token. */
+  const root = __dirname;
   const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
   const srv = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
     if (!u.pathname.startsWith('/' + token + '/')) { res.writeHead(403); return res.end('forbidden'); }
-    const rel = decodeURIComponent(u.pathname.slice(token.length + 2)) || 'index.html';
+    const rel = decodeURIComponent(u.pathname.slice(token.length + 2)) || 'renderer/index.html';
     const file = path.normalize(path.join(root, rel));
     if (!file.startsWith(root)) { res.writeHead(403); return res.end('forbidden'); }
     fs.readFile(file, (e, buf) => {
@@ -102,6 +107,8 @@ function netSummary() {
 }
 
 let win = null;
+/* The origin the UI is served from, set when the loopback server is up. */
+let uiOrigin = '';
 let store = null;
 let epg = null;
 let catalog = null;
@@ -131,8 +138,19 @@ function createWindow() {
       ses.webRequest.onBeforeSendHeaders(
         { urls: ['*://*.youtube.com/*', '*://*.youtube-nocookie.com/*', '*://*.googlevideo.com/*'] },
         (details, cb) => {
-          details.requestHeaders['Referer'] = 'https://nova.local/';
-          details.requestHeaders['Origin'] = 'https://nova.local';
+          /* The embed is asked to use the page's own origin; these headers have
+             to say the same thing or the player answers one and refuses the
+             other. Before the loopback server exists this is the file page, and
+             there is nothing truthful to send, so nothing is sent. */
+          /* With the UI on a real origin the browser sends a truthful Referer
+             and the embed is told the same origin, so nothing needs faking. A
+             forged Origin on the player's own fetches is what makes a working
+             embed fail, so it is only used for the file:// fallback, which has
+             no origin of its own to offer. */
+          if (!uiOrigin) {
+            details.requestHeaders['Referer'] = 'https://nova.local/';
+            details.requestHeaders['Origin'] = 'https://nova.local';
+          }
           cb({ requestHeaders: details.requestHeaders });
         }
       );
@@ -150,7 +168,19 @@ function createWindow() {
     const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
     try { win.webContents.setUserAgent(chrome); win.webContents.session.setUserAgent(chrome, 'en-US,en;q=0.9'); } catch (e) {}
   }
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  /* The UI is served from a loopback origin rather than file://. The page and
+     the YouTube embed have to agree on an origin or the player refuses, and
+     file:// can never agree with anything. The server is bound to 127.0.0.1 on
+     a port the OS picks, it answers only under a per-launch token, and it will
+     only ever read files under renderer/. If it fails to start, the window
+     falls back to the file:// page exactly as before. */
+  startLoopback((lb) => {
+    try {
+      uiOrigin = 'http://127.0.0.1:' + lb.port;
+      win.loadURL(uiOrigin + '/' + lb.token + '/renderer/index.html');
+    } catch (e) { win.loadFile(path.join(__dirname, 'renderer', 'index.html')); }
+  });
+  setTimeout(() => { if (!win.webContents.getURL()) win.loadFile(path.join(__dirname, 'renderer', 'index.html')); }, 4000);
   }
   /* Show on first paint of the document, not on the first painted frame: the
      shell is a solid near-black and the sync screen fills it immediately, so

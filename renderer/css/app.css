@@ -698,3 +698,5 @@ button{background:none;border:0;cursor:pointer}
 .wctl{gap:0}
 .wctl button{width:36px;height:30px;position:relative}
 .wctl button::before{content:'';position:absolute;inset:-3px}
+/* A trailer sheet with nothing to play says so instead of vanishing. */
+.tm-empty{display:grid;place-items:center;height:100%;min-height:220px;color:rgba(255,255,255,.72);font-size:13px;letter-spacing:.02em}

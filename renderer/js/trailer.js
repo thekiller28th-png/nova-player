@@ -70,12 +70,27 @@
     /* Whether this machine can play the YouTube embed at all. Learned from the
        first attempt and remembered, so a machine where the embed is refused
        never shows a button that cannot work. null = not tried yet. */
+    /* What this machine learned about the embed, with a shelf life. A refusal
+       is remembered for six hours, not forever: one bad minute on a network
+       used to turn every trailer into a preview until the app was reinstalled,
+       which is the wrong trade for a flag we can simply try again. */
     get embedOK() {
-      try { const v = localStorage.getItem('ce.embed'); return v === '1' ? true : v === '0' ? false : null; }
-      catch (e) { return null; }
+      try {
+        const v = localStorage.getItem('ce.embed');
+        if (v === '1') return true;
+        if (v === '0') {
+          const at = Number(localStorage.getItem('ce.embedAt') || 0);
+          if (at && Date.now() - at < 6 * 60 * 60 * 1000) return false;
+          return null;
+        }
+        return null;
+      } catch (e) { return null; }
     },
     setEmbedOK(ok) {
-      try { localStorage.setItem('ce.embed', ok ? '1' : '0'); } catch (e) {}
+      try {
+        localStorage.setItem('ce.embed', ok ? '1' : '0');
+        localStorage.setItem('ce.embedAt', String(Date.now()));
+      } catch (e) {}
     },
 
     busy() { return !!(this.current || this.modal); },
@@ -271,9 +286,12 @@
           } catch (e) {}
         }, 300);
         setTimeout(() => {
-          if (!o.selftest && (!handle.states || !handle.states.length)) this.setEmbedOK(false);
+          /* Slow is not the same as refused. Only a player error that says so
+             (101/150 = the owner does not allow embedding) is remembered; a
+             title that was merely still buffering gets another try next time. */
+          if (!o.selftest && handle.ytError) this.setEmbedOK(false);
           give(false);
-        }, o.selftest ? 30000 : 9000);
+        }, o.selftest ? 30000 : 12000);
       });
     },
 
@@ -310,9 +328,15 @@
         if (ph) { this.current = ph; this.modal.handle = ph; return; }
       }
       if (!h) {
-        // nothing playable: close quietly rather than show a broken player
-        console.info('[trailer] nothing playable for', item.name || item.id);
-        this.closeModal();
+        /* Nothing to stream as a trailer. Play the title itself, say it is a
+           preview, and say why: a sheet that closes in the same second reads as
+           a broken button, and that is what he had. */
+        console.info('[trailer] no trailer for', item.name || item.id);
+        if (kindEl) kindEl.textContent = 'Preview \u00b7 no trailer found';
+        const ph = await this.stagePreview(stage, item);
+        if (ph) { this.current = ph; this.modal.handle = ph; return; }
+        if (kindEl) kindEl.textContent = 'No trailer';
+        stage.innerHTML = '<div class="tm-empty">No trailer for this title.</div>';
       }
     },
 
