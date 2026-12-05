@@ -102,7 +102,7 @@ button{background:none;border:0;cursor:pointer}
 .cta{gap:12px}
 /* the label is centred on the button's true centre; the icon is taken out of
    the flow at the left padding so it cannot push the words off centre */
-.btn-cta{position:relative;padding:0 22px}
+.btn-cta{position:relative;padding:0 26px}
 .btn-cta .btn-ic{position:absolute;left:17px;top:50%;transform:translateY(-50%);display:flex;align-items:center}
 .btn-cta .btn-ic svg{width:15px;height:15px}
 .btn-cta .btn-lbl{display:block;width:100%;text-align:center;line-height:1;position:relative;top:.75px}
