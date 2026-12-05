@@ -40,9 +40,25 @@ jobs:
         run: |
           $setup = Get-ChildItem dist\Nova-Setup-*.exe | Select-Object -First 1
           if (-not $setup) { throw 'no installer produced' }
-          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
-          $found = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Filter 'Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $found) { throw 'Nova.exe not installed anywhere under %LOCALAPPDATA%\Programs' }
+          Write-Output "installer: $($setup.FullName) $($setup.Length) bytes"
+          $proc = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          Write-Output "installer exit code: $($proc.ExitCode)"
+          "installer exit code: $($proc.ExitCode)" | Out-File -Append -Encoding utf8 verify.txt
+          $deadline = (Get-Date).AddSeconds(60)
+          do {
+            $found = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Filter 'Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) { break }
+            Start-Sleep -Seconds 2
+          } while ((Get-Date) -lt $deadline)
+          if (-not $found) {
+            Write-Output '--- %LOCALAPPDATA%\Programs ---'
+            Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName | Write-Output
+            Write-Output '--- %PROGRAMFILES% Nova* ---'
+            Get-ChildItem $env:PROGRAMFILES -Filter 'Nova*' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName | Write-Output
+            Write-Output '--- temp installers ---'
+            Get-ChildItem $env:TEMP -Filter '*.exe' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name | Write-Output
+            throw 'Nova.exe not installed'
+          }
           $exe = $found.FullName
           $p = Start-Process -FilePath $exe -PassThru
           $deadline = (Get-Date).AddSeconds(60)
