@@ -159,6 +159,85 @@ function Launch-App([string]$exe, [string]$tag) {
   return @{ Proc = $p; tWin = $tWin; tRows = $w.ms }
 }
 
+function App-Pids {
+  $p = Get-Process -Name 'Cinema' -ErrorAction SilentlyContinue
+  if (-not $p) { return @() }
+  return @($p | Select-Object -ExpandProperty Id)
+}
+
+function Say-Loopback {
+  $pids = App-Pids
+  $listen = @()
+  foreach ($procId in $pids) { $listen += Get-NetTCPConnection -State Listen -OwningProcess $procId -ErrorAction SilentlyContinue }
+  $bad = @($listen | Where-Object { $_.LocalAddress -ne '127.0.0.1' -and $_.LocalAddress -ne '::1' })
+  Say ("loopback: {0} listening socket(s) on the app's processes: {1}; not on loopback: {2}" -f $listen.Count, (($listen | ForEach-Object { $_.LocalAddress + ':' + $_.LocalPort }) -join ' '), $bad.Count)
+  if ($bad.Count -gt 0) { Say ("  NON-LOOPBACK LISTENER: " + (($bad | ForEach-Object { $_.LocalAddress + ':' + $_.LocalPort }) -join ' ')) }
+}
+
+function Say-Net {
+  $pids = App-Pids
+  $conns = @()
+  foreach ($procId in $pids) {
+    $conns += Get-NetTCPConnection -OwningProcess $procId -ErrorAction SilentlyContinue | Where-Object { $_.RemoteAddress -ne '127.0.0.1' -and $_.RemoteAddress -ne '::1' -and $_.RemoteAddress -ne '0.0.0.0' -and $_.RemoteAddress -ne '::' }
+  }
+  Say ("network: {0} outbound socket(s) from the app: {1}" -f $conns.Count, (($conns | ForEach-Object { $_.RemoteAddress + ':' + $_.RemotePort }) -join ' '))
+  $names = @()
+  foreach ($ip in @($conns | Select-Object -ExpandProperty RemoteAddress -Unique)) {
+    try { $names += ($ip + '=' + [System.Net.Dns]::GetHostEntry($ip).HostName) } catch { $names += ($ip + '=no-reverse-dns') }
+  }
+  Say ("network: reverse names {0}" -f ($names -join ' '))
+  $dns = @(Get-DnsClientCache -ErrorAction SilentlyContinue | Where-Object { $_.Entry -match 'googlevideo|ytimg|youtube|ggpht' } | Select-Object -ExpandProperty Entry -Unique)
+  Say ("network: dns cache entries for youtube/googlevideo/ytimg: {0}" -f (($dns | Select-Object -First 25) -join ' '))
+}
+
+function Open-Detail([string]$query) {
+  [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 900
+  $st = Get-State
+  $si = Px-Point $st.rects.searchInput
+  if (-not $si) { return $false }
+  [Ui3]::Click($si.X, $si.Y)
+  Start-Sleep -Milliseconds 400
+  [Ui3]::Down(0x11); [Ui3]::Up(0x11)
+  Start-Sleep -Milliseconds 150
+  Set-Clipboard -Value $query
+  [Ui3]::Down(0x11); [Ui3]::Down(0x56); [Ui3]::Up(0x56); [Ui3]::Up(0x11)
+  [void](Wait-Until { param($s) ([int]$s.searchCards -gt 0) } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+  Start-Sleep -Milliseconds 900
+  $st = Get-State
+  $sc = Px-Frac $st.rects.searchCard0 0.5 0.18
+  if (-not $sc) { return $false }
+  [Ui3]::Click($sc.X, $sc.Y)
+  [void](Wait-Until { param($s) $s.detailOpen } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+  Start-Sleep -Milliseconds 4500
+  [Ui3]::MoveTo(1010, 500)
+  $st = Get-State
+  Say ("opened '{0}': detail sheet {1}; trailer caption now '{2}'" -f $query, $st.detailOpen, $st.trailer.kind)
+  return $st.detailOpen
+}
+
+function Trailer-Test([string]$label, [string]$query) {
+  if (-not (Open-Detail $query)) { Say ("trailer ({0}): could not open the detail sheet for '{1}'" -f $label, $query); return }
+  $st = Get-State
+  $tb = Px-Point $st.rects.detailTrailer
+  if (-not $tb) { Say ("trailer ({0}): no Trailer button on the sheet" -f $label); return }
+  [Ui3]::Click($tb.X, $tb.Y)
+  Start-Sleep -Milliseconds 3000
+  [Ui3]::MoveTo(1010, 500)
+  $tr = (Get-State).trailer
+  Say ("trailer ({0}) at +3s: sheet open {1}; caption '{2}'; iframe '{3}'; youtube messages {4}; player state {5}; time {6}; error {7}; stage '{8}'" -f $label, $tr.open, $tr.kind, $tr.iframe, $tr.ytMsgs, $tr.state, $tr.time, $tr.err, $tr.stageText)
+  Start-Sleep -Milliseconds 5000
+  $tr2 = (Get-State).trailer
+  Say ("trailer ({0}) at +8s: caption '{1}'; youtube messages {2}; player state {3}; time {4}; error {5}" -f $label, $tr2.kind, $tr2.ytMsgs, $tr2.state, $tr2.time, $tr2.err)
+  Start-Sleep -Milliseconds 5000
+  $tr3 = (Get-State).trailer
+  Say ("trailer ({0}) at +13s: caption '{1}'; youtube messages {2}; player state {3}; time {4}; error {5}; iframe box {6}; states seen {7}" -f $label, $tr3.kind, $tr3.ytMsgs, $tr3.state, $tr3.time, $tr3.err, ($tr3.iframeBox -join 'x'), (($tr3.states) -join ','))
+  Shot ("trailer_" + $label)
+  Say-Net
+  Say-Loopback
+  $tc = Px-Point (Get-State).rects.tmClose
+  if ($tc) { [Ui3]::Click($tc.X, $tc.Y); Start-Sleep -Milliseconds 1200 } else { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 900 }
+}
+
 try {
   $exe = Find-Exe
   if (-not $exe) { throw 'Cinema.exe is not installed' }
@@ -179,10 +258,17 @@ try {
   if (-not $up) { throw 'the mock provider never started' }
   Say 'mock provider: 32,000 films, 1,000 series, 300 channels on 127.0.0.1:8100'
 
-  $env:NOVA_SERVER = 'http://127.0.0.1:8100'
-  $env:NOVA_USERNAME = 'test'
-  $env:NOVA_PASSWORD = 'test'
-  $env:NOVA_USERDATA = 'C:\probe\ud3'
+  # No credentials and no isolated userData on purpose: the app has to come up
+  # on the provider login and settings the 1.0.0 install left in its real
+  # profile, which is also what his machine will do.
+  Remove-Item Env:NOVA_SERVER -ErrorAction SilentlyContinue
+  Remove-Item Env:NOVA_USERNAME -ErrorAction SilentlyContinue
+  Remove-Item Env:NOVA_PASSWORD -ErrorAction SilentlyContinue
+  Remove-Item Env:NOVA_USERDATA -ErrorAction SilentlyContinue
+  $profileDir = Join-Path $env:APPDATA 'nova-player'
+  if (Test-Path $profileDir) {
+    Say ("profile: {0} holds {1}" -f $profileDir, ((Get-ChildItem $profileDir -File -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', '))
+  } else { Say ("profile: {0} is MISSING" -f $profileDir) }
   $env:NOVA_E2E_DRIVER = (Join-Path $ProbeRoot 'probe\measure-driver.js')
   $env:PROBE_OUT = $out
   $env:PROBE_INTERVAL = '60'
@@ -424,6 +510,10 @@ try {
         if ($sf.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1500 }
       }
     } else { Say 'no play button in the detail sheet' }
+
+  # ---- trailers on Windows: a film, then a series --------------------------
+  Trailer-Test 'film' 'Inception'
+  Trailer-Test 'series' 'Breaking Bad'
 
   Say '--- app boot marks ---'
   if (Test-Path (Join-Path $out 'marks.log')) { Get-Content (Join-Path $out 'marks.log') | ForEach-Object { Say $_ } }

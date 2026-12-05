@@ -34,10 +34,14 @@ const VOD = Array.from({ length: N_VOD }, (_, i) => ({
   added: String(now() - 86400 * (i % 900)), category_id: String(20 + (i % 8)),
   container_extension: 'mp4', custom_sid: '', direct_source: ''
 }));
+/* A real series first, for the same reason as the real films: the trailer and
+   cast lookups need a title TMDB can resolve. */
+const REAL_SERIES = [{ name: 'Breaking Bad', releaseDate: '2008-01-20' }];
 const SERIES = Array.from({ length: N_SERIES }, (_, i) => ({
-  num: i + 1, name: 'Show ' + String(i + 1).padStart(3, '0'), series_id: 5000 + i, cover: art(i + 3),
-  plot: 'A mock series used to time a large catalogue.', cast: 'M. Okafor, L. Brandt', director: 'Ana Vidal',
-  genre: i % 2 ? 'Drama' : 'Crime', releaseDate: '2021-05-01', last_modified: String(now() - 86400),
+  num: i + 1, name: i < REAL_SERIES.length ? REAL_SERIES[i].name : 'Show ' + String(i + 1).padStart(3, '0'), series_id: 5000 + i, cover: art(i + 3),
+  plot: 'A mock series used to time a large catalogue.',
+  cast: i < REAL_SERIES.length ? '' : 'M. Okafor, L. Brandt', director: i < REAL_SERIES.length ? '' : 'Ana Vidal',
+  genre: i % 2 ? 'Drama' : 'Crime', releaseDate: i < REAL_SERIES.length ? REAL_SERIES[i].releaseDate : '2021-05-01', last_modified: String(now() - 86400),
   rating: String(7 + (i % 10) / 10), rating_5based: 4, backdrop_path: [], youtube_trailer: '',
   episode_run_time: '48', category_id: String(40 + (i % 4))
 }));

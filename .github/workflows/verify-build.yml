@@ -73,6 +73,23 @@ jobs:
           $old = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Include 'Cinema.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $old) { throw '1.0.0 did not install' }
           "before upgrade: $($old.FullName) version $($old.VersionInfo.ProductVersion)" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+          # Let 1.0.0 write a profile the way his machine has one: provider
+          # login in the app's own store, nothing supplied later. The probe
+          # then has to come up on that profile without any env credentials.
+          $env:NOVA_SERVER = 'http://127.0.0.1:8100'
+          $env:NOVA_USERNAME = 'test'
+          $env:NOVA_PASSWORD = 'test'
+          $pOld = Start-Process -FilePath $old.FullName -PassThru
+          Start-Sleep -Seconds 14
+          Stop-Process -Id $pOld.Id -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 4
+          Remove-Item Env:NOVA_SERVER -ErrorAction SilentlyContinue
+          Remove-Item Env:NOVA_USERNAME -ErrorAction SilentlyContinue
+          Remove-Item Env:NOVA_PASSWORD -ErrorAction SilentlyContinue
+          $prof = Join-Path $env:APPDATA 'nova-player'
+          $pfiles = @(Get-ChildItem $prof -File -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+          "1.0.0 profile: $prof holds $($pfiles -join ', ')" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+          if (-not (Test-Path $prof) -or $pfiles.Count -eq 0) { throw "1.0.0 left no profile in $prof" }
           $new = Get-Item "app\dist\Cinema-Setup-$ver.exe"
           $p1 = Start-Process -FilePath $new.FullName -ArgumentList '/S' -Wait -PassThru
           "$ver installer exit: $($p1.ExitCode)" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt

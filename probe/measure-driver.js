@@ -68,6 +68,33 @@ const PROBE = `(() => {
     /* Where the back button's hit area actually ends, asked of the page itself
        in CSS space: for each offset past the drawn circle's right edge, which
        element is at that point. 'B' means the point belongs to the button. */
+    /* What the trailer sheet is doing, read from the app's own objects: the
+       player's clock, its state code, its error code, and the caption. */
+    trailer: (() => {
+      const w = document.querySelector('.trailer-modal');
+      if (!w) return { open: false };
+      const stage = w.querySelector('.tm-stage');
+      const ifr = stage ? stage.querySelector('iframe') : null;
+      const vid = stage ? stage.querySelector('video') : null;
+      const cap = w.querySelector('.tm-kind');
+      const cur = (window.Trailer && window.Trailer.current) || null;
+      let time = null, state = null, states = null, err = null;
+      try { if (cur && cur.player && cur.player.getCurrentTime) { time = cur.player.getCurrentTime(); state = cur.player.getPlayerState ? cur.player.getPlayerState() : null; } } catch (e) { time = 'threw'; }
+      try { if (cur && cur.states) states = cur.states.slice(-8); } catch (e) {}
+      try { if (cur && cur.ytError != null) err = cur.ytError; } catch (e) {}
+      return {
+        open: true,
+        kind: cap ? String(cap.textContent || '').trim() : '',
+        title: (w.querySelector('.tm-cap b') || {}).textContent || '',
+        iframe: ifr ? String(ifr.src || '').slice(0, 200) : '',
+        iframeBox: ifr ? [ifr.offsetWidth, ifr.offsetHeight] : null,
+        videoSrc: vid ? String(vid.currentSrc || vid.src || '').slice(0, 160) : '',
+        ytMsgs: window.__ytMsgs || 0,
+        time: time, state: state, states: states, err: err,
+        lastError: (window.Trailer && window.Trailer.lastError) || '',
+        stageText: stage ? String(stage.innerText || '').trim().slice(0, 140) : ''
+      };
+    })(),
     hitBackCentre: (() => {
       const b = document.querySelector('#pl-back');
       if (!b) return '';
@@ -116,7 +143,8 @@ const PROBE = `(() => {
       plBack: r('#pl-back'), plVideo: r('#pl-video'),
       catBtn: r('#view-movies .cat-dd .dd-btn'), ddOpt0: r('#view-movies .dd-opt'),
       castCard0: r('#cast-row .cast-card'), detailBack: r('[data-back-detail]'),
-      searchInput: r('#search-input'), searchCard0: searchCard0
+      searchInput: r('#search-input'), searchCard0: searchCard0,
+      detailTrailer: r('[data-trailer]'), tmClose: r('.tm-close')
     }
   };
 })()`;
