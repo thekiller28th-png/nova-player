@@ -1,6 +1,6 @@
 {
   "name": "nova-player",
-  "productName": "Cinema Experience",
+  "productName": "Cinema",
   "version": "1.0.0",
   "description": "Cinema Experience - a premium IPTV player for Windows with Xtream Codes support",
   "main": "main.js",
