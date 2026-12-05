@@ -200,6 +200,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
-          gh release create "${{ github.ref_name }}" dist/*-Setup-*.exe dist/*-Portable-*.exe --draft --title "Cinema ${{ github.ref_name }}" --notes "Windows build. Unsigned: SmartScreen asks for More info then Run anyway."
+          gh release create "${{ github.ref_name }}" dist/*-Setup-*.exe dist/*-Portable-*.exe --draft --title "Cinema ${{ github.ref_name }}" --notes "Windows build, unsigned. SmartScreen will ask: click More info, then Run anyway. Where a trailer cannot be played, the app shows a silent preview instead."
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
