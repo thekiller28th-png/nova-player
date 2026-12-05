@@ -174,6 +174,9 @@ app.whenReady().then(() => {
      never waits on the network for it. */
   popularSvc = popular.createService({
     userDataDir: app.getPath('userData'),
+    /* Shipped with the app so the row is populated at launch, offline, on the
+       very first run. A refresh replaces it with a live list. */
+    bundledFile: path.join(__dirname, 'lib', 'data', 'trending.json'),
     getKey: tmdbKey,
     getRegion: localeRegion,
     getLanguage: localeLanguage,
