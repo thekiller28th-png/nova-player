@@ -166,13 +166,19 @@
     const vod = full ? App.data.vod : (App.home ? App.home.trending || [] : []);
     const live = full ? App.data.live : (App.home ? App.home.live || [] : []);
     const series = full ? App.data.series : (App.home ? App.home.series || [] : []);
-    const featured = full ? pickFeaturedList(App.data.vod, App.data.series) : ((App.home && App.home.featured) || []);
+    const featured = Dedupe.dedupe(full ? pickFeaturedList(App.data.vod, App.data.series) : ((App.home && App.home.featured) || []));
     if (featured.length) await fillHero(v, featured[0]);
 
     const shelves = [];
     const cont = continueList();
     if (cont.length) shelves.push(continueShelf(cont));
-    if (vod.length) shelves.push(top10Shelf(vod));
+    /* Top 10 comes from the popularity row: already ranked, already deduped by
+       resolved local id, and it never waits on the network. */
+    const pop = await App.popularRow();
+    const popPool = (pop && pop.items && pop.items.length)
+      ? pop.items
+      : (full ? vod.slice().sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0)) : vod);
+    if (popPool.length) shelves.push(top10Shelf(popPool.slice(0, 10), pop));
     if (vod.length) shelves.push(shelf('Trending now', (full ? vod.slice().sort((a, b) => (b.added || 0) - (a.added || 0)) : vod).slice(0, 18), 'vod'));
     if (live.length) shelves.push(channelShelf('Live now', live.slice(0, 12)));
     if (series.length) shelves.push(shelf('Series', series.slice(0, 18), 'series'));
@@ -201,19 +207,20 @@
   }
   /* A short rotation of featured titles for the billboard: it plays one, and
      when the trailer ends it moves to the next. */
+  /* The billboard rotates through this list, so one title must not enter it
+     twice: a film listed under two categories or two qualities is one entry
+     here, and a remake (same name, different year) is still two. */
   function pickFeaturedList(vod, series) {
-    const pool = (vod || []).filter(m => m.art);
+    const pool = Dedupe.dedupe((vod || []).filter(m => m.art));
     const out = [];
-    const seen = new Set();
     for (let i = 0; i < pool.length && out.length < 5; i++) {
       const m = pool[Math.floor(Math.random() * Math.min(pool.length, 20))];
-      if (!m || seen.has(String(m.id))) continue;
-      seen.add(String(m.id));
+      if (!m) continue;
       out.push(m);
     }
-    if (!out.length) { const s0 = (series || [])[0]; if (s0) out.push(s0); }
+    if (!out.length) { const s0 = Dedupe.dedupe(series)[0]; if (s0) out.push(s0); }
     if (!out.length && (vod || [])[0]) out.push(vod[0]);
-    return out;
+    return Dedupe.dedupe(out);
   }
   function pickFeatured(vod, series) {
     const pool = (vod || []).filter(m => m.art);
@@ -398,15 +405,18 @@
     if (!cards) return '';
     return `<section class="shelf"><div class="shelf-head"><h2>Continue watching</h2><span class="more">${esc(App.user ? App.user.username : '')}</span></div><div class="row">${cards}</div></section>`;
   }
-  function top10Shelf(vod) {
-    const cards = vod.slice(0, 10).map((m, i) => `<article class="t10-card" data-open="movie" data-id="${esc(m.id)}">
+  function top10Shelf(items, meta) {
+    const m = meta || {};
+    const label = m.label || 'Top 10 on your server';
+    const sub = m.sub || 'Ranked by rating';
+    const cards = items.slice(0, 10).map((it, i) => `<article class="t10-card" data-open="${esc(it.kind === 'series' ? 'series' : 'movie')}" data-id="${esc(it.id)}">
       <span class="t10-num">${i + 1}</span>
       <div class="t10-body">
-        <div class="t10-art">${artInner(m)}</div>
-        <div class="t10-cap"><b>${esc(m.name)}</b><span>${esc(m.rating ? String(m.rating) + ' rating' : '')}</span></div>
+        <div class="t10-art">${artInner(it)}</div>
+        <div class="t10-cap"><b>${esc(it.name)}</b><span>${esc(it.rating ? String(it.rating) + ' rating' : '')}</span></div>
       </div>
     </article>`).join('');
-    return `<section class="shelf"><div class="shelf-head"><h2>Top 10 on your server today</h2><span class="more">Ranked by rating</span></div><div class="row t10-row">${cards}</div></section>`;
+    return `<section class="shelf"><div class="shelf-head"><h2>${esc(label)}</h2><span class="more">${esc(sub)}</span></div><div class="row t10-row">${cards}</div></section>`;
   }
   function decorate(f) {
     return App.lookup(f.kind, f.id) || f;

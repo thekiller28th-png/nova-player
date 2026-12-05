@@ -10,6 +10,7 @@ const { Store } = require('./lib/store');
 const { Epg } = require('./lib/epg');
 const { Catalog } = require('./lib/catalog');
 const tmdb = require('./lib/tmdb');
+const popular = require('./lib/popular');
 
 /* Test rigs and the launch-time measurement run against a throwaway profile so
    a "second launch" can be measured without touching the real one. */
@@ -33,6 +34,20 @@ function bakedTmdbKey() {
   }
   return '';
 }
+/* TMDB wants a two-letter region where it takes one; take it from the same
+   locale the rest of the app formats dates with. */
+function localeRegion() {
+  const loc = (app.getLocale && app.getLocale()) || 'en-US';
+  const m = /[-_]([A-Za-z]{2})$/.exec(loc);
+  if (m) return m[1].toUpperCase();
+  try { const r = new Intl.Locale(loc).region; if (r) return r; } catch (e) {}
+  return 'US';
+}
+function localeLanguage() {
+  const loc = (app.getLocale && app.getLocale()) || 'en-US';
+  return /^[a-z]{2}(-[A-Z]{2})?$/.test(loc) ? loc : 'en-US';
+}
+
 function tmdbKey() {
   return process.env.NOVA_TMDB_KEY || store.getSecret('tmdbKey') || bakedTmdbKey();
 }
@@ -90,6 +105,7 @@ let win = null;
 let store = null;
 let epg = null;
 let catalog = null;
+let popularSvc = null;
 let session = null;
 let syncState = { running: false, phase: 'idle', section: null, count: 0, total: 0, error: null };
 const TEST = process.env.NOVA_TEST === '1';
@@ -151,6 +167,29 @@ app.whenReady().then(() => {
   }
   epg = new Epg(app.getPath('userData'));
   catalog = new Catalog(path.join(app.getPath('userData'), 'catalog'));
+  /* The Top 10 row: TMDB popularity matched onto the local catalogue. It
+     answers from disk and refreshes in the background, so the home screen
+     never waits on the network for it. */
+  popularSvc = popular.createService({
+    userDataDir: app.getPath('userData'),
+    getKey: tmdbKey,
+    getRegion: localeRegion,
+    getLanguage: localeLanguage,
+    getCatalogue: () => {
+      const c = credsKey();
+      if (!c) return { vod: [], series: [] };
+      return {
+        vod: catalog.readSection(c.key, 'vod') || [],
+        series: catalog.readSection(c.key, 'series') || []
+      };
+    },
+    onUpdate: (row) => {
+      for (const w of BrowserWindow.getAllWindows()) {
+        try { w.webContents.send('popular:updated', row); } catch (e) {}
+      }
+    }
+  });
+  popularSvc.startTimer();
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
@@ -474,6 +513,13 @@ function ytId(v) {
   if (m) return m[1];
   return /^[A-Za-z0-9_-]{11}$/.test(t) ? t : '';
 }
+ipcMain.handle('popular:get', async () => {
+  const fallback = { ok: false, driving: 'rating', label: 'Top 10 on your server', sub: 'Ranked by rating', items: [], matched: 0, rate: 0 };
+  try { return popularSvc ? popularSvc.get() : fallback; } catch (e) { return fallback; }
+});
+ipcMain.handle('popular:refresh', async () => {
+  try { return popularSvc ? await popularSvc.refresh(true) : null; } catch (e) { return null; }
+});
 ipcMain.handle('trailer:find', async (_e, item) => {
   if (!item) return { available: true, trailer: null };
   /* The provider's own record comes first. A youtube_trailer from his panel is

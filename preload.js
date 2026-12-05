@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('nova', {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (s) => ipcRenderer.invoke('settings:set', s),
   trailerFind: (item) => ipcRenderer.invoke('trailer:find', item),
+  popularGet: () => ipcRenderer.invoke('popular:get'),
+  popularRefresh: () => ipcRenderer.invoke('popular:refresh'),
   trailerTest: () => ipcRenderer.invoke('trailer:test'),
   info: () => ipcRenderer.invoke('app:info'),
   open: (u) => ipcRenderer.invoke('open:external', u),
@@ -38,5 +40,6 @@ contextBridge.exposeInMainWorld('nova', {
   bootMark: (name) => ipcRenderer.invoke('boot:mark', { name }),
   onEpgReady: (cb) => ipcRenderer.on('epg:ready', (_e, r) => cb(r)),
   onCatalogProgress: (cb) => ipcRenderer.on('catalog:progress', (_e, r) => cb(r)),
+  onPopularUpdated: (cb) => ipcRenderer.on('popular:updated', (_e, r) => cb(r)),
   onAuthReady: (cb) => ipcRenderer.on('auth:ready', (_e, r) => cb(r))
 });

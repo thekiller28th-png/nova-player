@@ -10,6 +10,17 @@
   App.ready = { vod: false, live: false, series: false, cats: false };
   App.waiters = { vod: [], live: [], series: [], cats: [] };
   App.home = null;
+  App.popular = null;
+  /* The Top 10 row answers from the main process cache and never waits on the
+     network; a background refresh lands as popular:updated and redraws home. */
+  App.popularRow = async function () {
+    if (App.popular && (Date.now() - App.popular.at) < 60000) return App.popular.row;
+    try {
+      const row = await API.popularGet();
+      App.popular = { at: Date.now(), row: row };
+      return row;
+    } catch (e) { return null; }
+  };
   App.epgAvailable = false;
   App.sync = { running: false, phase: 'idle', section: null, count: 0, total: 0, bytes: 0, error: null, done: {}, counts: null };
 
@@ -444,6 +455,10 @@
     const av = $('#avatar');
     if (av) av.addEventListener('click', () => setView('settings'));
 
+    API.onPopularUpdated((row) => {
+      App.popular = { at: Date.now(), row: row };
+      if (App.refreshHome) App.refreshHome();
+    });
     API.onCatalogProgress((p) => {
       if (!p) return;
       Object.assign(App.sync, p);

@@ -4,36 +4,12 @@
    exactly what makes typing feel heavy. The index lives in this worker; the
    main thread only ever receives result ids. */
 
-const ARTICLES = new Set(['the', 'a', 'an']);
-function norm(s) {
-  return String(s || '').toLowerCase().normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ')
-    .replace(/\s+/g, ' ').trim();
-}
-function tokens(s) {
-  const t = norm(s).split(' ').filter(Boolean);
-  while (t.length && ARTICLES.has(t[0])) t.shift();
-  return t;
-}
-function distance(a, b, cap) {
-  if (a === b) return 0;
-  const la = a.length, lb = b.length;
-  if (Math.abs(la - lb) > cap) return cap + 1;
-  let prev = new Array(lb + 1);
-  for (let j = 0; j <= lb; j++) prev[j] = j;
-  for (let i = 1; i <= la; i++) {
-    const cur = [i]; let rowMin = i;
-    for (let j = 1; j <= lb; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
-      if (cur[j] < rowMin) rowMin = cur[j];
-    }
-    if (rowMin > cap) return cap + 1;
-    prev = cur;
-  }
-  return prev[lb];
-}
-function capFor(w) { return w.length <= 3 ? 1 : w.length <= 6 ? 2 : 3; }
+/* The matcher itself lives in lib/match.js, shared with the Top 10 popularity
+   row, so search and the row can never drift on what counts as the same
+   title. This worker keeps only the index and the candidate narrowing. */
+importScripts('../../lib/match.js');
+const { norm, tokens, distance, capFor, rank } = self.Match;
+const score = rank;
 
 let entries = [];      /* {k,i,n,t,g} - kind, index in its section, normName, tokens, genre */
 let postings = null;   /* token -> array of entry positions */
@@ -77,29 +53,6 @@ function build(data) {
   push(data.vod, 'movie'); push(data.series, 'series'); push(data.live, 'live');
   buildMaps();
   return Date.now() - t0;
-}
-
-function score(entry, q, qtok) {
-  const name = entry.n;
-  if (!name) return null;
-  if (name === q) return { score: 1000, why: 'Exact title' };
-  if (name.startsWith(q)) return { score: 820, why: 'Starts with' };
-  let allPrefix = true, allSub = true, distTotal = 0, allFuzzy = true;
-  for (const w of qtok) {
-    if (!entry.t.some((t) => t.startsWith(w))) allPrefix = false;
-    if (!entry.t.some((t) => t.includes(w))) allSub = false;
-    const cap = capFor(w);
-    let best = cap + 1;
-    for (const t of entry.t) { const d = distance(w, t, cap); if (d < best) best = d; if (best === 0) break; }
-    if (best > cap && entry.t.some((t) => t.startsWith(w))) best = 0;
-    if (best > cap) allFuzzy = false;
-    distTotal += best;
-  }
-  if (allPrefix) return { score: 640 - Math.min(60, qtok.length * 4), why: 'Title match' };
-  if (allSub) return { score: 520, why: 'Title contains' };
-  if (allFuzzy) return { score: 300 - Math.min(120, distTotal * 30), why: 'Close spelling' };
-  if (entry.g && entry.g.includes(q)) return { score: 140, why: 'Genre' };
-  return null;
 }
 
 /* Candidates first: any entry sharing a prefix of a query token, plus genre

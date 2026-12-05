@@ -210,6 +210,9 @@
     indexGet: () => nova.indexGet(),
     indexPut: (d) => nova.indexPut(d),
     bootMark: (n) => nova.bootMark(n),
+    popularGet: () => nova.popularGet(),
+    popularRefresh: () => nova.popularRefresh(),
+    onPopularUpdated: (cb) => nova.onPopularUpdated(cb),
     onCatalogProgress: (cb) => nova.onCatalogProgress(cb),
     onAuthReady: (cb) => nova.onAuthReady(cb)
   };
