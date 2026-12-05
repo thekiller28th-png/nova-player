@@ -1,0 +1,55 @@
+name: tmdb-probe
+# Answers whether the key that ships inside the app returns cast, character names,
+# faces and an actor's credits. Uses the key baked into the installed app, never a
+# separate secret, and prints counts and lengths only. Dispatch only.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tmdb:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch and install the shipped build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          New-Item -ItemType Directory -Force C:\probe\out | Out-Null
+          gh release download v1.0.0 --repo "${{ github.repository }}" --pattern 'Cinema-Setup-1.0.0.exe' --dir C:\probe --clobber
+          $p = Start-Process -FilePath C:\probe\Cinema-Setup-1.0.0.exe -ArgumentList '/S' -Wait -PassThru
+          "installer exit code: $($p.ExitCode)" | Out-File -Append -Encoding utf8 C:\probe\out\tmdb.txt
+          $deadline = (Get-Date).AddSeconds(90)
+          do {
+            $found = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Include 'Cinema.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) { break }
+            Start-Sleep -Seconds 2
+          } while ((Get-Date) -lt $deadline)
+          if (-not $found) { throw 'Cinema.exe was not installed' }
+          $keyFile = Join-Path $found.DirectoryName 'resources\tmdb-key.txt'
+          if (-not (Test-Path $keyFile)) { throw 'the app has no baked tmdb-key.txt' }
+          $k = (Get-Content $keyFile -Raw).Trim()
+          "baked key present: length $($k.Length)" | Out-File -Append -Encoding utf8 C:\probe\out\tmdb.txt
+          "baked key present: length $($k.Length)" | Write-Output
+          if ($k.Length -lt 20) { throw 'the baked key looks empty' }
+          $env:TMDB_KEY = $k
+
+      - name: Credits probe with the baked key
+        shell: pwsh
+        run: |
+          $found = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Include 'Cinema.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          $keyFile = Join-Path $found.DirectoryName 'resources\tmdb-key.txt'
+          $env:TMDB_KEY = (Get-Content $keyFile -Raw).Trim()
+          node probe\tmdb-probe.js 2>&1 | Tee-Object -FilePath C:\probe\out\tmdb.txt -Append
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tmdb-probe
+          path: C:\probe\out\tmdb.txt
+          if-no-files-found: warn
