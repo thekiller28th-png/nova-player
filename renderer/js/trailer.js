@@ -137,6 +137,8 @@
                 handle.host.classList.add('has-video');
               },
               onStateChange: (e) => {
+                if (!handle.states) handle.states = [];
+                handle.states.push([Math.round(performance.now()), e.data]);
                 // 1 = playing: only now do we accept the trailer
                 if (e.data === 1) give(true);
                 if (e.data === 0 && o.onEnd) o.onEnd();
@@ -145,7 +147,7 @@
             }
           });
         } catch (e) { give(false); }
-        setTimeout(() => give(false), 9000);
+        setTimeout(() => give(false), o.selftest ? 30000 : 9000);
       });
     },
 
@@ -218,12 +220,12 @@
     const handle = { host, item: { name: 'selftest' }, node: null, player: null, ytError: null };
     const yt = await loadYT().then(() => 'loaded').catch((e) => (e && e.message) || 'failed');
     if (yt !== 'loaded') return { playing: false, state: null, time: null, error: null, stage: 'script-' + yt };
-    const ok = await this._youtube(handle, videoId, { muted: true, controls: false, standalone: true });
+    const ok = await this._youtube(handle, videoId, { muted: true, controls: false, standalone: true, selftest: true });
     const p = handle.player;
     let state = null, time = null;
     try { state = p && p.getPlayerState ? p.getPlayerState() : null; } catch (e) {}
     try { time = p && p.getCurrentTime ? p.getCurrentTime() : null; } catch (e) {}
-    return { playing: !!ok, state, time, error: handle.ytError, stage: ok ? 'playing' : 'player' };
+    return { playing: !!ok, state, time, error: handle.ytError, stage: ok ? 'playing' : 'player', states: handle.states || [], iframes: document.querySelectorAll('iframe').length };
   };
 
   window.Trailer = Trailer;

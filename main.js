@@ -2,6 +2,8 @@
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const http = require('http');
+const crypto = require('crypto');
 const { Xtream, request } = require('./lib/xtream');
 const { Store } = require('./lib/store');
 const { Epg } = require('./lib/epg');
@@ -26,6 +28,30 @@ function bakedTmdbKey() {
 }
 function tmdbKey() {
   return process.env.NOVA_TMDB_KEY || store.getSecret('tmdbKey') || bakedTmdbKey();
+}
+
+/* Optional loopback origin. YouTube's embed is stricter about a real http(s)
+   origin than about a file:// page, so the self-test can serve the renderer from
+   127.0.0.1 on a random port with a random path token. Bound to loopback only,
+   and every request without the token is refused. */
+let loopback = null;
+function startLoopback(cb) {
+  const token = crypto.randomBytes(16).toString('hex');
+  const root = path.join(__dirname, 'renderer');
+  const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    if (!u.pathname.startsWith('/' + token + '/')) { res.writeHead(403); return res.end('forbidden'); }
+    const rel = decodeURIComponent(u.pathname.slice(token.length + 2)) || 'index.html';
+    const file = path.normalize(path.join(root, rel));
+    if (!file.startsWith(root)) { res.writeHead(403); return res.end('forbidden'); }
+    fs.readFile(file, (e, buf) => {
+      if (e) { res.writeHead(404); return res.end('not found'); }
+      res.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream' });
+      res.end(buf);
+    });
+  });
+  srv.listen(0, '127.0.0.1', () => { loopback = { srv, token, port: srv.address().port }; cb(loopback); });
 }
 
 let win = null;
@@ -63,7 +89,14 @@ function createWindow() {
     }
   } catch (e) {}
 
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  const useLoopback = process.env.NOVA_ORIGIN === 'loopback' || process.env.NOVA_SELFTEST_ORIGIN === 'loopback';
+  if (useLoopback) {
+    startLoopback((lb) => {
+      win.loadURL('http://127.0.0.1:' + lb.port + '/' + lb.token + '/index.html');
+    });
+  } else {
+    win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  }
   win.once('ready-to-show', () => win.show());
   win.on('closed', () => { win = null; });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
@@ -235,7 +268,7 @@ async function runSelfTest() {
     ok = !!(r && r.playing);
     line = 'NOVA SELFTEST trailer video=' + id + ' playing=' + (ok ? 'yes' : 'no')
       + ' state=' + (r && r.state) + ' time=' + (r && r.time) + ' error=' + (r && r.error)
-      + ' stage=' + (r && r.stage)
+      + ' stage=' + (r && r.stage) + ' states=' + JSON.stringify((r && r.states) || []) + ' iframes=' + (r && r.iframes) + ' origin=' + (process.env.NOVA_SELFTEST_ORIGIN || process.env.NOVA_ORIGIN || 'file')
       + ' ms=' + (Date.now() - t0);
   } catch (e) {
     line = 'NOVA SELFTEST trailer video=' + id + ' playing=no error=' + (e && e.message) + ' ms=' + (Date.now() - t0);
