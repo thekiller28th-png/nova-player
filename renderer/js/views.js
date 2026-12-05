@@ -18,19 +18,31 @@
       wrap.id = 'connect';
       wrap.innerHTML = `
         <div class="connect-win">
-          <button class="pl-btn" data-win="min" title="Minimise" style="width:34px;height:30px">${ICONS.close.replace('<path d="M6 6l12 12M18 6 6 18"/>', '<path d="M5 12h14"/>')}</button>
-          <button class="pl-btn" data-win="close" title="Close" style="width:34px;height:30px">${ICONS.close}</button>
+          <button data-win="min" title="Minimise"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+          <button data-win="max" title="Maximise"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg></button>
+          <button data-win="close" class="close" title="Close"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
         </div>
-        <div class="connect-card">
-          <div class="wordmark">NOVA</div>
-          <h2>Connect your provider</h2>
-          <p class="lead">Enter the Xtream Codes details from your IPTV provider. They stay on this PC, encrypted, and are only ever sent to your provider's own server.</p>
-          <div class="field"><label>Server address</label><input id="c-server" placeholder="http://example.com:8080" spellcheck="false" autocomplete="off" value="${esc(p.server || '')}"></div>
-          <div class="field"><label>Username</label><input id="c-user" placeholder="Your username" spellcheck="false" autocomplete="off" value="${esc(p.username || '')}"></div>
-          <div class="field"><label>Password</label><input id="c-pass" type="password" placeholder="Your password" autocomplete="off"></div>
-          <button class="btn btn-primary" id="c-go">Connect</button>
-          <div class="connect-err" id="c-err"></div>
-          <div class="connect-foot">Nova never sends your details anywhere else.<br>You can sign out at any time from Settings.</div>
+        <div class="connect-stage">
+          <aside class="connect-brand">
+            <div class="cb-word">NOVA</div>
+            <p class="cb-lead">Everything your provider carries, in one window. Channels, films and series, with the player built in.</p>
+            <ul class="cb-points">
+              <li><b>Live TV</b><span>What is on now, and what is next</span></li>
+              <li><b>Films and series</b><span>Your provider's own catalogue, sorted and searchable</span></li>
+              <li><b>On this PC</b><span>Your details stay here, encrypted</span></li>
+            </ul>
+          </aside>
+          <div class="connect-card">
+            <div class="wordmark">NOVA</div>
+            <h2>Connect your provider</h2>
+            <p class="lead">Enter the Xtream Codes details from your IPTV provider. They stay on this PC, encrypted, and are only ever sent to your provider's own server.</p>
+            <div class="field"><label>Server address</label><input id="c-server" placeholder="http://example.com:8080" spellcheck="false" autocomplete="off" value="${esc(p.server || '')}"></div>
+            <div class="field"><label>Username</label><input id="c-user" placeholder="Your username" spellcheck="false" autocomplete="off" value="${esc(p.username || '')}"></div>
+            <div class="field"><label>Password</label><input id="c-pass" type="password" placeholder="Your password" autocomplete="off"></div>
+            <button class="btn btn-primary" id="c-go">Connect</button>
+            <div class="connect-err" id="c-err"></div>
+            <div class="connect-foot">Nova never sends your details anywhere else.<br>You can sign out at any time from Settings.</div>
+          </div>
         </div>`;
       document.body.appendChild(wrap);
       const go = async () => {
@@ -64,20 +76,22 @@
     const v = view('home');
     v.innerHTML = `<div class="hero" id="hero"><div class="hero-body"><div class="eyebrow">Loading your library</div></div></div>
       <div id="h-shelves" style="margin-top:8px">${skelRow(6)}</div>`;
-    const [vod, live, series] = await Promise.all([
-      API.vodStreams('').catch(() => []),
-      API.liveStreams('').catch(() => []),
-      API.seriesList('').catch(() => [])
-    ]);
-    App.data.vod = vod; App.data.live = live; App.data.series = series;
-    const featured = pickFeaturedList(vod, series);
+    /* Draw from the catalogue on disk the moment there is one; only wait on
+       the provider when this is the very first run. */
+    const cached = App.home && (App.home.trending || App.home.live || App.home.series);
+    if (!App.ready.vod && !cached) await App.ensure('vod');
+    const full = App.ready.vod;
+    const vod = full ? App.data.vod : (App.home ? App.home.trending || [] : []);
+    const live = full ? App.data.live : (App.home ? App.home.live || [] : []);
+    const series = full ? App.data.series : (App.home ? App.home.series || [] : []);
+    const featured = full ? pickFeaturedList(App.data.vod, App.data.series) : ((App.home && App.home.featured) || []);
     if (featured.length) await fillHero(v, featured[0]);
 
     const shelves = [];
     const cont = continueList();
     if (cont.length) shelves.push(continueShelf(cont));
     if (vod.length) shelves.push(top10Shelf(vod));
-    if (vod.length) shelves.push(shelf('Trending now', vod.slice().sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, 18), 'vod'));
+    if (vod.length) shelves.push(shelf('Trending now', (full ? vod.slice().sort((a, b) => (b.added || 0) - (a.added || 0)) : vod).slice(0, 18), 'vod'));
     if (live.length) shelves.push(channelShelf('Live now', live.slice(0, 12)));
     if (series.length) shelves.push(shelf('Series', series.slice(0, 18), 'series'));
     if (App.library.favorites.length) shelves.push(shelf('My list', App.library.favorites.map(f => decorate(f)), 'favs'));
@@ -262,8 +276,7 @@
       if (kind === 'live') continue;
       const prog = App.library.progress[key];
       if (!prog || !prog.dur || prog.pos >= prog.dur - 20) continue;
-      const pool = kind === 'movie' ? App.data.vod : App.data.series;
-      const item = (pool || []).find(x => String(x.id) === String(id));
+      const item = App.lookup(kind, id);
       if (!item) continue;
       seen.add(key);
       out.push({ item, prog });
@@ -301,9 +314,7 @@
     return `<section class="shelf"><div class="shelf-head"><h2>Top 10 on your server today</h2><span class="more">Ranked by rating</span></div><div class="row t10-row">${cards}</div></section>`;
   }
   function decorate(f) {
-    if (f.kind === 'movie') { const m = App.data.vod.find(x => String(x.id) === String(f.id)); return m || f; }
-    if (f.kind === 'series') { const s = App.data.series.find(x => String(x.id) === String(f.id)); return s || f; }
-    return f;
+    return App.lookup(f.kind, f.id) || f;
   }
   function shelf(title, items, kind) {
     return `<section class="shelf"><div class="shelf-head"><h2>${esc(title)}</h2>${items.length > 6 ? `<span class="more" data-goto="${kind}">See all</span>` : ''}</div>
@@ -328,60 +339,54 @@
       <div id="${name}-body">${items.length ? '' : emptyState('Nothing here yet', 'Pick another category, or your provider has none in this one.')}</div>`;
     renderGrid(name, filtered, cfg);
   }
-  const BATCH = 120;
-  /* Grids and the channel wall render in batches as you scroll instead of
-     building thousands of cards up front. A sentinel below the last card asks
-     for the next batch 1200px before it is needed. */
+  /* Grids and the channel wall are windowed: only the rows on screen exist.
+     At 32,000 films that is ~30 cards in the document, not 32,000. */
+  function debounce(fn, ms) {
+    let t = 0;
+    return function () { clearTimeout(t); t = setTimeout(fn, ms); };
+  }
   function renderGrid(name, items, cfg) {
     const host = document.getElementById(name + '-body');
     if (!host) return;
+    if (host._vg) { host._vg.destroy(); host._vg = null; }
     if (!items.length) { host.innerHTML = emptyState('Nothing here yet', 'Pick another category, or your provider has none in this one.'); return; }
     const channel = cfg.type === 'channel';
-    host.innerHTML = channel ? '<div class="channels-row"></div>' : '<div class="grid"></div>';
-    const box = host.firstElementChild;
-    const sentinel = document.createElement('div');
-    sentinel.className = 'more-sentinel';
-    host.appendChild(sentinel);
-    let shown = 0;
-    const add = (n) => {
-      const slice = items.slice(shown, shown + n);
-      if (!slice.length) return;
-      box.insertAdjacentHTML('beforeend', slice.map(i => channel ? channelCard(i) : posterCard(i)).join(''));
-      shown += slice.length;
-      if (channel) bindEpgFor(host);
-      if (window.UI && UI.Img) UI.Img.scan(box);
-    };
-    add(BATCH);
-    if (items.length > shown && typeof IntersectionObserver !== 'undefined') {
-      const io = new IntersectionObserver((es) => {
-        if (!es.some(e => e.isIntersecting)) return;
-        add(BATCH);
-        if (shown >= items.length) io.disconnect();
-      }, { rootMargin: '1200px 0px' });
-      io.observe(sentinel);
-    }
+    host.innerHTML = '';
+    const vg = Virtual.grid(host, items, channel
+      ? { card: (c) => channelCard(c), minW: 228, gapX: 14, gapY: 14, fixedH: 176, ratio: 0, capH: 0,
+          afterPaint: debounce(() => bindEpgFor(host), 220) }
+      : { card: (i) => posterCard(i), minW: 172, gapX: 16, gapY: 22, capH: 46 });
+    host._vg = vg;
     host._items = items;
-    host._shown = () => shown;
+    host._shown = () => vg.shown();
+    if (channel) bindEpgFor(host);
   }
 
   async function live() {
     const v = view('live');
     if (!App.data.live.length) {
       v.innerHTML = `<div class="page-head"><div><h1>Live TV</h1><div class="sub">Loading channels...</div></div></div>${skelRow(8)}`;
-      App.data.live = await API.liveStreams('').catch(() => []);
-      App.data.liveCats = await API.liveCategories().catch(() => []);
+      await App.ensure('live');
     }
+    /* Programme surfaces exist only where the provider actually sends
+       programme data. His does not, so Live TV is channels, favourites,
+       recently watched and the searchable wall - nothing greyed out. */
+    const epg = App.epgAvailable;
     const first = App.data.live[0];
-    v.innerHTML = `<div class="live-bill" id="lb">${first ? billInner(first) : ''}</div>
+    const pick = (list) => (list || []).map(x => App.lookup('live', x.id)).filter(Boolean).slice(0, 12);
+    const recents = pick((App.library.recent || []).filter(r => r.kind === 'live'));
+    const favs = pick((App.library.favorites || []).filter(f => f.kind === 'live'));
+    v.innerHTML = `
+      ${epg ? `<div class="live-bill" id="lb">${first ? billInner(first) : ''}</div>` : ''}
+      ${recents.length ? `<section class="shelf"><div class="shelf-head"><h2>Recently watched</h2></div><div class="channels-row">${recents.map(c => channelCard(c)).join('')}</div></section>` : ''}
+      ${favs.length ? `<section class="shelf"><div class="shelf-head"><h2>Your channels</h2><span class="more" data-goto="favs">My list</span></div><div class="channels-row">${favs.map(c => channelCard(c)).join('')}</div></section>` : ''}
       <div id="live-list"></div>
-      <section class="shelf" id="later"><div class="shelf-head"><h2>Later tonight</h2><span class="more">Coming up on your channels</span></div><div class="row" id="later-row"></div></section>`;
+      ${epg ? `<section class="shelf" id="later"><div class="shelf-head"><h2>Later tonight</h2><span class="more">Coming up on your channels</span></div><div class="row" id="later-row"></div></section>` : ''}`;
     const holder = document.createElement('div');
     holder.id = 'live-holder';
     $('#live-list', v).appendChild(holder);
     listScreenInto(holder, 'live', { title: 'Live TV', cats: 'liveCats', items: 'live', unit: 'channels', type: 'channel' });
-    bindEpgFor(v);
-    fillBillboard(first);
-    fillLater(v);
+    if (epg) { bindEpgFor(v); fillBillboard(first); fillLater(v); }
   }
 
   function billInner(ch) {
@@ -401,7 +406,7 @@
     if (!ch) return;
     const now = Math.floor(Date.now() / 1000);
     let list = [];
-    try { list = (await API.epgWindow([ch.epgId || ch.id], now - 600, now + 6 * 3600))[ch.epgId || ch.id] || []; } catch (e) {}
+    try { list = (await API.shortEpg([ch.id]))[ch.id] || []; } catch (e) {}
     const cur = list.find(p => p.start <= now && p.stop > now) || list[0];
     const next = list.find(p => cur && p.start >= cur.stop);
     const set = (sel, txt) => { const el = $(sel); if (el && txt) el.textContent = txt; };
@@ -418,11 +423,11 @@
     const row = $('#later-row', v);
     if (!row) return;
     const now = Math.floor(Date.now() / 1000);
-    const chans = (App.data.live || []).slice(0, 60);
+    const chans = (App.data.live || []).slice(0, 16);
     let win = {};
-    try { win = await API.epgWindow([...new Set(chans.map(c => c.epgId || c.id))], now, now + 6 * 3600) || {}; } catch (e) { win = {}; }
+    try { win = await API.shortEpg(chans.map(c => c.id)) || {}; } catch (e) { win = {}; }
     const items = [];
-    for (const c of chans) for (const p of (win[c.epgId || c.id] || [])) if (p.start > now + 900) items.push({ p, c });
+    for (const c of chans) for (const p of (win[c.id] || [])) if (p.start > now + 900) items.push({ p, c });
     items.sort((a, b) => a.p.start - b.p.start);
     const pick = items.slice(0, 12);
     if (!pick.length) { row.innerHTML = emptyState('No guide data', 'Your provider did not send programme data for these channels.'); return; }
@@ -433,9 +438,9 @@
   async function movies() {
     const v = view('movies');
     if (!App.data.vod.length) {
-      v.innerHTML = `<div class="page-head"><div><h1>Movies</h1><div class="sub">Loading...</div></div></div>${skelRow(8)}`;
-      App.data.vod = await API.vodStreams('').catch(() => []);
-      App.data.vodCats = await API.vodCategories().catch(() => []);
+      const n = (App.home && App.home.counts && App.home.counts.vod) || 0;
+      v.innerHTML = `<div class="page-head"><div><h1>Movies</h1><div class="sub">Loading${n ? ' ' + n.toLocaleString() + ' films' : ''}...</div></div></div>${skelRow(8)}`;
+      await App.ensure('vod');
     }
     listScreen('movies', { title: 'Movies', cats: 'vodCats', items: 'vod', unit: 'films' });
   }
@@ -443,20 +448,21 @@
     const v = view('series');
     if (!App.data.series.length) {
       v.innerHTML = `<div class="page-head"><div><h1>Series</h1><div class="sub">Loading...</div></div></div>${skelRow(8)}`;
-      App.data.series = await API.seriesList('').catch(() => []);
-      App.data.seriesCats = await API.seriesCategories().catch(() => []);
+      await App.ensure('series');
     }
     listScreen('series', { title: 'Series', cats: 'seriesCats', items: 'series', unit: 'shows' });
   }
 
   /* ---------------- epg fill ---------------- */
   async function bindEpgFor(root) {
+    if (!App.epgAvailable) return;
     const nodes = $$('[data-now]', root || document);
     if (!nodes.length) return;
-    const ids = [...new Set(nodes.map(n => n.dataset.now).filter(Boolean))].slice(0, 200);
-    const from = Math.floor(Date.now() / 1000) - 300, to = from + 3 * 3600;
+    /* Only the cards that exist in the document are asked about - with a
+       windowed channel wall that is the visible rows, not 10,000 channels. */
+    const ids = [...new Set(nodes.map(n => n.dataset.now).filter(Boolean))].slice(0, 48);
     let win = {};
-    try { win = await API.epgWindow(ids, from, to) || {}; } catch (e) { win = {}; }
+    try { win = await API.shortEpg(ids) || {}; } catch (e) { win = {}; }
     for (const n of nodes) {
       const key = n.dataset.now;
       const list = win[key] || [];
@@ -517,6 +523,10 @@
     const info = await API.info().catch(() => ({}));
     const u = App.user || {};
     const st = await API.epgStatus().catch(() => ({}));
+    const cat = await API.catalogStatus().catch(() => null);
+    const st2 = (cat && cat.meta) || {};
+    const libCounts = (st2.counts) || { vod: App.data.vod.length, series: App.data.series.length, live: App.data.live.length };
+    const ar = App.settings.autoRefresh || '1d';
     const exp = u.expDate ? new Date(u.expDate).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : 'No expiry date given';
     v.innerHTML = `<div class="page-head"><div><h1>Settings</h1><div class="sub">Account, playback and guide</div></div></div>
     <div class="settings-wrap">
@@ -532,13 +542,12 @@
           <button class="btn btn-ghost" id="s-logout">Sign out</button>
         </div>
       </div>
-      <div class="set-card">
-        <h3>Guide</h3>
-        <p>Programme data is downloaded from your provider and cached on this PC.</p>
-        <div class="kv"><span>Channels with data</span><b>${esc(String(st.channels || 0))}</b></div>
-        <div class="kv"><span>Last updated</span><b>${st.ts ? new Date(st.ts).toLocaleString() : 'Not yet'}</b></div>
-        <div style="display:flex;gap:8px;margin-top:14px"><button class="btn btn-ghost" id="s-epg">${ICONS.refresh}<span style="width:6px"></span>Refresh guide</button></div>
-      </div>
+      ${App.epgAvailable ? `<div class="set-card">
+        <h3>Programme data</h3>
+        <p>What is on now and next is asked for per channel as it comes on screen, then kept for five minutes. Nothing is downloaded for channels you never look at.</p>
+        <div class="kv"><span>Channels held</span><b>${esc(String(st.channels || 0))}</b></div>
+        <div style="display:flex;gap:8px;margin-top:14px"><button class="btn btn-ghost" id="s-epg">${ICONS.refresh}<span style="width:6px"></span>Refresh programme data</button></div>
+      </div>` : ''}
       <div class="set-card">
         <h3>Playback</h3>
         <div class="set-row"><div class="lbl">Preferred stream format<small>HLS plays smoother; MPEG-TS starts faster on some servers</small></div>
@@ -562,6 +571,22 @@
           <select class="select" id="s-subsize">${[80, 90, 100, 115, 130, 150].map(n => `<option value="${n}" ${App.settings.subtitleSize === n ? 'selected' : ''}>${n}%</option>`).join('')}</select></div>
       </div>
       <div class="set-card">
+        <h3>Library</h3>
+        <p>The catalogue is downloaded once, kept on this PC, and opened from disk on every later launch.</p>
+        <div class="kv"><span>Films</span><b>${esc((libCounts.vod || 0).toLocaleString())}</b></div>
+        <div class="kv"><span>Series</span><b>${esc((libCounts.series || 0).toLocaleString())}</b></div>
+        <div class="kv"><span>Channels</span><b>${esc((libCounts.live || 0).toLocaleString())}</b></div>
+        <div class="kv"><span>Last updated</span><b>${st2 && st2.syncedAt ? new Date(st2.syncedAt).toLocaleString() : 'Not yet'}</b></div>
+        <div class="set-row"><div class="lbl">Refresh automatically<small>Runs quietly in the background; the new catalogue is swapped in when it is ready.</small></div>
+          <select class="select" id="s-autorefresh">
+            <option value="off" ${ar === 'off' ? 'selected' : ''}>Off</option>
+            <option value="12h" ${ar === '12h' ? 'selected' : ''}>Every 12 hours</option>
+            <option value="1d" ${ar === '1d' ? 'selected' : ''}>Every day</option>
+            <option value="3d" ${ar === '3d' ? 'selected' : ''}>Every 3 days</option>
+          </select></div>
+        <div style="display:flex;gap:8px;margin-top:14px"><button class="btn btn-ghost" id="s-refresh">${ICONS.refresh}<span style="width:6px"></span>Refresh library now</button></div>
+      </div>
+      <div class="set-card">
         <h3>About</h3>
         <p>Nova ${esc(info.version || '1.0.0')} - a desktop player for Xtream Codes providers. Your subscription, channels and catalogue come from your provider; Nova only plays them.</p>
       </div>
@@ -570,9 +595,10 @@
       await API.logout();
       location.reload();
     });
-    $('#s-epg').addEventListener('click', async (e) => {
+    const epgBtn = $('#s-epg');
+    if (epgBtn) epgBtn.addEventListener('click', async (e) => {
       const b = e.currentTarget; b.disabled = true;
-      try { await API.epgRefresh(); App.toast('Guide updated'); settings(); } catch (err) { App.toast('Guide refresh failed'); }
+      try { await API.epgRefresh(); App.toast('Programme data refreshed'); settings(); } catch (err) { App.toast('Refresh failed'); }
       b.disabled = false;
     });
     const tmdbBox = $('#s-tmdb');
@@ -592,6 +618,14 @@
         testBtn.disabled = false;
       });
     }
+    const arSel = $('#s-autorefresh');
+    if (arSel) arSel.addEventListener('change', (e) => { App.settings.autoRefresh = e.target.value; API.setSettings({ autoRefresh: e.target.value }); App.toast('Library refresh: ' + e.target.selectedOptions[0].textContent); });
+    const rf = $('#s-refresh');
+    if (rf) rf.addEventListener('click', async () => {
+      if (App.sync.running) { App.toast('A refresh is already running'); App.syncForeground = true; if (window.App && App.setView) App.setView('home'); return; }
+      App.toast('Refreshing your library');
+      App.startSync('foreground');
+    });
     $('#s-preview').addEventListener('change', (e) => { const on = e.target.value === '1'; App.settings.preview = on; API.setSettings({ preview: on }); if (!on) Preview.stop(); });
     $('#s-format').addEventListener('change', (e) => { App.settings.streamFormat = e.target.value; API.setSettings({ streamFormat: e.target.value }); });
     $('#s-subsize').addEventListener('change', (e) => { const n = Number(e.target.value); App.settings.subtitleSize = n; API.setSettings({ subtitleSize: n }); document.documentElement.style.setProperty('--sub-scale', n / 100); });

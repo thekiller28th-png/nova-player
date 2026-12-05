@@ -88,7 +88,7 @@
       }));
     }),
     vodInfo: (id) => cached('vodinfo:' + id, async () => {
-      const r = await nova.call('get_vod_info', { vod_id: id });
+      const r = await nova.vodInfo(id);
       const info = (r && r.info) || {};
       const md = (r && r.movie_data) || {};
       return {
@@ -130,7 +130,7 @@
       }));
     }),
     seriesInfo: (id) => cached('seriesinfo:' + id, async () => {
-      const r = await nova.call('get_series_info', { series_id: id });
+      const r = await nova.seriesInfo(id);
       const info = (r && r.info) || {};
       const epsRaw = (r && r.episodes) || {};
       const seasons = [];
@@ -180,6 +180,7 @@
       for (const k of Object.keys(r || {})) out[k] = (r[k] || []).map(epgNorm);
       return out;
     },
+    shortEpg: (ids) => nova.epgShort(ids),
     epgStatus: () => nova.epgStatus(),
     epgRefresh: () => nova.epgRefresh(),
 
@@ -195,7 +196,19 @@
     getSettings: () => nova.getSettings(),
     setSettings: (s) => nova.setSettings(s),
     info: () => nova.info(),
-    clearCache: (prefix) => clearCache(prefix)
+    clearCache: (prefix) => clearCache(prefix),
+
+    // ---- catalogue store (disk, written by the main process)
+    catalogOpen: (arg) => nova.catalogOpen(arg || {}),
+    catalogAll: (section) => nova.catalogAll(section),
+    catalogCats: () => nova.catalogCats(),
+    catalogStatus: () => nova.catalogStatus(),
+    catalogSync: () => nova.catalogSync(),
+    indexGet: () => nova.indexGet(),
+    indexPut: (d) => nova.indexPut(d),
+    bootMark: (n) => nova.bootMark(n),
+    onCatalogProgress: (cb) => nova.onCatalogProgress(cb),
+    onAuthReady: (cb) => nova.onAuthReady(cb)
   };
 
   window.API = API;

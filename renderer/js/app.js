@@ -4,6 +4,151 @@
   const { $, $$, esc, ICONS, App } = UI;
   const API = window.API;
 
+  /* ---------------- catalogue hydration ---------------- */
+  /* The window draws from whatever is already on disk; these fill the arrays
+     the screens use and tell whoever is waiting that a section is ready. */
+  App.ready = { vod: false, live: false, series: false, cats: false };
+  App.waiters = { vod: [], live: [], series: [], cats: [] };
+  App.home = null;
+  App.epgAvailable = false;
+  App.sync = { running: false, phase: 'idle', section: null, count: 0, total: 0, bytes: 0, error: null, done: {}, counts: null };
+
+  App.ensure = function (section) {
+    if (App.ready[section]) return Promise.resolve(App.data[section]);
+    return new Promise(resolve => {
+      let done = false;
+      const fin = () => { if (!done) { done = true; resolve(App.data[section] || []); } };
+      (App.waiters[section] = App.waiters[section] || []).push(fin);
+      // a section that failed to arrive must not leave a screen spinning
+      setTimeout(fin, 20000);
+    });
+  };
+  App.setSection = function (section, items) {
+    App.data[section] = items || [];
+    App.ready[section] = true;
+    const w = App.waiters[section] || [];
+    App.waiters[section] = [];
+    for (const fn of w) fn(App.data[section]);
+    if (App.view === 'home' && window.Views) App.refreshHome();
+  };
+  /* resolve a stored favourite/recent entry against the live catalogue */
+  App.lookup = function (kind, id) {
+    const pool = kind === 'movie' ? App.data.vod : kind === 'series' ? App.data.series : App.data.live;
+    const hit = (pool || []).find(x => String(x.id) === String(id));
+    if (hit) return hit;
+    const cached = (App.home && App.home.resolve) || [];
+    return cached.find(x => x.kind === kind && String(x.id) === String(id)) || null;
+  };
+
+  const SECT_LABEL = { vod: 'movies', live: 'live channels', series: 'series', cats: 'categories' };
+  const SECT_ORDER = ['live', 'series', 'vod'];
+  const SECT_NAME = { live: 'Live channels', series: 'Series', vod: 'Movies' };
+  const REFRESH_MS = { off: 0, '12h': 12 * 3600e3, '1d': 24 * 3600e3, '3d': 72 * 3600e3 };
+  const fmt = (n) => (Number(n) || 0).toLocaleString();
+
+  /* Progress comes from the main process as real item counts and real bytes.
+     Two surfaces read it: the full-screen state for a first sync or a manual
+     refresh, and a thin strip for the silent background refresh. */
+  function renderSync() {
+    const s = App.sync;
+    const busy = !!s.running;
+
+    const strip = document.getElementById('syncbar');
+    if (strip) {
+      if (!busy || App.syncForeground) strip.classList.add('hidden');
+      else {
+        strip.classList.remove('hidden');
+        const fill = strip.querySelector('i');
+        const txt = strip.querySelector('.sb-text');
+        const pct = s.phase === 'auth' ? 4 : Math.min(99, Math.round(((SECT_ORDER.filter(k => s.done[k]).length + (SECT_ORDER.includes(s.section) && s.total ? Math.min(1, s.bytes / s.total) : 0)) / 3) * 100));
+        if (fill) fill.style.width = Math.max(3, pct) + '%';
+        if (txt) txt.textContent = s.section && SECT_LABEL[s.section]
+          ? 'Refreshing ' + SECT_LABEL[s.section] + ' \u00b7 ' + fmt(s.count) + ' so far'
+          : 'Refreshing your library';
+      }
+    }
+
+    const scr = document.getElementById('syncscreen');
+    if (!scr) return;
+    if (!busy || !App.syncForeground) { scr.classList.add('hidden'); return; }
+    scr.classList.remove('hidden');
+    const line = document.getElementById('ss-line');
+    const fill = document.getElementById('ss-fill');
+    const count = document.getElementById('ss-count');
+    const foot = document.getElementById('ss-foot');
+    const doneN = SECT_ORDER.filter(k => s.done[k]).length;
+    const cur = SECT_ORDER.includes(s.section) ? s.section : null;
+    const frac = cur && s.total ? Math.min(1, s.bytes / s.total) : 0;
+    const pct = s.phase === 'auth' ? 3 : Math.max(3, Math.min(100, Math.round(((doneN + frac) / 3) * 100)));
+    if (fill) fill.style.width = pct + '%';
+    if (line) {
+      if (s.phase === 'auth') line.textContent = 'Checking your subscription';
+      else if (s.phase === 'error') line.textContent = 'Could not finish loading';
+      else if (cur) line.textContent = 'Reading ' + SECT_LABEL[cur] + ' from your provider';
+      else line.textContent = 'Finishing up';
+    }
+    if (count) {
+      count.textContent = cur ? (fmt(s.count) + ' ' + (cur === 'vod' ? 'films' : cur === 'live' ? 'channels' : 'shows') + ' so far') : (s.phase === 'auth' ? '\u00a0' : 'Done');
+    }
+    for (const li of scr.querySelectorAll('li[data-sec]')) {
+      const k = li.dataset.sec;
+      const b = li.querySelector('b');
+      li.classList.toggle('done', !!s.done[k]);
+      li.classList.toggle('on', k === cur && !s.done[k]);
+      if (!b) continue;
+      if (s.done[k]) b.textContent = 'Done \u00b7 ' + fmt((s.counts && s.counts[k]) || 0);
+      else if (k === cur) b.textContent = fmt(s.count) + ' so far';
+      else b.textContent = 'Waiting';
+    }
+    if (foot) {
+      foot.textContent = s.error
+        ? 'Some of the library could not be read (' + s.error + '). Your saved copy stays in place.'
+        : 'You can close the window; the next launch resumes where this left off.';
+    }
+  }
+
+  function startSync(mode) {
+    App.syncForeground = mode === 'foreground';
+    if (App.syncForeground) { App.sync.running = true; App.sync.phase = 'auth'; renderSync(); API.bootMark('sync-screen'); }
+    return API.catalogSync().then((r) => r).catch(() => null);
+  }
+  App.startSync = startSync;
+
+  function autoRefreshCheck(syncedAt) {
+    App.lastSyncAt = syncedAt || 0;
+    const ms = REFRESH_MS[App.settings.autoRefresh || '1d'] || 0;
+    if (!ms) return;
+    if (!App.lastSyncAt || Date.now() - App.lastSyncAt > ms) { API.catalogSync(); return; }
+    const every = Math.max(30 * 60e3, ms / 4);
+    setInterval(() => {
+      if (App.sync.running) return;
+      if (Date.now() - (App.lastSyncAt || 0) > ms) API.catalogSync();
+    }, every);
+  }
+
+  async function hydrate(section) {
+    try {
+      const r = await API.catalogAll(section);
+      if (r && Array.isArray(r.items) && r.items.length) { App.setSection(section, r.items); return r.items.length; }
+    } catch (e) {}
+    return 0;
+  }
+  async function hydrateCats() {
+    try {
+      const c = await API.catalogCats();
+      if (c) {
+        App.data.liveCats = c.live || []; App.data.vodCats = c.vod || []; App.data.seriesCats = c.series || [];
+        App.ready.cats = true;
+      }
+    } catch (e) {}
+  }
+  async function hydrateAll() {
+    await hydrateCats();
+    await hydrate('live');
+    await hydrate('series');
+    await hydrate('vod');
+  }
+
   const NAV = [
     { id: 'home', label: 'Home', icon: ICONS.logo },
     { id: 'live', label: 'Live TV', icon: ICONS.tv },
@@ -46,15 +191,15 @@
     if (name === 'settings') Views.settings();
   }
 
-  async function boot(result) {
-    App.user = result.user || null;
-    App.server = result.server_url || '';
+  async function loadPrefs() {
     try { App.library = await API.getLibrary() || App.library; } catch (e) {}
     try {
       const s = await API.getSettings();
       if (s) App.settings = Object.assign(App.settings, s);
       if (App.settings.subtitleSize) document.documentElement.style.setProperty('--sub-scale', App.settings.subtitleSize / 100);
     } catch (e) {}
+  }
+  function showShell() {
     $('#boot').classList.add('hidden');
     $('#shell').classList.remove('hidden');
     Views.Connect.hide();
@@ -65,7 +210,30 @@
     const av = $('#avatar');
     if (av) av.textContent = (App.user && App.user.username ? App.user.username[0] : 'N').toUpperCase();
     buildNav();
+  }
+
+  /* The launch that matters: no provider call before the first screen. */
+  async function bootFromCache(cat) {
+    App.home = cat.home || null;
+    App.user = { username: cat.username || '', status: '' };
+    App.server = cat.server_url || '';
+    App.cachedAt = (cat.meta && cat.meta.syncedAt) || 0;
+    App.epgAvailable = !!(cat.meta && cat.meta.epg);
+    await loadPrefs();
+    showShell();
     await setView('home');
+    API.bootMark('home-ready');
+    hydrateAll();
+    autoRefreshCheck(App.cachedAt);   // silent, behind the window, only when due
+  }
+
+  async function boot(result) {
+    App.user = result.user || null;
+    App.server = result.server_url || '';
+    await loadPrefs();
+    showShell();
+    await setView('home');
+    API.bootMark('home-ready');
   }
 
   /* ------- resolution of playable items ------- */
@@ -266,15 +434,80 @@
     const av = $('#avatar');
     if (av) av.addEventListener('click', () => setView('settings'));
 
+    API.onCatalogProgress((p) => {
+      if (!p) return;
+      Object.assign(App.sync, p);
+      if (p.phase === 'done' && p.section && p.section !== '*') App.sync.done[p.section] = true;
+      if (p.phase === 'error' && p.section) App.sync.error = p.error || 'error';
+      if (p.counts) App.sync.counts = p.counts;
+      if (p.epg !== undefined) App.epgAvailable = !!p.epg;
+      renderSync();
+      if (p.phase === 'done' && p.section && p.section !== '*') {
+        if (p.section === 'cats') hydrateCats();
+        else if (p.section === 'live' || p.section === 'series' || p.section === 'vod') hydrate(p.section);
+      }
+      if (p.section === '*' || (p.phase === 'done' && !p.section)) {
+        App.sync.done = { live: true, series: true, vod: true, cats: true };
+        App.sync.running = false;
+        App.sync.phase = 'done';
+        App.lastSyncAt = Date.now();
+        App.syncForeground = false;
+        renderSync();
+        hydrateAll();
+        App.refreshHome();
+        API.bootMark('library-ready');
+        if (App.view === 'settings' && window.Views) Views.settings();
+        if (p.error) App.toast('Some of the library could not be read; your saved copy stays in place', 4000);
+      }
+      if (p.phase === 'error' && !p.section) {
+        App.sync.running = false;
+        App.syncForeground = false;
+        renderSync();
+        App.toast('Could not refresh: ' + (p.error || 'provider error'), 4000);
+      }
+    });
+    API.onAuthReady((r) => {
+      if (!r || !r.ok) return;
+      App.user = r.user || App.user;
+      App.server = r.server_url || App.server;
+      showShell();
+    });
+
+    // A catalogue on disk is the whole point: draw it, then refresh.
+    let opened = null;
+    try {
+      const lib = await API.getLibrary().catch(() => null);
+      const ids = [];
+      if (lib) {
+        App.library = lib;
+        for (const k of Object.keys(lib.progress || {}).slice(0, 12)) { const [kind, id] = k.split(':'); if (kind !== 'live') ids.push({ kind, id }); }
+        for (const r of (lib.recent || []).slice(0, 12)) ids.push({ kind: r.kind, id: r.id });
+      }
+      opened = await API.catalogOpen({ ids });
+    } catch (e) { opened = null; }
+    if (opened && opened.ok) { try { await bootFromCache(opened); return; } catch (e) { console.error('cache boot failed', e); } }
+
+    // nothing cached: the connect screen, or a first sync if details are stored
     try {
       const r = await API.autoConnect();
-      if (r && r.ok) { await boot(r); }
+      if (r && r.ok) { const p = boot(r); startSync('foreground'); await p; }
       else { $('#boot').classList.add('hidden'); Views.Connect.show({ server: r && r.server_url, username: r && r.username }); }
     } catch (e) {
       $('#boot').classList.add('hidden');
       Views.Connect.show({});
     }
   });
+
+  /* Re-draw home once more data arrives, but only where that is invisible:
+     never over a scrolled page, a player or an open detail sheet. */
+  let refreshT = null;
+  App.refreshHome = function () {
+    if (App.view !== 'home' || (window.Player && Player.open)) return;
+    const v = document.getElementById('view-home');
+    if (v && v.scrollTop > 240) return;
+    clearTimeout(refreshT);
+    refreshT = setTimeout(() => { if (App.view === 'home' && !(window.Player && Player.open)) Views.home().catch(() => {}); }, 150);
+  };
 
   App.boot = boot;
   App.setView = setView;

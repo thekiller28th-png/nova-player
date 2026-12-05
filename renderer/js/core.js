@@ -103,7 +103,7 @@
     user: null,
     server: null,
     library: { favorites: [], recent: [], progress: {} },
-    settings: { streamFormat: 'm3u8', buffer: 30, subtitleSize: 100, autoPlayNext: true, trailerAudio: 'off' },
+    settings: { streamFormat: 'm3u8', buffer: 30, subtitleSize: 100, autoPlayNext: true, trailerAudio: 'off', autoRefresh: '1d' },
     data: { liveCats: [], vodCats: [], seriesCats: [], live: [], vod: [], series: [] },
     filters: { live: '', vod: '', series: '' },
     loaded: false,
@@ -197,12 +197,32 @@
       if (raf) return;
       raf = requestAnimationFrame(() => { raf = 0; scan(document); });
     }
+    /* Scan only what was added. Watching the whole document and re-scanning it
+       on every mutation made a windowed grid pay a full-document query on each
+       repaint. */
     function watch() {
       if (typeof MutationObserver === 'undefined') return;
-      new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+      new MutationObserver((records) => {
+        let any = false;
+        for (const rec of records) {
+          for (const node of rec.addedNodes) {
+            if (node.nodeType !== 1) continue;
+            if (node.matches && node.matches('img[data-src]')) { if (io) io.observe(node); else queue.push(node); any = true; }
+            const inner = node.querySelectorAll ? node.querySelectorAll('img[data-src]') : [];
+            for (const img of inner) { if (io) io.observe(img); else queue.push(img); any = true; }
+          }
+        }
+        if (any && !io) pump();
+      }).observe(document.body, { childList: true, subtree: true });
       scan(document);
     }
-    return { scan, watch, pump, stats() { return { active, queued: queue.length }; } };
+    /* drop observer entries for a subtree about to be replaced, so recycled
+       rows do not keep detached images alive */
+    function release(root) {
+      if (!io || !root) return;
+      for (const img of root.querySelectorAll('img[data-src]')) { try { io.unobserve(img); } catch (e) {} }
+    }
+    return { scan, watch, pump, release, stats() { return { active, queued: queue.length }; } };
   })();
 
   /* ---------- shared markup ---------- */
@@ -236,9 +256,8 @@
       </div>
       <div class="chan-info">
         <div class="chan-top"><b>${esc(ch.name)}</b><span class="live-pill"><i></i>LIVE</span></div>
-        <div class="chan-now" data-now="${esc(ch.epgId || ch.id)}">${esc(ch.num ? 'Channel ' + ch.num : '')}</div>
-        <div class="chan-next" data-next="${esc(ch.epgId || ch.id)}"></div>
-        <div class="chan-prog" data-prog="${esc(ch.epgId || ch.id)}"><i></i></div>
+        <div class="chan-now" data-now="${esc(ch.id)}">${esc(ch.num ? 'Channel ' + ch.num : '')}</div>
+        ${App.epgAvailable ? `<div class="chan-next" data-next="${esc(ch.id)}"></div><div class="chan-prog" data-prog="${esc(ch.id)}"><i></i></div>` : ''}
       </div>
     </article>`;
   }

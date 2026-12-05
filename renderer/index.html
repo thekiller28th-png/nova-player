@@ -26,6 +26,7 @@
         <button data-win="close" class="close" title="Close"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
       </div>
     </header>
+    <div class="syncbar hidden" id="syncbar"><div class="sb-track"><i></i></div><span class="sb-text"></span></div>
     <div class="views" id="views">
       <section class="view" id="view-home"></section>
       <section class="view" id="view-live"></section>
@@ -37,6 +38,21 @@
     </div>
   </main>
 </div>
+<div id="syncscreen" class="syncscreen hidden">
+  <div class="ss-inner">
+    <div class="ss-mark">NOVA</div>
+    <h2>Loading your library</h2>
+    <div class="ss-line" id="ss-line">Checking your subscription</div>
+    <div class="ss-bar"><i id="ss-fill"></i></div>
+    <div class="ss-count" id="ss-count">&nbsp;</div>
+    <ul class="ss-sections" id="ss-sections">
+      <li data-sec="live"><span>Live channels</span><b>Waiting</b></li>
+      <li data-sec="series"><span>Series</span><b>Waiting</b></li>
+      <li data-sec="vod"><span>Movies</span><b>Waiting</b></li>
+    </ul>
+    <div class="ss-foot" id="ss-foot">You can close the window; the download resumes where it left off.</div>
+  </div>
+</div>
 <div id="detail" class="detail hidden"></div>
 <div id="player" class="player hidden"></div>
 <div id="toast" class="toast"></div>
@@ -44,6 +60,7 @@
 <script src="vendor/mpegts.js"></script>
 <script src="js/api.js"></script>
 <script src="js/core.js"></script>
+<script src="js/virtual.js"></script>
 <script src="js/player.js"></script>
 <script src="js/search.js"></script>
 <script src="js/trailer.js"></script>

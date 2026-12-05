@@ -12,6 +12,15 @@
   const { App } = UI;
   const API = window.API;
 
+  /* Count what the embedded player posts back. Commands going in with no
+     messages coming out is an origin mismatch, not a slow network. */
+  if (!window.__ytMsgs) {
+    window.__ytMsgs = 0;
+    window.addEventListener('message', (e) => {
+      if (/youtube\.com|youtube-nocookie\.com/.test(String(e.origin || ''))) window.__ytMsgs++;
+    });
+  }
+
   let ytPromise = null;
   function loadYT() {
     if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
@@ -120,20 +129,71 @@
       mount.className = 'yt-mount';
       handle.host.appendChild(mount);
       handle.node = mount;
+
+      /* A player with no layout box constructs, accepts playVideo and then sits
+         at BUFFERING forever. Give the mount real pixels before anything is
+         asked of it, and keep them: the surface is hidden from the eye by the
+         poster painted over it, never by display/visibility/zero size. */
+      const hr = handle.host.getBoundingClientRect();
+      if (hr.width < 4 || hr.height < 4) {
+        mount.style.width = '640px';
+        mount.style.height = '360px';
+        mount.style.left = '0';
+        mount.style.top = '0';
+      }
+      const readBox = () => {
+        const r = mount.getBoundingClientRect();
+        const cs = window.getComputedStyle(mount);
+        let why = '';
+        for (let el = mount; el && el !== document.documentElement; el = el.parentElement) {
+          const s2 = window.getComputedStyle(el);
+          if (s2.display === 'none') { why = 'display:none on ' + (el.className || el.tagName); break; }
+          if (s2.visibility === 'hidden') { why = 'visibility:hidden on ' + (el.className || el.tagName); break; }
+        }
+        return { w: Math.round(r.width), h: Math.round(r.height), display: cs.display, vis: cs.visibility, why };
+      };
+      handle.box = readBox();
+
+      /* The origin playerVar has to equal the page's own origin exactly. A
+         file:// page has no origin at all, so it is omitted rather than
+         invented: a made-up origin is one YouTube accepts the player for and
+         then silently refuses commands from. */
+      const pageOrigin = (location.protocol === 'http:' || location.protocol === 'https:') ? location.origin : '';
+      handle.pageOrigin = pageOrigin || 'null';
+      handle.playerOrigin = pageOrigin || '(omitted)';
+      handle.msg0 = window.__ytMsgs || 0;
+
       let settled = false;
       return new Promise((resolve) => {
         const give = (ok) => { if (settled) return; settled = true; resolve(ok); };
         try {
           handle.player = new YT.Player(mount, {
             videoId,
-            playerVars: {
+            playerVars: Object.assign({
               autoplay: 1, mute: o.muted ? 1 : 0, controls: o.controls ? 1 : 0, modestbranding: 1,
               rel: 0, playsinline: 1, iv_load_policy: 3, fs: 0, disablekb: o.controls ? 0 : 1,
-              origin: 'https://nova.local', widget_referrer: 'https://nova.local/'
-            },
+              enablejsapi: 1
+            }, pageOrigin ? { origin: pageOrigin, widget_referrer: pageOrigin + '/' } : {}),
             events: {
               onReady: (e) => {
+                handle.boxAtPlay = readBox();
                 try { o.muted ? e.target.mute() : e.target.unMute(); e.target.playVideo(); } catch (_) {}
+                if (o.selftest) {
+                  handle.samples = [];
+                  const tick = setInterval(() => {
+                    let st = null, t = null, fr = null, du = null;
+                    try {
+                      st = e.target.getPlayerState();
+                      t = e.target.getCurrentTime();
+                      fr = e.target.getVideoLoadedFraction ? e.target.getVideoLoadedFraction() : null;
+                      du = e.target.getDuration ? e.target.getDuration() : null;
+                    } catch (_) {}
+                    handle.samples.push([Math.round(performance.now()), st, +(t || 0).toFixed(2), fr == null ? null : +fr.toFixed(2), du == null ? null : Math.round(du)]);
+                    if (handle.samples.length > 70) clearInterval(tick);
+                  }, 500);
+                  handle.poll = tick;
+                  setTimeout(() => clearInterval(tick), 32000);
+                }
               },
               onStateChange: (e) => {
                 if (!handle.states) handle.states = [];
@@ -147,6 +207,14 @@
             }
           });
         } catch (e) { give(false); }
+        setTimeout(() => {
+          try {
+            const f = mount.querySelector('iframe');
+            if (f) { f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture'); f.setAttribute('allowfullscreen', ''); }
+            handle.allow = f ? f.getAttribute('allow') : '';
+            handle.embedSrc = f ? f.getAttribute('src') : '';
+          } catch (e) {}
+        }, 300);
         setTimeout(() => give(false), o.selftest ? 30000 : 9000);
       });
     },
@@ -216,17 +284,43 @@
   /* Used by NOVA_SELFTEST=trailer: mount one known video id and report whether
      it actually reached a playing state, with YouTube's error code if it did
      not. Nothing else in the app calls this. */
-  Trailer.selfTest = async function (host, videoId) {
+  Trailer.selfTest = async function (host, videoId, videoId2) {
+    const first = await this._selfOne(host, videoId);
+    let second = null;
+    if (videoId2) {
+      const h2 = document.createElement('div');
+      h2.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:360px;z-index:99998;background:#000';
+      document.body.appendChild(h2);
+      second = await this._selfOne(h2, videoId2);
+      try { h2.remove(); } catch (e) {}
+    }
+    first.second = second;
+    return first;
+  };
+
+  Trailer._selfOne = async function (host, videoId) {
     this.ytError = null;
     const handle = { host, item: { name: 'selftest' }, node: null, player: null, ytError: null };
     const yt = await loadYT().then(() => 'loaded').catch((e) => (e && e.message) || 'failed');
     if (yt !== 'loaded') return { playing: false, state: null, time: null, error: null, stage: 'script-' + yt };
     const ok = await this._youtube(handle, videoId, { muted: true, controls: false, standalone: true, selftest: true });
     const p = handle.player;
-    let state = null, time = null;
+    let state = null, time = null, frac = null, dur = null;
     try { state = p && p.getPlayerState ? p.getPlayerState() : null; } catch (e) {}
     try { time = p && p.getCurrentTime ? p.getCurrentTime() : null; } catch (e) {}
-    return { playing: !!ok, state, time, error: handle.ytError, stage: ok ? 'playing' : 'player', states: handle.states || [], iframes: document.querySelectorAll('iframe').length };
+    try { frac = p && p.getVideoLoadedFraction ? p.getVideoLoadedFraction() : null; } catch (e) {}
+    try { dur = p && p.getDuration ? p.getDuration() : null; } catch (e) {}
+    if (handle.poll) clearInterval(handle.poll);
+    return {
+      playing: !!ok, state, time, error: handle.ytError, stage: ok ? 'playing' : 'player',
+      states: handle.states || [], iframes: document.querySelectorAll('iframe').length,
+      box: handle.box || null, boxAtPlay: handle.boxAtPlay || null,
+      fraction: frac == null ? null : +Number(frac).toFixed(2), duration: dur == null ? null : Math.round(Number(dur)),
+      samples: (handle.samples || []).slice(0, 12),
+      pageOrigin: handle.pageOrigin, playerOrigin: handle.playerOrigin,
+      msgs: (window.__ytMsgs || 0) - (handle.msg0 || 0), allow: handle.allow || '',
+      embed: String(handle.embedSrc || '').replace(/^https?:\/\/[^/]+/, '')
+    };
   };
 
   window.Trailer = Trailer;

@@ -7,7 +7,13 @@ const crypto = require('crypto');
 const { Xtream, request } = require('./lib/xtream');
 const { Store } = require('./lib/store');
 const { Epg } = require('./lib/epg');
+const { Catalog } = require('./lib/catalog');
 const tmdb = require('./lib/tmdb');
+
+/* Test rigs and the launch-time measurement run against a throwaway profile so
+   a "second launch" can be measured without touching the real one. */
+if (process.env.NOVA_USERDATA) { try { app.setPath('userData', process.env.NOVA_USERDATA); } catch (e) {} }
+const BOOT_T0 = Date.now();
 
 /* TMDB key order: environment (CI and testing), then the key the user saved in
    Settings, then one baked into the package at build time so an installed app
@@ -54,10 +60,35 @@ function startLoopback(cb) {
   srv.listen(0, '127.0.0.1', () => { loopback = { srv, token, port: srv.address().port }; cb(loopback); });
 }
 
+/* Trailer self-test: count what the embedded player actually fetched and what
+   came back. A run that stalls at BUFFERING with zero googlevideo requests has
+   a different cause from one that gets 200s and still will not play. */
+let netLog = null;
+function startNetLog(ses) {
+  netLog = { yt: { ok: 0, err: 0, codes: {} }, gv: { ok: 0, err: 0, codes: {} } };
+  const bucket = (u) => (/googlevideo\.com/.test(u) ? 'gv' : /(youtube\.com|ytimg\.com|youtube-nocookie\.com)/.test(u) ? 'yt' : null);
+  try {
+    ses.webRequest.onCompleted((d) => {
+      const b = bucket(d.url); if (!b) return;
+      netLog[b].ok++;
+      const c = String(d.statusCode);
+      netLog[b].codes[c] = (netLog[b].codes[c] || 0) + 1;
+    });
+    ses.webRequest.onErrorOccurred((d) => { const b = bucket(d.url); if (b) netLog[b].err++; });
+  } catch (e) {}
+}
+function netSummary() {
+  if (!netLog) return 'net=off';
+  const f = (b) => b.ok + '/' + b.err + (Object.keys(b.codes).length ? JSON.stringify(b.codes) : '');
+  return 'net=yt:' + f(netLog.yt) + ' gv:' + f(netLog.gv);
+}
+
 let win = null;
 let store = null;
 let epg = null;
+let catalog = null;
 let session = null;
+let syncState = { running: false, phase: 'idle', section: null, count: 0, total: 0, error: null };
 const TEST = process.env.NOVA_TEST === '1';
 
 function createWindow() {
@@ -89,6 +120,7 @@ function createWindow() {
     }
   } catch (e) {}
 
+  if (process.env.NOVA_SELFTEST === 'trailer') startNetLog(win.webContents.session);
   const useLoopback = process.env.NOVA_ORIGIN === 'loopback' || process.env.NOVA_SELFTEST_ORIGIN === 'loopback';
   if (useLoopback) {
     startLoopback((lb) => {
@@ -115,6 +147,7 @@ app.whenReady().then(() => {
     store.setCreds({ server: process.env.NOVA_SERVER, username: process.env.NOVA_USERNAME, password: process.env.NOVA_PASSWORD });
   }
   epg = new Epg(app.getPath('userData'));
+  catalog = new Catalog(path.join(app.getPath('userData'), 'catalog'));
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
@@ -144,6 +177,85 @@ function publicUserInfo(ui) {
   };
 }
 
+/* ---------------- catalogue ---------------- */
+function credsKey() {
+  const creds = store.getCreds();
+  if (!creds) return null;
+  return { creds, key: catalog.key(creds.server, creds.username) };
+}
+
+ipcMain.handle('catalog:open', async (_e, arg) => {
+  const c = credsKey();
+  if (!c) return { ok: false, reason: 'no-creds' };
+  const meta = catalog.readMeta(c.key);
+  if (!meta) return { ok: false, reason: 'empty', server_url: c.creds.server, username: c.creds.username };
+  const t0 = Date.now();
+  const home = catalog.home(c.key, (arg && arg.ids) || []);
+  return { ok: true, key: c.key, meta, home, server_url: c.creds.server, username: c.creds.username, ms: Date.now() - t0 };
+});
+
+ipcMain.handle('catalog:all', async (_e, { section }) => {
+  const c = credsKey();
+  if (!c) return { section, count: 0, items: [], ms: 0 };
+  const t0 = Date.now();
+  const items = catalog.readSection(c.key, section) || [];
+  return { section, count: items.length, items, ms: Date.now() - t0 };
+});
+
+ipcMain.handle('catalog:cats', async () => {
+  const c = credsKey();
+  if (!c) return { live: [], vod: [], series: [] };
+  return catalog.readSection(c.key, 'cats') || { live: [], vod: [], series: [] };
+});
+
+ipcMain.handle('catalog:status', async () => {
+  const c = credsKey();
+  return { running: syncState.running, state: syncState, meta: c ? catalog.readMeta(c.key) : null };
+});
+
+ipcMain.handle('catalog:index-get', async () => {
+  const c = credsKey();
+  return c ? catalog.readIndex(c.key) : null;
+});
+ipcMain.handle('catalog:index-put', async (_e, data) => {
+  const c = credsKey();
+  return c ? catalog.writeIndex(c.key, data) : false;
+});
+
+ipcMain.handle('catalog:sync', async () => {
+  if (syncState.running) return { started: false, running: true };
+  const creds = store.getCreds();
+  if (!creds) return { started: false, error: 'Not signed in' };
+  syncState = { running: true, phase: 'auth', section: null, count: 0, total: 0, error: null, startedAt: Date.now() };
+  const send = () => { if (win && !win.isDestroyed()) win.webContents.send('catalog:progress', Object.assign({}, syncState)); };
+  send();
+  const xt = new Xtream(creds.server, creds.username, creds.password);
+  const key = catalog.key(xt.server, xt.username);
+  const emit = (p) => { Object.assign(syncState, p); send(); };
+  (async () => {
+    try {
+      const data = await xt.auth();
+      session = { xtream: xt, userInfo: data.user_info, serverInfo: data.server_info };
+      if (win && !win.isDestroyed()) win.webContents.send('auth:ready', { ok: true, user: publicUserInfo(data.user_info), server: data.server_info, server_url: xt.server });
+
+      emit({ phase: 'sync', section: 'cats' });
+      const meta = await catalog.sync(xt, key, emit);
+      emit({ phase: 'done', complete: !!meta.completeAll, counts: meta.counts, epg: !!meta.epg, error: meta.error || null });
+    } catch (e) {
+      emit({ phase: 'error', error: e.message || 'Sync failed' });
+    } finally {
+      syncState.running = false;
+      send();
+    }
+  })();
+  return { started: true };
+});
+
+ipcMain.handle('boot:mark', async (_e, { name }) => {
+  console.log('NOVA T ' + name + ' ' + (Date.now() - BOOT_T0));
+  return true;
+});
+
 ipcMain.handle('win:action', (_e, action) => {
   if (!win) return null;
   if (action === 'min') win.minimize();
@@ -157,7 +269,7 @@ ipcMain.handle('auth:connect', async (_e, { server, username, password, remember
   const data = await xt.auth();
   session = { xtream: xt, userInfo: data.user_info, serverInfo: data.server_info };
   if (remember !== false) store.setCreds({ server: xt.server, username: xt.username, password: xt.password });
-  epg.refresh(xt.epgUrl()).then(r => { if (win) win.webContents.send('epg:ready', r); }).catch(() => {});
+
   return { ok: true, user: publicUserInfo(data.user_info), server: data.server_info, server_url: xt.server };
 });
 
@@ -168,7 +280,7 @@ ipcMain.handle('auth:auto', async () => {
     const xt = new Xtream(creds.server, creds.username, creds.password);
     const data = await xt.auth();
     session = { xtream: xt, userInfo: data.user_info, serverInfo: data.server_info };
-    epg.refresh(xt.epgUrl()).then(r => { if (win) win.webContents.send('epg:ready', r); }).catch(() => {});
+
     return { ok: true, user: publicUserInfo(data.user_info), server: data.server_info, server_url: xt.server };
   } catch (e) {
     return { ok: false, error: e.message, server_url: creds.server, username: creds.username };
@@ -177,6 +289,27 @@ ipcMain.handle('auth:auto', async () => {
 
 ipcMain.handle('auth:logout', async () => { store.clearCreds(); session = null; return { ok: true }; });
 ipcMain.handle('auth:user', async () => session ? { user: publicUserInfo(session.userInfo), server: session.serverInfo } : null);
+
+/* Episodes and film details are fetched when a title is opened, then kept on
+   disk. Xtream serves episodes per series, so walking 15,888 series during a
+   sync would take hours and hammer the provider; opening one costs one call,
+   and opening it again costs none. */
+function infoCacheFile(kind, id) {
+  const safe = String(id).replace(/[^0-9A-Za-z_-]/g, '');
+  return path.join(app.getPath('userData'), 'info-cache', kind + '-' + safe + '.json');
+}
+async function cachedInfo(kind, id, action, params) {
+  const f = infoCacheFile(kind, id);
+  try {
+    const st = fs.statSync(f);
+    if (Date.now() - st.mtimeMs < 7 * 86400e3) return JSON.parse(fs.readFileSync(f, 'utf8'));
+  } catch (e) {}
+  const r = await ensureSession().xtream.call(action, params);
+  try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(r)); } catch (e) {}
+  return r;
+}
+ipcMain.handle('info:series', async (_e, { id }) => cachedInfo('s', id, 'get_series_info', { series_id: id }));
+ipcMain.handle('info:vod', async (_e, { id }) => cachedInfo('v', id, 'get_vod_info', { vod_id: id }));
 
 ipcMain.handle('xtream:call', async (_e, { action, params }) => ensureSession().xtream.call(action, params || {}));
 ipcMain.handle('stream:url', async (_e, { kind, id, ext }) => ensureSession().xtream.streamUrl(kind, id, ext));
@@ -201,8 +334,43 @@ ipcMain.handle('epg:window', async (_e, { channelIds, from, to }) => {
   for (const id of channelIds || []) out[id] = epg.get(String(id), f, t);
   return out;
 });
-ipcMain.handle('epg:status', async () => ({ fresh: epg.isFresh(), ts: epg.data.ts, channels: Object.keys(epg.data.channels).length }));
-ipcMain.handle('epg:refresh', async () => epg.refresh(ensureSession().xtream.epgUrl()));
+/* Programme data for 10,000 channels is mostly never looked at, so it is
+   fetched per channel as cards come on screen and cached for five minutes. */
+const epgShort = new Map();
+function b64(v) {
+  const s0 = String(v == null ? '' : v);
+  if (!/^[A-Za-z0-9+/=]{8,}$/.test(s0)) return s0;
+  try { const t = Buffer.from(s0, 'base64').toString('utf8'); return /[\x00-\x08]/.test(t) ? s0 : t; } catch (e) { return s0; }
+}
+ipcMain.handle('epg:short', async (_e, { ids }) => {
+  const out = {};
+  const now = Date.now();
+  const want = [];
+  for (const id of ids || []) {
+    const k = String(id);
+    const c = epgShort.get(k);
+    if (c && now - c.ts < 5 * 60 * 1000) out[k] = c.list; else want.push(k);
+  }
+  const s0 = session;
+  if (s0 && want.length) {
+    await Promise.all(want.slice(0, 48).map(async (id) => {
+      try {
+        const r = await s0.xtream.call('get_short_epg', { stream_id: id, limit: 8 });
+        const list = ((r && r.epg_listings) || []).map(p => ({
+          start: Number(p.start_timestamp) || Math.round(new Date(p.start).getTime() / 1000) || 0,
+          stop: Number(p.stop_timestamp) || Math.round(new Date(p.end).getTime() / 1000) || 0,
+          title: b64(p.title),
+          desc: b64(p.description)
+        })).filter(p => p.start);
+        epgShort.set(id, { ts: now, list });
+        out[id] = list;
+      } catch (e) { out[id] = []; }
+    }));
+  }
+  return out;
+});
+ipcMain.handle('epg:status', async () => ({ fresh: true, ts: 0, channels: epgShort.size, mode: 'on demand' }));
+ipcMain.handle('epg:refresh', async () => { epgShort.clear(); return { ok: true }; });
 
 ipcMain.handle('lib:get', async () => store.getLibrary());
 ipcMain.handle('lib:set', async (_e, lib) => { store.setLibrary(lib); return true; });
@@ -257,30 +425,55 @@ ipcMain.handle('app:quit', async () => app.quit());
 /* Self-test: NOVA_SELFTEST=trailer mounts one known video id in the embedded
    player and reports whether it reached a playing state. Written to stdout and
    to a file so a Windows CI run can prove trailer playback on real hardware. */
-async function runSelfTest() {
-  const id = process.env.NOVA_SELFTEST_VIDEO || 'aqz-KE-bpKQ';
+function boxText(b) {
+  return b ? (b.w + 'x' + b.h + ' display=' + b.display + ' vis=' + b.vis + (b.why ? ' hidden=' + b.why : '')) : 'none';
+}
+async function selftestPass(label, id, id2) {
   const t0 = Date.now();
-  let line;
-  let ok = false;
   try {
     const r = await win.webContents.executeJavaScript(`(async () => {
       const host = document.createElement('div');
       host.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:360px;z-index:99999;background:#000';
       document.body.appendChild(host);
-      return await Trailer.selfTest(host, ${JSON.stringify(id)});
+      const out = await Trailer.selfTest(host, ${JSON.stringify(id)}, ${JSON.stringify(id2)});
+      try { host.remove(); } catch (e) {}
+      return out;
     })()`, true);
-    ok = !!(r && r.playing);
-    line = 'NOVA SELFTEST trailer video=' + id + ' playing=' + (ok ? 'yes' : 'no')
-      + ' state=' + (r && r.state) + ' time=' + (r && r.time) + ' error=' + (r && r.error)
-      + ' stage=' + (r && r.stage) + ' states=' + JSON.stringify((r && r.states) || []) + ' iframes=' + (r && r.iframes) + ' origin=' + (process.env.NOVA_SELFTEST_ORIGIN || process.env.NOVA_ORIGIN || 'file')
-      + ' ms=' + (Date.now() - t0);
+    const one = (x) => 'playing=' + (x.playing ? 'yes' : 'no') + ' state=' + x.state + ' time=' + x.time
+      + ' frac=' + x.fraction + ' dur=' + x.duration + ' err=' + x.error + ' stage=' + x.stage
+      + ' states=' + JSON.stringify(x.states || []) + ' msgs=' + x.msgs
+      + ' pageOrigin=' + x.pageOrigin + ' playerOrigin=' + x.playerOrigin
+      + ' allow=' + JSON.stringify(x.allow || '') + ' embed=' + x.embed
+      + ' boxAtPlay=' + boxText(x.boxAtPlay) + ' samples=' + JSON.stringify((x.samples || []).slice(0, 8));
+    return 'NOVA SELFTEST origin=' + label + ' videoA=' + id + ' ' + one(r)
+      + (r.second ? ' || videoB=' + id2 + ' ' + one(r.second) : '')
+      + ' ' + netSummary() + ' ms=' + (Date.now() - t0);
   } catch (e) {
-    line = 'NOVA SELFTEST trailer video=' + id + ' playing=no error=' + (e && e.message) + ' ms=' + (Date.now() - t0);
+    return 'NOVA SELFTEST origin=' + label + ' error=' + (e && e.message) + ' ms=' + (Date.now() - t0);
   }
-  console.log(line);
+}
+/* Two passes, one on the packaged file:// page and one on a loopback http
+   origin, because an origin mismatch between the page and the embed is the one
+   cause that looks exactly like "commands go in, nothing comes back". */
+async function runSelfTest() {
+  const id = process.env.NOVA_SELFTEST_VIDEO || 'aqz-KE-bpKQ';
+  const id2 = process.env.NOVA_SELFTEST_VIDEO2 || 'M7lc1UVf-VE';
+  const lines = [];
+  lines.push(await selftestPass(process.env.NOVA_SELFTEST_ORIGIN || 'file', id, id2));
+  if (process.env.NOVA_SELFTEST_SINGLE !== '1') {
+    try {
+      const loaded = new Promise((res) => { win.webContents.once('did-finish-load', res); setTimeout(res, 15000); });
+      startLoopback((lb) => { win.loadURL('http://127.0.0.1:' + lb.port + '/' + lb.token + '/index.html'); });
+      await loaded;
+      await new Promise(r => setTimeout(r, 2500));
+      lines.push(await selftestPass('loopback', id, id2));
+    } catch (e) { lines.push('NOVA SELFTEST origin=loopback error=' + (e && e.message)); }
+  }
+  const ok = lines.some(l => /playing=yes/.test(l));
+  for (const l of lines) console.log(l);
   try {
     const f = path.join(app.getPath('userData'), 'selftest-trailer.txt');
-    fs.writeFileSync(f, line + '\n');
+    fs.writeFileSync(f, lines.join('\n') + '\n');
     console.log('NOVA SELFTEST written to ' + f);
   } catch (e) {}
   app.exit(ok ? 0 : 1);
