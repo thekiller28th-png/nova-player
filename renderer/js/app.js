@@ -465,6 +465,9 @@
       if (this.el) return this.el;
       const el = document.createElement('div');
       el.className = 'ph';
+      /* The panel reads top to bottom as artwork with the title over it, the
+         round action row, a line of meta badges, the genres as plain text and
+         a still from the title under that. */
       el.innerHTML = `<div class="ph-art"><div class="ph-title"><b></b><span></span></div></div>
         <div class="ph-bar">
           <button class="ph-btn ph-play" data-ph="play" title="Play">${ICONS.play}</button>
@@ -474,8 +477,9 @@
           <span class="ph-badge"><span class="ph-badge-t">Still frame</span></span>
           <button class="ph-btn ph-more" data-ph="open" title="More info">${ICONS.chevR}</button>
         </div>
-        <div class="ph-meta"><span class="ph-score"></span><span class="ph-genre"></span></div>
-        <div class="ph-name"></div>`;
+        <div class="ph-meta"></div>
+        <div class="ph-genres"></div>
+        <div class="ph-still"></div>`;
       document.body.appendChild(el);
       el.addEventListener('mouseenter', () => clearTimeout(this.hideT));
       el.addEventListener('mouseleave', () => this.hide());
@@ -497,10 +501,28 @@
       el.querySelector('.ph-title b').textContent = item.name || '';
       const year = item.year || (item.released ? String(item.released).slice(0, 4) : '');
       el.querySelector('.ph-title span').textContent = year || (item.kind === 'series' ? 'Series' : item.kind === 'live' ? 'Live' : 'Film');
-      el.querySelector('.ph-name').textContent = item.name || '';
+      /* Badges carry only what the provider actually sends: his server has no
+         age rating and no audio descriptor, so those slots are absent rather
+         than filled with a guess. */
+      const kindWord = item.kind === 'series' ? 'Series' : item.kind === 'live' ? 'Live' : 'Film';
       const score = Number(item.rating) || 0;
-      el.querySelector('.ph-score').textContent = score ? score.toFixed(1) + ' rating' : '';
-      el.querySelector('.ph-genre').textContent = item.genre || (item.kind === 'live' ? 'Live channel' : '');
+      const badges = [{ t: kindWord }];
+      if (year) badges.push({ t: String(year) });
+      if (score) badges.push({ t: score.toFixed(1), score: true });
+      const dur = item.duration || item.runtime || item.episode_run_time || '';
+      if (dur) badges.push({ t: String(dur) });
+      const quality = item.quality || item.resolution || '';
+      if (quality) badges.push({ t: String(quality).toUpperCase() });
+      if (item.audio) badges.push({ t: String(item.audio) });
+      el.querySelector('.ph-meta').innerHTML = badges.map((b) => `<span${b.score ? ' class="ph-score"' : ''}>${esc(b.t)}</span>`).join('<i></i>');
+      const genres = String(item.genre || '').split(/[,/|]/).map((g) => g.trim()).filter(Boolean).slice(0, 3);
+      el.querySelector('.ph-genres').innerHTML = genres.length
+        ? genres.map((g) => `<span>${esc(g)}</span>`).join('')
+        : `<span>${esc(item.kind === 'live' ? 'Live channel' : kindWord)}</span>`;
+      const still = item.backdrop || item.art || '';
+      const stillEl = el.querySelector('.ph-still');
+      stillEl.style.backgroundImage = still ? `url("${still}")` : '';
+      stillEl.classList.toggle('empty', !still);
       const fav = el.querySelector('[data-ph="fav"]');
       const on = App.isFav(item);
       fav.innerHTML = on ? ICONS.check : ICONS.plus;

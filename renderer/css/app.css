@@ -436,11 +436,17 @@ button{background:none;border:0;cursor:pointer}
 .ph-badge::before{content:'';width:5px;height:5px;border-radius:50%;background:rgba(255,255,255,.45)}
 .ph.playing .ph-badge{color:#f3d6a6;border-color:rgba(226,178,115,.42)}
 .ph.playing .ph-badge::before{background:var(--accent)}
-.ph-meta{display:flex;align-items:center;gap:8px;padding:2px 14px 0;font-size:10.5px;color:rgba(255,255,255,.62)}
+.ph-meta{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:1px 14px 0;font-size:10.5px;color:rgba(255,255,255,.68)}
+.ph-meta i{width:3px;height:3px;border-radius:50%;background:rgba(255,255,255,.32);display:inline-block}
 .ph-score{color:#8ee08e;font-weight:600}
-.ph-score:empty{display:none}
-.ph-genre:empty{display:none}
-.ph-name{padding:5px 14px 12px;font-size:13px;font-weight:600;color:#fff}
+.ph-genres{display:flex;flex-wrap:wrap;gap:12px;padding:7px 14px 0;font-size:10.5px;color:rgba(255,255,255,.82)}
+.ph-genres span{position:relative}
+.ph-genres span + span::before{content:'';position:absolute;left:-7px;top:50%;width:3px;height:3px;border-radius:50%;background:rgba(255,255,255,.3);transform:translateY(-50%)}
+.ph-still{height:96px;margin:9px 0 0;background:#0d1219 center/cover no-repeat;border-top:1px solid rgba(255,255,255,.07)}
+.ph-still.empty{display:none}
+/* The title sits over the artwork only until a preview starts, then the frame
+   is the subject and the type comes off it. */
+.ph.playing .ph-title{opacity:0;transition:opacity .25s ease}
 
 /* The way back sits on the left, where a back control belongs. Closing the
    sheet and going back are the same thing here, so there is no X. */
