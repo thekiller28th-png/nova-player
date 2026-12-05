@@ -73,7 +73,7 @@
 .t10-num{position:absolute;left:0;top:0;width:152px;height:196px;display:flex;align-items:center;justify-content:flex-end;
   font-family:'Space Grotesk',sans-serif;font-weight:800;font-size:174px;line-height:.72;letter-spacing:-.06em;
   z-index:2;pointer-events:none;
-  background:linear-gradient(180deg,#FBF0DA 0%,#F1D7A9 52%,rgba(224,176,110,.85) 88%,rgba(224,176,110,.25) 100%);
+  background:linear-gradient(180deg,#FBF0DA 0%,#F1D7A9 52%,rgba(224,176,110,.88) 88%,rgba(224,176,110,.5) 100%);
   -webkit-background-clip:text;background-clip:text;color:transparent}
 .t10-card::after{content:'';position:absolute;left:104px;top:0;width:104px;height:196px;z-index:1;pointer-events:none;
   background:linear-gradient(90deg,rgba(0,0,0,.45) 0%,rgba(0,0,0,.28) 55%,rgba(0,0,0,0) 100%)}
