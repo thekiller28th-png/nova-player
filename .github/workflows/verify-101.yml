@@ -105,7 +105,7 @@ jobs:
           $dst = Join-Path $env:GITHUB_WORKSPACE 'out3'
           New-Item -ItemType Directory -Force $dst | Out-Null
           if (Test-Path C:\probe\out3) { Copy-Item -Recurse -Force C:\probe\out3\* $dst }
-          $res = Join-Path $env:APPDATA 'nova-player\resources\tmdb-key.txt'
+          $res = Join-Path (Join-Path $env:LOCALAPPDATA 'Programs') 'nova-player\resources\tmdb-key.txt'
           if (Test-Path $res) {
             "installed key file: present, $((Get-Item $res).Length) bytes" | Out-File -Append -Encoding utf8 (Join-Path $dst 'results.txt')
           } else {

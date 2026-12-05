@@ -54,6 +54,8 @@ public class Ui3 {
     Abs(x, y, 0x0002u); Thread.Sleep(80);
     Abs(x, y, 0x0004u); Thread.Sleep(140);
   }
+  public static void Press(int x, int y) { Abs(x, y, 0x0002u); Thread.Sleep(90); }
+  public static void Release(int x, int y) { Abs(x, y, 0x0004u); Thread.Sleep(90); }
   public static void Down(ushort vk) { INPUT[] a = new INPUT[1]; a[0].type = 1; a[0].ki.wVk = vk; SendInput(1, a, SZ); Thread.Sleep(40); }
   public static void Up(ushort vk) { INPUT[] a = new INPUT[1]; a[0].type = 1; a[0].ki.wVk = vk; a[0].ki.dwFlags = 2; SendInput(1, a, SZ); Thread.Sleep(40); }
   public static void Wheel(int delta) {
@@ -295,34 +297,60 @@ try {
       Say ("player open {0}; opened in {1} ms; back button css {2}" -f $st3.playerOpen, $w3.ms, ($st3.rects.plBack -join ','))
       Shot 'player_101'
 
-      # ---- back button hit area: 5 px outside the drawn circle ------------
+      # ---- back button hit area, measured off the drawn circle ------------
+      # Coordinates are computed from a window rect read at the moment of each
+      # click. An earlier version reused a rect captured before the window was
+      # resized and moved, which put every "outside" click a few pixels inside
+      # the button and made the result meaningless.
+      function Px-Outside([double]$off) {
+        $r = Get-WinRect
+        $st = Get-State
+        $b = $st.rects.plBack
+        if ($null -eq $b) { return $null }
+        $x = [int]($r.L + $script:bx + [double]$b[0] + [double]$b[2] + $off)
+        $y = [int]($r.T + $script:by + [double]$b[1] + [double]$b[3] / 2)
+        return @{ X = $x; Y = $y; Rect = $r; Btn = $b }
+      }
       $b = $st3.rects.plBack
       if ($b) {
-        $cx = [int]($r0.L + $script:bx + [double]$b[0] + [double]$b[2] / 2)
-        $cy = [int]($r0.T + $script:by + [double]$b[1] + [double]$b[3] / 2)
-        $right = [int]($r0.L + $script:bx + [double]$b[0] + [double]$b[2])
-        $bottom = [int]($r0.T + $script:by + [double]$b[1] + [double]$b[3])
-        [Ui3]::Click($right + 5, $cy)
-        Start-Sleep -Milliseconds 2200
-        $s4 = Get-State
-        Say ("back button, 5 px outside the circle (right edge + 5): player still open {0}" -f $s4.playerOpen)
-        if (-not $s4.playerOpen) { Say 'the player closed from a click outside the drawn circle' }
-
-        # and 9 px outside, which should be past the new 6 px ring
-        $pp2 = Px-Point $s4.rects.detailPlay
-        if ($pp2) {
-          [Ui3]::Click($pp2.X, $pp2.Y)
-          $w4 = Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
-          Start-Sleep -Milliseconds 1500
-          [Ui3]::Click($right + 9, $cy)
+        Say ("back button drawn box css {0}; window now {1}" -f ($b -join ','), (RectStr (Get-WinRect)))
+        foreach ($off in @(2, 5, 7, 9)) {
+          $pt = Px-Outside $off
+          if ($null -eq $pt) { Say ("back button, +{0} px: no back button on screen" -f $off); continue }
+          [Ui3]::Click($pt.X, $pt.Y)
           Start-Sleep -Milliseconds 2200
-          $s5 = Get-State
-          Say ("back button, 9 px outside the circle: player still open {0}" -f $s5.playerOpen)
-          if ($s5.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1500 }
+          $sx = Get-State
+          Say ("back button, +{0} px outside the drawn circle: clicked screen {1},{2} (window {3}); player still open {4}" -f $off, $pt.X, $pt.Y, (RectStr $pt.Rect), $sx.playerOpen)
+          if ($sx.playerOpen) {
+            # it did not close: does a drag from that same point move the window?
+            $before = Get-WinRect
+            [Ui3]::Press($pt.X, $pt.Y); Start-Sleep -Milliseconds 150
+            [Ui3]::MoveTo($pt.X + 35, $pt.Y + 20); Start-Sleep -Milliseconds 150
+            [Ui3]::MoveTo($pt.X + 70, $pt.Y + 40); Start-Sleep -Milliseconds 200
+            [Ui3]::Release($pt.X + 70, $pt.Y + 40); Start-Sleep -Milliseconds 700
+            $after = Get-WinRect
+            Say ("  drag from that point: window {0} -> {1} (moved {2} px)" -f (RectStr $before), (RectStr $after), ([Math]::Abs($after.L - $before.L) + [Math]::Abs($after.T - $before.T)))
+            if (($after.L -ne $before.L) -or ($after.T -ne $before.T)) {
+              [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, $before.L, $before.T, $before.W, $before.H, 0x0004 -bor 0x0010)
+              Start-Sleep -Milliseconds 800
+            }
+          } else {
+            # it closed: reopen the player from the detail sheet for the next offset
+            $pp2 = Px-Point (Get-State).rects.detailPlay
+            if ($pp2) {
+              [Ui3]::Click($pp2.X, $pp2.Y)
+              [void](Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+              Start-Sleep -Milliseconds 2500
+            } else {
+              Say ("  no play button left on screen to reopen the player; stopping the offsets here")
+              break
+            }
+          }
         }
+        $sf = Get-State
+        if ($sf.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1500 }
       }
     } else { Say 'no play button in the detail sheet' }
-  } else { Say 'no More info button on the hero' }
 
   Say '--- app boot marks ---'
   if (Test-Path (Join-Path $out 'marks.log')) { Get-Content (Join-Path $out 'marks.log') | ForEach-Object { Say $_ } }
