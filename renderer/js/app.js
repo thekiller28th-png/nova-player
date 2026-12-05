@@ -661,12 +661,20 @@
     place(el, r) {
       const margin = 12;
       const ph = el.offsetHeight || 381;
+      /* The clamp boundary is the space under the top bar, not the window edge:
+         a panel clamped to y=0 draws over the nav and the search field, which
+         reads as a floating fragment rather than a panel attached to a card. */
+      const bar = document.querySelector('.topbar');
+      const barBottom = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+      const floor = Math.max(margin, Math.round(barBottom) + margin);
+      const ceil = window.innerHeight - ph - margin;
       const belowRoom = window.innerHeight - (r.top - 6) - margin;
       let top;
       if (belowRoom >= ph) top = r.top - 6;
       else top = r.top + r.height - ph + 6;                 /* flip above the card */
-      top = Math.min(top, window.innerHeight - ph - margin);
-      top = Math.max(margin, top);
+      top = Math.min(top, ceil);
+      top = Math.max(floor, top);
+      if (ceil < floor) top = floor;                        /* taller than the band: keep the header clear */
       const width = el.offsetWidth || 338;
       const left = Math.max(margin, Math.min(r.left - 10, window.innerWidth - width - margin));
       el.style.left = Math.round(left) + 'px';
