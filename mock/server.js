@@ -192,7 +192,13 @@ const server = http.createServer((req, res) => {
     }
     if (name === 'master.m3u8' || /\.m3u8$/.test(name)) return serveFile(req, res, path.join(HLS, name.endsWith('.m3u8') && name !== 'master.m3u8' ? name : 'master.m3u8'));
     if (name.endsWith('.ts')) return serveFile(req, res, path.join(HLS, name), 'video/mp2t');
-    if (name.endsWith('.mp4') || name.endsWith('.mkv')) return serveFile(req, res, path.join(MEDIA, 'movie.mp4'), 'video/mp4');
+    if (name.endsWith('.mp4') || name.endsWith('.mkv')) {
+      /* a named file wins, so a test can ask for a specific shape (4:3, or a
+         stream with non-square pixels) instead of the one default clip */
+      const named = path.join(MEDIA, path.basename(name));
+      if (fs.existsSync(named)) return serveFile(req, res, named, 'video/mp4');
+      return serveFile(req, res, path.join(MEDIA, 'movie.mp4'), 'video/mp4');
+    }
     if (name.endsWith('.srt')) return serveFile(req, res, path.join(MEDIA, 'en.srt'), 'text/plain; charset=utf-8');
     res.writeHead(404); return res.end();
   }

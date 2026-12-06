@@ -72,6 +72,7 @@
             <span class="pl-time" id="pl-time">${isLive ? '' : '0:00 / 0:00'}</span>
             <span class="pl-live" id="pl-live" style="${isLive ? '' : 'display:none'}"><i></i>LIVE</span>
             <span class="spacer"></span>
+            <button class="pl-ar" id="pl-ar" title="Aspect ratio (R)"><span class="lbl" id="pl-ar-lbl">Auto</span></button>
             <span class="pl-time" id="pl-quality"></span>
             <button class="pl-btn stroke ctl icon ghost" id="pl-pip" title="Picture in picture"><span class="ct">${ICONS.grid}</span></button>
             <button class="pl-btn stroke ctl icon ghost" id="pl-audio" title="Audio track"><span class="ct">${ICONS.audio}</span></button>
@@ -104,6 +105,8 @@
       volBox.addEventListener('mouseleave', () => volBox.classList.remove('open'));
       volRange.addEventListener('input', () => this.setVolume(Number(volRange.value) / 100));
       volRange.addEventListener('focus', () => volBox.classList.add('open'));
+      $('#pl-ar', host).onclick = () => { this.cycleAspect(1); showUI(); };
+      this.applyAspect(this.aspectNow());
       $('#pl-full', host).onclick = () => this.fullscreen();
       /* Keep the bar behaving the same in and out of fullscreen: the controls
          still hide on idle, and the button still says what it will do. */
@@ -169,6 +172,7 @@
           case 'f': this.fullscreen(); break;
           case 'c': this.menu('subs'); break;
           case 'a': this.menu('audio'); break;
+          case 'r': this.cycleAspect(e.shiftKey ? -1 : 1); break;
           case 'Escape': if (document.fullscreenElement) document.exitFullscreen(); else this.close(); break;
         }
         showUI();
@@ -432,6 +436,45 @@
         App.toast('Next: ' + n.name);
         setTimeout(() => this.play(n), 600);
       }
+    },
+
+    /* Aspect ratio. Auto is the only mode that reads the stream: the video
+       element reports the picture's own size and pixel aspect, and contain fits
+       that frame without distortion. 16:9 and 4:3 fit the picture inside that
+       frame; Fill stretches it to the window and Zoom crops it, both on purpose;
+       Original draws it at its own pixel size. */
+    ASPECTS: ['auto', '16x9', '4x3', 'fill', 'zoom', 'orig'],
+    ASPECT_LABEL: { auto: 'Auto', '16x9': '16:9', '4x3': '4:3', fill: 'Fill', zoom: 'Zoom', orig: 'Original' },
+
+    aspectNow() {
+      const a = App.settings.aspect;
+      return this.ASPECTS.indexOf(a) >= 0 ? a : 'auto';
+    },
+
+    applyAspect(mode) {
+      const host = this.host();
+      const m = this.ASPECTS.indexOf(mode) >= 0 ? mode : 'auto';
+      this.ASPECTS.forEach((x) => host.classList.remove('ar-' + x));
+      host.classList.add('ar-' + m);
+      App.settings.aspect = m;
+      const lbl = $('#pl-ar-lbl', host);
+      if (lbl) lbl.textContent = this.ASPECT_LABEL[m];
+      const b = $('#pl-ar', host);
+      if (b) b.title = 'Aspect ratio: ' + this.ASPECT_LABEL[m] + ' (R)';
+      return m;
+    },
+
+    setAspect(mode) {
+      const m = this.applyAspect(mode);
+      try { API.setSettings({ aspect: m }).catch(() => {}); } catch (e) {}
+      return m;
+    },
+
+    cycleAspect(dir) {
+      const cur = this.aspectNow();
+      const i = this.ASPECTS.indexOf(cur);
+      const n = this.ASPECTS.length;
+      return this.setAspect(this.ASPECTS[(i + (dir < 0 ? n - 1 : 1)) % n]);
     },
 
     /* Fullscreen is the player element, not the window: the window keeps its

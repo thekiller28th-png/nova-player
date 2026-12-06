@@ -654,3 +654,22 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
 .v15 .pbtns .ctl.play svg{transform:translate(-.38px,-.52px)}
 /* the play disc is the one lit control in the bar */
 .v15 .pbtns .ctl.play{box-shadow:var(--disc-glow)}
+/* ---------- aspect ratio ----------
+   Auto reads the stream: the element's own frame and pixel aspect, fitted
+   without distortion. 16:9 and 4:3 fit the picture inside that frame; Fill
+   stretches it to the window and Zoom crops it, both deliberately; Original
+   draws at the stream's own pixel size, centred, and the window crops it when
+   it is bigger. */
+.v15 #player #pl-video{object-fit:contain}
+.v15 #player.ar-fill #pl-video{object-fit:fill}
+.v15 #player.ar-zoom #pl-video{object-fit:cover}
+.v15 #player.ar-orig #pl-video{width:auto;height:auto;max-width:none;max-height:none;
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+.v15 #player.ar-16x9 #pl-video,.v15 #player.ar-4x3 #pl-video{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);object-fit:contain}
+.v15 #player.ar-16x9 #pl-video{width:min(100vw,177.7778vh);height:min(100vh,56.25vw)}
+.v15 #player.ar-4x3 #pl-video{width:min(100vw,133.3333vh);height:min(100vh,75vw)}
+/* the control sits with the time readouts, not with the round glyph buttons */
+.v15 .pbtns .pl-ar{height:24px;padding:0 8px;border-radius:6px;background:none;border:1px solid transparent;
+  color:rgba(251,242,220,.72);font:inherit;font-size:9px;letter-spacing:.14em;text-transform:uppercase;cursor:pointer}
+.v15 .pbtns .pl-ar:hover{color:var(--p-ink);border-color:var(--sec-line)}
