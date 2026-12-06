@@ -55,13 +55,29 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'npm install failed' }
           node scripts\build-trending.js
           if (-not (Test-Path lib\data\trending.json)) { throw 'the trending generator wrote nothing' }
-          npx electron-builder --win nsis --x64 --publish never
+          npx electron-builder --win nsis portable --x64 --publish never
           if ($LASTEXITCODE -ne 0) { throw 'electron-builder failed' }
           $setup = Get-ChildItem "dist\Cinema-Setup-$ver.exe" -ErrorAction SilentlyContinue
           if (-not $setup) { throw "no dist\Cinema-Setup-$ver.exe produced; dist holds: $((Get-ChildItem dist | Select-Object -ExpandProperty Name) -join ', ')" }
+          $portable = Get-ChildItem "dist\Cinema-Portable-$ver.exe" -ErrorAction SilentlyContinue
+          if (-not $portable) { throw "no dist\Cinema-Portable-$ver.exe produced; a release carries both" }
           $h = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower()
+          $hp = (Get-FileHash $portable.FullName -Algorithm SHA256).Hash.ToLower()
           "installer: $($setup.Name) $($setup.Length) bytes sha256 $h" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+          "portable: $($portable.Name) $($portable.Length) bytes sha256 $hp" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+          # The trending snapshot has to be inside the packaged app, not just in
+          # the tree it was built from. This check used to live in the redundant
+          # push build; it is here now so one run proves the build and the gate.
+          $asar = Join-Path $PWD 'dist\win-unpacked\resources\app.asar'
+          if (-not (Test-Path $asar)) { throw 'app.asar missing from the built app' }
+          $out = node -e "const asar=require('@electron/asar');const fs=require('fs'),os=require('os'),path=require('path');const d=fs.mkdtempSync(path.join(os.tmpdir(),'asar-'));asar.extractAll(process.argv[1],d);const j=JSON.parse(fs.readFileSync(path.join(d,'lib','data','trending.json'),'utf8'));console.log(j.entries.length+'|'+j.source+'|'+j.region);" $asar
+          if ($LASTEXITCODE -ne 0) { throw 'lib/data/trending.json is not inside the packaged app' }
+          $parts = $out -split '\|'
+          "packaged trending snapshot: $($parts[0]) entries, source $($parts[1]), region $($parts[2])" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+          if ([int]$parts[0] -lt 100) { throw "the packaged snapshot has only $($parts[0]) entries" }
           Write-Output "installer $($setup.Name) $($setup.Length) bytes sha256 $h"
+          Write-Output "portable $($portable.Name) $($portable.Length) bytes sha256 $hp"
+          Write-Output "packaged trending snapshot: $($parts[0]) entries"
 
       - name: Install 1.0.0 first, then the new build over it
         shell: pwsh
@@ -165,3 +181,16 @@ jobs:
             out3/**
             app/dist/*-Setup-*.exe
           if-no-files-found: warn
+
+      # What the release publishes, and only from a run that passed every gate.
+      # The publish workflow downloads this by run id and fails loudly when it is
+      # not there, rather than rebuilding: one Windows run per candidate.
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          retention-days: 1
+          name: cinema-installer
+          path: |
+            app/dist/*-Setup-*.exe
+            app/dist/*-Portable-*.exe
+          if-no-files-found: error

@@ -1,0 +1,67 @@
+name: publish
+# Publishes the installer a green verify-build run already produced, by
+# downloading that run's artifact. This is why it is not the old windows
+# workflow: that one rebuilt the tag on Windows, which was a second billed
+# Windows run per candidate, and it published whatever the source said at
+# publish time rather than the binary the gate actually measured.
+# Free Linux minutes, and it fails loudly rather than rebuilding when the
+# artifact is not there.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to create or update the release on (e.g. v1.2.3)'
+        required: true
+      run_id:
+        description: 'The verify-build run id that passed every gate'
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: publish-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download the installer the gate approved
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if ! gh run download "$RUN_ID" --repo "${{ github.repository }}" --name cinema-installer --dir dist; then
+            echo "::error::run $RUN_ID has no cinema-installer artifact. It is uploaded only by a verify-build run that passed every gate, so nothing was published and nothing was rebuilt."
+            exit 1
+          fi
+          ls -l dist
+          setup=$(ls dist/*-Setup-*.exe 2>/dev/null | head -1 || true)
+          portable=$(ls dist/*-Portable-*.exe 2>/dev/null | head -1 || true)
+          if [ -z "$setup" ] || [ -z "$portable" ]; then
+            echo "::error::the artifact does not hold both the Setup and the Portable. Nothing was published."
+            exit 1
+          fi
+          sha256sum "$setup" "$portable"
+          echo "SETUP=$setup" >> "$GITHUB_ENV"
+          echo "PORTABLE=$portable" >> "$GITHUB_ENV"
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          notes="Windows build, unsigned. SmartScreen will ask: click More info, then Run anyway. Where a trailer cannot be played, the app shows a silent preview instead."
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$SETUP" "$PORTABLE" --repo "${{ github.repository }}" --clobber
+            echo "updated the release $TAG with the gated build"
+          else
+            gh release create "$TAG" "$SETUP" "$PORTABLE" --repo "${{ github.repository }}" --title "Cinema $TAG" --notes "$notes"
+            echo "created the release $TAG with the gated build"
+          fi
