@@ -239,6 +239,7 @@
        budget; the renderer only paints what comes back and asks again as the
        walk continues. */
     trailerGallery: (req) => nova.trailerGallery(req),
+    trailerGalleryPrefetch: (req) => nova.trailerGalleryPrefetch(req),
     trailerSeasons: (req) => nova.trailerSeasons(req),
     trailerVideo: (req) => nova.trailerVideo(req),
     trailerYoutube: (item) => nova.trailerYoutube(item),

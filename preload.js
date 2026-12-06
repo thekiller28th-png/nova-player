@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('nova', {
   trailerResolve: (item) => ipcRenderer.invoke('trailer:resolve', item),
   trailerResolveRefresh: (item) => ipcRenderer.invoke('trailer:resolve-refresh', item),
   trailerGallery: (req) => ipcRenderer.invoke('trailer:gallery', req),
+  trailerGalleryPrefetch: (req) => ipcRenderer.invoke('trailer:gallery-prefetch', req),
   trailerSeasons: (req) => ipcRenderer.invoke('trailer:seasons', req),
   trailerVideo: (req) => ipcRenderer.invoke('trailer:video', req),
   trailerYoutube: (item) => ipcRenderer.invoke('trailer:youtube', item),

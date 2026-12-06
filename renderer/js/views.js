@@ -1149,6 +1149,18 @@
   }
 
   /* ---------------- detail ---------------- */
+  /* The picker is opened from a sheet, so the page it needs is fetched when the
+     sheet opens - one title, never a shelf, never a hover. Nothing awaits it. */
+  function prefetchTrailerGallery(item, info) {
+    try {
+      const tconst = (item && item.tconst) || '';
+      const name = (info && info.name) || (item && item.name) || '';
+      const year = Number((info && (info.released || info.year)) || (item && item.year) || 0) || 0;
+      if (!tconst && !name) return;
+      if (API.trailerGalleryPrefetch) API.trailerGalleryPrefetch({ tconst: tconst, name: name, year: year });
+    } catch (e) { /* an optimisation that fails is not an error the viewer sees */ }
+  }
+
   const Detail = {
     async open(kind, id) {
       if (window.UI && UI.App && UI.App.record) UI.App.record({ type: 'detail', key: kind + ':' + id, kind: kind, id: id });
@@ -1210,6 +1222,7 @@
       drawLogo(host.querySelector('.detail-head h1'), item, 'sheet');
       loadCast(host, item, info);
       loadMore(host, item, info);
+      prefetchTrailerGallery(item, info);
     },
 
     async series(host, id) {
@@ -1255,6 +1268,7 @@
       drawLogo(host.querySelector('.detail-head h1'), item, 'sheet');
       loadCast(host, item, info);
       loadMore(host, item, info);
+      prefetchTrailerGallery(item, info);
       const seasonDd = host.querySelector('[data-dd-season]');
       if (seasonDd && window.DD && seasons.length) {
         DD.mount(seasonDd, {

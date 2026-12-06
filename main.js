@@ -90,21 +90,43 @@ let imdbWarmStarted = false;
    viewer is doing something: the warm-up waits for the player and the sheets to
    be closed, and gives up rather than compete. */
 async function appIsBusy(win) {
+  /* Unfocused is the best moment there is: nothing he is looking at can stutter. */
+  try { if (!win.isFocused()) return false; } catch (e) {}
   try {
     return await win.webContents.executeJavaScript(
-      "!!document.querySelector('.player:not(.hidden)') || !!document.querySelector('.pl-picker:not([hidden])') || !!document.querySelector('#detail:not(.hidden)')",
+      "!!document.querySelector('.player:not(.hidden)')" +
+      " || !!document.querySelector('.pl-picker:not([hidden])')" +
+      " || !!document.querySelector('#detail:not(.hidden)')" +
+      /* A grid being scrolled or a card being hovered is exactly when a pegged
+         core would be felt, so any input in the last few seconds counts as busy. */
+      " || (Date.now() - (window.__novaLastInput || 0) < 5000)",
       true
     );
   } catch (e) { return false; }
 }
 
+/* Quiet tracking, injected once into the app page: the renderer's own listeners
+   see mouse, wheel, scroll, keys and touch, which the main process cannot. */
+function trackQuiet(win) {
+  try {
+    win.webContents.executeJavaScript(
+      "(() => { if (window.__novaQuiet) return true; window.__novaQuiet = true;" +
+      " window.__novaLastInput = Date.now();" +
+      " const bump = () => { window.__novaLastInput = Date.now(); };" +
+      " ['mousemove','wheel','scroll','keydown','pointerdown','touchstart'].forEach((e) =>" +
+      " window.addEventListener(e, bump, { passive: true, capture: true })); return true; })()",
+      true
+    ).catch(() => {});
+  } catch (e) {}
+}
+
 async function warmImdbSession(win) {
   if (imdbWarmStarted) return;
-  for (let wait = 0; wait < 3; wait++) {
+  for (let wait = 0; wait < 6; wait++) {
     if (!win || win.isDestroyed()) return;
     if (!(await appIsBusy(win))) break;
-    if (wait === 2) return;                 /* busy three times: leave it */
-    await new Promise((r) => setTimeout(r, 30000));
+    if (wait === 5) return;                 /* busy every time: leave it for this launch */
+    await new Promise((r) => setTimeout(r, 20000));
   }
   if (imdbWarmStarted) return;
   imdbWarmStarted = true;
@@ -325,6 +347,7 @@ function createWindow() {
      calls; nothing the viewer is looking at waits on this, and a failure here
      is never surfaced. */
   win.webContents.once('did-finish-load', () => {
+    trackQuiet(win);
     setTimeout(() => { warmImdbSession(win); }, 10000);
   });
 
@@ -1022,6 +1045,24 @@ function galleryAnswer(showTconst, nodes, complete, stop, extra) {
   }, extra || {}));
   return Object.assign({ ok: true, tconst: showTconst, complete: complete, stop: stop || null, more: !complete }, gallery);
 }
+
+/* The picker is opened from a sheet the viewer has been looking at for seconds,
+   so the page it needs is fetched when the sheet opens. One title, never a shelf
+   and never a hover. Nothing awaits it and a failure is invisible. */
+ipcMain.handle('trailer:gallery-prefetch', async (_e, req) => {
+  const r = req || {};
+  let show = String(r.tconst || '');
+  if (!/^tt\d+$/.test(show)) {
+    if (!r.name) return { ok: false };
+    try { show = await imdb.findTconst(r.name, r.year || 0, 4000, 2); } catch (e) { show = ''; }
+  }
+  if (!/^tt\d+$/.test(show)) return { ok: false, reason: 'no-match' };
+  try {
+    if (G.loadCache({ dir: galleryDir, tconst: show }).usable) return { ok: true, cached: true, tconst: show };
+    await imdb.galleryPropsFor(show, { deadlineMs: 15000 });
+  } catch (e) { return { ok: false, reason: 'error', tconst: show }; }
+  return { ok: true, tconst: show };
+});
 
 ipcMain.handle('trailer:gallery', async (_e, req) => {
   const r = req || {};
