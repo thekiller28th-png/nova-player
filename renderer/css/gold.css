@@ -222,7 +222,11 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
 .poster-art::after{background:linear-gradient(to top,rgba(11,8,4,.62),transparent 45%)}
 .poster-cap{padding:7px 2px 0;color:rgba(251,242,220,.90)}
 .poster-cap b{font-family:'Playfair Display','Amiri',serif;font-size:11px;font-weight:400;line-height:18px;height:18px}
-.poster-cap span{font-size:8px;letter-spacing:.2em;color:rgba(251,242,220,.34);margin-top:3px;text-transform:uppercase}
+.poster-cap span{font-size:8px;letter-spacing:.2em;color:rgba(251,242,220,.34);margin-top:3px;text-transform:uppercase;
+  /* One line, ellipsised like the title above it. Unclamped, a long year/rating
+     line wraps and grows the caption from 40px to 70px inside a card that stays
+     292px, so the text spills over whatever is below it. */
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .poster-cap b.ar,.cap .t.ar{font-family:'Amiri','Noto Naskh Arabic',serif;font-size:13px;font-weight:400;line-height:18px}
 /* Arabic text everywhere: Amiri first, Noto Naskh Arabic behind it, so no Arabic
    glyph can ever fall through to a Latin face that has none. */
