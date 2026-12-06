@@ -1,0 +1,28 @@
+/* ===== TOPBAR SPACING - 1000x600 =====
+   Explicit gaps so the wordmark, the nav, the search field, the account pill
+   and the window controls never crowd. A layout fix, not a restyle: every
+   number is the spec's, verbatim, mapped to this app's class names
+   (.field -> .searchbox, .pill -> .account, .wc -> .wctl). */
+
+@media (max-width:1120px){
+  .topbar{
+    height:60px;
+    padding:0 16px 0 30px;
+    gap:0;
+    align-items:center;
+  }
+
+  /* the wordmark is a logotype, not a nav item: it gets the widest gap in the bar */
+  .topbar .brand{ margin-right:44px; }
+
+  /* nav sits as one block, then a clear break before the field */
+  .topbar nav{ gap:17px; margin-right:28px; }
+
+  /* the field gives up width first, and gives up the shortcut chip before that */
+  .topbar .searchbox{ width:200px; min-width:0; margin-right:24px; }
+  .topbar .searchbox kbd{ display:none; }
+
+  .topbar .account{ margin-right:18px; }
+  .topbar .avatar{ margin-right:16px; }
+  .topbar .wctl{ margin-left:0; }
+}
