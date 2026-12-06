@@ -454,10 +454,9 @@
          configuration the screens are built with, and leaving `dropdown` out
          here is what turned the control back into a chip row on the first
          pick. */
-      const cfg = name === 'live' ? { title: 'Live TV', cats: 'liveCats', items: 'live', unit: 'channels', dropdown: true }
-        : name === 'movies' ? { title: 'Movies', cats: 'vodCats', items: 'vod', unit: 'films', dropdown: true }
-          : { title: 'Series', cats: 'seriesCats', items: 'series', unit: 'shows', dropdown: true };
-      Views.listScreen(name, cfg);
+      /* one config, owned by the view: the copy that lived here is what turned
+         the control back into a chip row on the first pick once already */
+      Views.listScreen(name);
       Views.bindEpgFor(document.getElementById('view-' + name));
       return;
     }

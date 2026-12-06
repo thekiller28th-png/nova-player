@@ -792,6 +792,35 @@
       <div class="row">${items.map(i => posterCard(i)).join('')}</div></section>`;
   }
 
+  /* ---------------- the two-pane screen (Movies, Series) ----------------
+     Genres down the left, posters filling the rest, no viewer: the spec's
+     two-pane layout. The genre column is his own categories in his own order
+     with All first and Recently added under it, each row carrying the count it
+     holds, which is the number the dropdown could never show. */
+  function catCounts(items) {
+    const m = new Map();
+    for (const i of items) { const k = String(i.catId); m.set(k, (m.get(k) || 0) + 1); }
+    return m;
+  }
+  function paneShell(name, cfg, st) {
+    const c = catCounts(st.items);
+    const row = (v, label, n) => `<button class="cat-row${String(st.cur || '') === String(v) ? ' on' : ''}" data-cat="${name}:${esc(v)}">${esc(label)}<span class="n">${n.toLocaleString()}</span></button>`;
+    const rows = [row('', 'All', st.items.length)]
+      .concat(st.recentOn ? [row(RECENT, 'Recently added', st.items.length)] : [])
+      .concat(st.cats.map((x) => row(x.id, x.name, c.get(String(x.id)) || 0)));
+    const sort = st.isRecent ? 'Newest first' : st.cur ? 'Category' : 'All';
+    return `<div class="panes panes-2">
+      <aside class="cat-pane">
+        <div class="pane-head">Genres <span class="n">${st.cats.length}</span></div>
+        <div class="cat-list">${rows.join('')}</div>
+      </aside>
+      <section class="grid-pane">
+        <div class="pane-head-lg"><h1>${esc(cfg.title)}</h1><span class="unit">${st.filtered.length.toLocaleString()} ${st.unit}</span><span class="sort">${sort}</span></div>
+        <div id="${name}-body">${st.items.length ? '' : emptyState('Nothing here yet', 'Pick another genre, or your provider has none in this one.')}</div>
+      </section>
+    </div>`;
+  }
+
   /* ---------------- category list screens ---------------- */
   /* "Recently added" is a sort, not a category: his provider's categories are
      the only categories. A row's own date is `added`. The provider sends no
@@ -802,7 +831,15 @@
      carries a date, because a control that cannot order anything is a lie. */
   const RECENT = '__recent';
   const rowDate = (i) => (Number(i.added) || 0) || (Number(i.lastModified) || 0);
-  function listScreen(name, cfg) { listScreenInto(view(name), name, cfg); }
+  /* One config per list view, in one place. The panes rework needed the same
+     configuration from two callers (the view itself and a category click), and
+     two copies had already drifted apart once. */
+  const LIST_CFG = {
+    movies: { title: 'Movies', cats: 'vodCats', items: 'vod', unit: 'films', panes: true },
+    series: { title: 'Series', cats: 'seriesCats', items: 'series', unit: 'shows', panes: true },
+    live: { title: 'Live TV', cats: 'liveCats', items: 'live', unit: 'channels', type: 'channel', dropdown: true }
+  };
+  function listScreen(name, cfg) { listScreenInto(view(name), name, cfg || LIST_CFG[name]); }
   function listScreenInto(v, name, cfg) {
     const cats = App.data[cfg.cats] || [];
     const items = App.data[cfg.items] || [];
@@ -824,8 +861,11 @@
        way to order the whole section, not one of them. */
     const dd = cfg.dropdown ? `<span class="dd cat-dd" data-dd-cat="${name}"></span>` : '';
     const chips = cfg.dropdown ? '' : `<div class="chips"><button class="chip-btn ${cur ? '' : 'on'}" data-cat="${name}:">All</button>${cats.map(c => `<button class="chip-btn ${String(cur) === String(c.id) ? 'on' : ''}" data-cat="${name}:${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>`;
-    v.innerHTML = `
-      <div class="page-head"><div><div class="title-row"><h1>${esc(cfg.title)}</h1>${dd}</div><div class="sub">${filtered.length.toLocaleString()} ${filtered.length === 1 ? cfg.unit.replace(/s$/, '') : cfg.unit}${isRecent ? ', newest first' : cur ? ' in this category' : ' on your server'}</div></div>
+    const unit = filtered.length === 1 ? cfg.unit.replace(/s$/, '') : cfg.unit;
+    v.innerHTML = cfg.panes
+      ? paneShell(name, cfg, { cats, items, cur, filtered, isRecent, recentOn, unit })
+      : `
+      <div class="page-head"><div><div class="title-row"><h1>${esc(cfg.title)}</h1>${dd}</div><div class="sub">${filtered.length.toLocaleString()} ${unit}${isRecent ? ', newest first' : cur ? ' in this category' : ' on your server'}</div></div>
       ${cfg.type === 'channel' ? '' : `<div class="seg"><button class="ctl icon on" data-layout="${name}:grid"><span class="ct">${ICONS.grid}</span></button><button class="ctl icon" data-layout="${name}:list"><span class="ct">${ICONS.list}</span></button></div>`}</div>
       ${chips}
       <div id="${name}-body">${items.length ? '' : emptyState('Nothing here yet', 'Pick another category, or your provider has none in this one.')}</div>`;
@@ -859,7 +899,10 @@
     const vg = Virtual.grid(host, items, channel
       ? { card: (c) => channelCard(c), minW: 228, gapX: 14, gapY: 14, fixedH: 176, ratio: 0, capH: 0,
           afterPaint: debounce(() => bindEpgFor(host), 220) }
-      : { card: (i) => posterCard(i), minW: 172, gapX: 16, gapY: 22, capH: 46 });
+      /* the pane grid is the spec's six columns at 1920: 139k, where k is 1.8
+         on the big window and 1.0 on the narrow one, so the tile count follows
+         the same one variable the pane widths do */
+      : { card: (i) => posterCard(i), minW: cfg.panes ? Math.round(122 * (window.innerWidth >= 1440 ? 1.8 : 1)) : 172, gapX: 16, gapY: 22, capH: 46 });
     host._vg = vg;
     host._items = items;
     host._shown = () => vg.shown();
@@ -951,7 +994,7 @@
       v.innerHTML = `<div class="page-head"><div><h1>Movies</h1><div class="sub">Loading${n ? ' ' + n.toLocaleString() + ' films' : ''}...</div></div></div>${skelRow(8)}`;
       await App.ensure('vod');
     }
-    listScreen('movies', { title: 'Movies', cats: 'vodCats', items: 'vod', unit: 'films', dropdown: true });
+    listScreen('movies');
   }
   async function series() {
     const v = view('series');
@@ -959,7 +1002,7 @@
       v.innerHTML = `<div class="page-head"><div><h1>Series</h1><div class="sub">Loading...</div></div></div>${skelRow(8)}`;
       await App.ensure('series');
     }
-    listScreen('series', { title: 'Series', cats: 'seriesCats', items: 'series', unit: 'shows', dropdown: true });
+    listScreen('series');
   }
 
   /* ---------------- epg fill ---------------- */
