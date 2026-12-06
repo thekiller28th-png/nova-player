@@ -709,3 +709,12 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
    arrives only --hero-air changes. */
 .v15{--hero-air:8px}
 .v15 #view-home .hero + .shelf .shelf-head{margin-top:var(--hero-air)}
+
+/* ---------- the chips in the player's control row ----------
+   Each one is sized by its own label, with the same padding on both sides and
+   the height of the round controls beside it, so a longer word widens its chip
+   instead of pressing against the edge of a fixed box. */
+.v15 .pbtns .pl-ar{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 12px;height:38px;min-width:0;flex:0 0 auto}
+.v15 .pbtns .pl-ar .lbl{white-space:nowrap;line-height:1}
+.v15 .pbtns .pl-ar .ar-ic{margin-right:0}
+.v15 .pbtns .pl-time{display:inline-flex;align-items:center;height:38px;padding:0 12px;white-space:nowrap;border-radius:6px;flex:0 0 auto}
