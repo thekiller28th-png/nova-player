@@ -1,50 +1,59 @@
-/* ===== WINDOW CONTROLS - OPTION 3, BARE GLYPHS =====
-   His pick, rendered and approved. Glyph only: no container, no border, no
-   fill, no radius, no shadow. Two size blocks - 1920x1080, then the 1000x600
-   scale under the app's small breakpoint. Every number is the spec's, verbatim.
+/* ===== WINDOW CONTROLS - ONE CONVENTIONAL SET =====
+   The set he approved, landed from wc-set-676dfed9.css. Bar, square, X. One
+   stroke, one optical size, one centre line, flat ends, square corners. No
+   container, no border, no plate.
 
-   Selectors carry .t10 because sys.css paints .t10 .ctl.icon:not(.pri) with the
-   glass surface at four classes. This file loads after it and matches class for
-   class, so source order decides and the glyphs stay bare. The group class in
-   this app is .wctl (the spec's .wc is the same element). */
+   Selector mapping only, because the board was drawn on a page with different
+   class names: the spec's .wc is this app's .wctl, and the marks hang off the
+   .ct span the buttons already carry, with the svg hidden. Every rule also
+   carries .t10 so it outranks sys.css's glass surface class for class, the same
+   way the previous set had to.
 
-.t10 .topbar .wctl{gap:4px;background:none;border:0;box-shadow:none}
+   One app-side line the board does not need: the bar carries a 1px bottom
+   border inside its 60px, so flex centring leaves the group half a pixel high.
+   The half-pixel nudge below puts the group back on the bar's own centre line,
+   which is the measured 4.00/4.00 insets at 1920 and 13.00/13.00 at 1000. */
 
-/* the bar carries a 1px bottom border inside its 60px, so flex centring leaves
-   the group half a pixel high. This puts it back on the bar's own centre line,
-   so the top and bottom insets match exactly. */
-.t10 .topbar .wctl{position:relative;top:.5px}
+.t10 .topbar .wctl{flex:0 0 auto;gap:4px;background:none;border:0;box-shadow:none;position:relative;top:.5px}
 
 .t10 .topbar .wctl .ctl.icon{
-  width:52px; height:52px; padding:0; margin:0;
-  background:none; background-image:none; border:0; border-color:transparent; border-radius:0;
-  box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none;
-  color:rgba(255,246,233,.46);
-  display:inline-flex; align-items:center; justify-content:center;
-  cursor:pointer;
-  transition:color 130ms cubic-bezier(.22,.61,.36,1), transform 130ms cubic-bezier(.22,.61,.36,1);
+  position:relative;flex:0 0 auto;width:52px;height:52px;padding:0;margin:0;border-radius:0;
+  display:inline-flex;align-items:center;justify-content:center;
+  color:rgba(251,242,220,.92);cursor:pointer;
+  transition:color 130ms cubic-bezier(.22,.61,.36,1)}
+.t10 .topbar .wctl .ctl.icon:not(.pri){background:none;background-image:none;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.t10 .topbar .wctl .ctl::before{content:none}   /* app.css's -3px hit overlay would overlap the 4px gaps now that the boxes are the real targets */
+.t10 .topbar .wctl .ctl.icon svg{display:none}
+.t10 .topbar .wctl .ctl.icon .ct{position:absolute;inset:0}
+.t10 .topbar .wctl .ctl.icon .ct::before,.t10 .topbar .wctl .ctl.icon .ct::after{
+  content:'';position:absolute;background:currentColor}
+/* minimise: 14 x 2 bar, flat ends */
+.t10 .topbar .wctl .ctl:nth-child(1) .ct::before{left:19px;top:25px;width:14px;height:2px}
+/* maximise: 14 x 14 square, 2px ring, square corners */
+.t10 .topbar .wctl .ctl:nth-child(2) .ct::before{left:19px;top:19px;width:14px;height:14px;
+  background:none;box-shadow:inset 0 0 0 2px currentColor}
+/* close: two 19.8 x 2 arms at 45 deg, 14.1 x 14.1 visual, flat ends */
+.t10 .topbar .wctl .ctl.close .ct::before,.t10 .topbar .wctl .ctl.close .ct::after{
+  left:16.1px;top:25px;width:19.8px;height:2px}
+.t10 .topbar .wctl .ctl.close .ct::before{transform:rotate(45deg)}
+.t10 .topbar .wctl .ctl.close .ct::after{transform:rotate(-45deg)}
+.t10 .topbar .wctl .ctl.icon:not(.pri):hover,.t10 .topbar .wctl .ctl.icon:not(.pri).st-h{color:#E2A25A}
+.t10 .topbar .wctl .ctl.icon.close:not(.pri):hover,.t10 .topbar .wctl .ctl.icon.close:not(.pri).st-h{color:#E06A55}
+.t10 .topbar .wctl .ctl.icon:not(.pri):active,.t10 .topbar .wctl .ctl.icon:not(.pri).st-a{color:#C99354}
+.t10 .topbar .wctl .ctl.icon.close:not(.pri):active,.t10 .topbar .wctl .ctl.icon.close:not(.pri).st-a{color:#B94E3C}
+.t10 .topbar .wctl .ctl.icon:focus-visible{outline:2px solid rgba(226,162,90,.75);outline-offset:-6px}
+/* the board's placement at the big size: group right edge 60 in from the window
+   edge, 34 clear of the avatar. Both live here so the app's own bar padding is
+   untouched; the small block already sets its own 16/16. */
+@media (min-width:1121px){
+  .t10 .topbar .wctl{margin-left:18px;margin-right:44px}
 }
-.t10 .topbar .wctl .ctl.icon svg{width:20px; height:20px; stroke-width:1.35}
-
-.t10 .topbar .wctl .ctl.icon:hover,
-.t10 .topbar .wctl .ctl.icon.st-h{ color:#E8B472; background:none; box-shadow:none; transform:none; }
-
-.t10 .topbar .wctl .ctl.icon:active,
-.t10 .topbar .wctl .ctl.icon.st-a{ color:#C99354; background:none; box-shadow:none; transform:translateY(1px); }
-
-.t10 .topbar .wctl .ctl.icon.close:hover,
-.t10 .topbar .wctl .ctl.icon.close.st-h{ color:#E06A55; background:none; box-shadow:none; transform:none; }
-
-.t10 .topbar .wctl .ctl.icon.close:active,
-.t10 .topbar .wctl .ctl.icon.close.st-a{ color:#B94E3C; background:none; box-shadow:none; }
-
-.t10 .topbar .wctl .ctl.icon:focus-visible{ outline:2px solid rgba(226,162,90,.75); outline-offset:-6px; }
-
-/* the hit box is the drawn box, square and invisible */
-.t10 .topbar .wctl .ctl::before{ content:''; position:absolute; inset:0; }
-
-@media (max-width:1120px){
-  .t10 .topbar .wctl .ctl.icon{ width:34px; height:34px; }
-  .t10 .topbar .wctl .ctl.icon svg{ width:13px; height:13px; stroke-width:1.35; }
-  .t10 .topbar .wctl .ctl.icon:focus-visible{ outline-offset:-4px; }
+@media (max-width:1279px){
+  .t10 .topbar .wctl .ctl.icon{width:34px;height:34px;flex:0 0 auto}
+  .t10 .topbar .wctl .ctl:nth-child(1) .ct::before{left:12px;top:16.5px;width:10px;height:2px}
+  .t10 .topbar .wctl .ctl:nth-child(2) .ct::before{left:12px;top:12.5px;width:10px;height:10px;
+    box-shadow:inset 0 0 0 2px currentColor}
+  .t10 .topbar .wctl .ctl.close .ct::before,.t10 .topbar .wctl .ctl.close .ct::after{
+    left:9.93px;top:16.5px;width:14.14px;height:2px}
+  .t10 .topbar .wctl .ctl.icon:focus-visible{outline-offset:-4px}
 }
