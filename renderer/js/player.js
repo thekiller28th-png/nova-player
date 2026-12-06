@@ -691,7 +691,14 @@
         '<button class="btn ctl ghost pk-confirm-go"><span class="ct"><span class="lbl">Open on IMDb</span></span></button>' +
         '<button class="btn ctl ghost pk-confirm-no"><span class="ct"><span class="lbl">Cancel</span></span></button>';
       p.appendChild(box);
-      const close = () => { try { box.remove(); } catch (e) {} };
+      /* The panel is waiting on him now, not on the network: a header still
+         saying "Looking for trailers" would read as work in progress. */
+      const states = [...p.querySelectorAll('.pk-state')];
+      states.forEach((el) => { el.dataset.wasDisplay = el.style.display; el.style.display = 'none'; });
+      const close = () => {
+        try { box.remove(); } catch (e) {}
+        states.forEach((el) => { el.style.display = el.dataset.wasDisplay || ''; });
+      };
       box.querySelector('.pk-confirm-no').onclick = close;
       box.querySelector('.pk-confirm-go').onclick = () => { close(); API.openExternal(url); };
     },
