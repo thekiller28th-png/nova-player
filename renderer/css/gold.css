@@ -790,6 +790,11 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
   .v15 .pl-top .pl-title #pl-time{font-size:14px;margin-top:6px}
   .v15 .pl-controls .pl-btn.pri{width:28px;height:28px}
   .v15 .pl-controls .pl-btn.pri svg{width:14px;height:14px}
+  /* the aspect pill and the time chip are pinned at 38 for the big bar; inside
+     this block the controls are 28, and a 38 pill beside a 28 button is the
+     10px mismatch the gate reads. Both come down to 28 with their neighbours. */
+  .v15 .pl-controls .pl-ar{height:28px}
+  .v15 .pl-controls .pl-time{height:28px}
 }
 
 /* ---------- the billboard's still ----------
