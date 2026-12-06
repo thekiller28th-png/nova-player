@@ -386,7 +386,9 @@
     const duration = (info && info.duration) || '';
     const genres = (info && info.genre) || item.genre || '';
     const hasBackdrop = !!(item.backdrop || (info && info.backdrop));
-    if (backdrop) art.innerHTML = `<img src="${esc(backdrop)}" alt="" onerror="this.remove()"${hasBackdrop ? '' : ' class="ambient"'}>`;
+    /* The arch's matte is a real element: the approved hero clips the still
+       inside a 2px rim, so the image sits in .matte, not straight in the frame. */
+    if (backdrop) art.innerHTML = `<div class="matte"><img src="${esc(backdrop)}" alt="" onerror="this.remove()"${hasBackdrop ? '' : ' class="ambient"'}></div>`;
     /* No wide art from the provider means the poster is standing in for one.
        Stretched across a 1900px hero a poster is what "blurry billboard" looks
        like, so it is used only as a soft wash underneath, and a real backdrop
@@ -430,10 +432,15 @@
     const durTxt = fmtRuntime(duration); if (durTxt) meta.push(`<span>${esc(durTxt)}</span>`);
     if (genres) meta.push(`<span>${esc(String(genres).split(',')[0])}</span>`);
     meta.push('<span class="chip">HD</span>');
+    /* The approved block is a label with a rule running to the copy column's
+       right edge, then the meta row, its own hairline, the description and the
+       button row. The classes here are the app's; hero-arch.css maps the
+       approved selectors onto them. */
     $('.hero-body', v).innerHTML = `
-      <div class="eyebrow">${item.kind === 'series' ? 'Series' : 'Featured film'}${genres ? ' · ' + esc(String(genres).split(',')[0]) : ''}</div>
+      <div class="eyebrow"><b>${item.kind === 'series' ? 'Series' : 'Featured film'}${genres ? ' · ' + esc(String(genres).split(',')[0]) : ''}</b></div>
       <h1>${heroTitle(item.name)}</h1>
       <div class="meta">${meta.join('<i></i>')}</div>
+      <div class="rule"></div>
       ${plot ? `<p class="syn">${esc(plot)}</p>` : ''}
       <div class="cta">
         <button class="btn ctl pri" data-open="${esc(item.kind)}" data-id="${esc(item.id)}"><span class="ct">${ICONS.play}<span class="lbl">Play</span></span></button>
@@ -723,7 +730,7 @@
       ${recents.length ? `<section class="shelf"><div class="shelf-head"><h2>Recently watched</h2></div><div class="channels-row">${recents.map(c => channelCard(c)).join('')}</div></section>` : ''}
       ${favs.length ? `<section class="shelf"><div class="shelf-head"><h2>Your channels</h2><span class="more" data-goto="favs">My list</span></div><div class="channels-row">${favs.map(c => channelCard(c)).join('')}</div></section>` : ''}
       <div id="live-list"></div>
-      ${epg ? `<section class="shelf" id="later"><div class="shelf-head"><h2>Later tonight</h2><span class="more">Coming up on your channels</span></div><div class="row" id="later-row"></div></section>` : ''}`;
+      ${epg ? `<section class="shelf" id="later" hidden><div class="shelf-head"><h2>Later tonight</h2><span class="more">Coming up on your channels</span></div><div class="row" id="later-row"></div></section>` : ''}`;
     const holder = document.createElement('div');
     holder.id = 'live-holder';
     $('#live-list', v).appendChild(holder);
@@ -763,7 +770,8 @@
 
   async function fillLater(v) {
     const row = $('#later-row', v);
-    if (!row) return;
+    const sec = $('#later', v);
+    if (!row || !sec) return;
     const now = Math.floor(Date.now() / 1000);
     const chans = (App.data.live || []).slice(0, 16);
     let win = {};
@@ -772,7 +780,11 @@
     for (const c of chans) for (const p of (win[c.id] || [])) if (p.start > now + 900) items.push({ p, c });
     items.sort((a, b) => a.p.start - b.p.start);
     const pick = items.slice(0, 12);
-    if (!pick.length) { row.innerHTML = emptyState('No guide data', 'Your provider did not send programme data for these channels.'); return; }
+    /* No later programmes means no shelf. An empty shelf with an apology in it
+       is still a shelf, and it promises something the guide does not have. The
+       section is rendered hidden and only revealed here, so it never flashes. */
+    if (!pick.length) { sec.remove(); return; }
+    sec.hidden = false;
     row.innerHTML = pick.map(({ p, c }) => `<div class="later-card" data-open="live" data-id="${esc(c.id)}">
       <div class="later-time">${fmtClock(new Date(p.start * 1000))}</div>
       <div class="later-txt"><b>${esc(p.title || 'No programme data')}</b><span>${esc(c.name)}</span></div></div>`).join('');

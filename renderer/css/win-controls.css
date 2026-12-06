@@ -10,6 +10,11 @@
 
 .t10 .topbar .wctl{gap:4px;background:none;border:0;box-shadow:none}
 
+/* the bar carries a 1px bottom border inside its 60px, so flex centring leaves
+   the group half a pixel high. This puts it back on the bar's own centre line,
+   so the top and bottom insets match exactly. */
+.t10 .topbar .wctl{position:relative;top:.5px}
+
 .t10 .topbar .wctl .ctl.icon{
   width:52px; height:52px; padding:0; margin:0;
   background:none; background-image:none; border:0; border-color:transparent; border-radius:0;

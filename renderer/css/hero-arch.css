@@ -1,0 +1,103 @@
+/* ===== HERO - ARCHED BILLBOARD, HEAVY COPY =====
+   APPROVED DESIGN, landed from hero-arch-big-1920.css (md5
+   efab3b54bd64499ce5d3f5f139710f96) and hero-arch-big-1000.css (md5
+   00843189a2933a55a1b0b9ef82bf43a9). Every value is theirs, verbatim.
+
+   Selector mapping only, because the approved renders were taken on the style
+   page and this app's hero uses different class names:
+     .hero .copy   -> .hero .hero-body   (the copy column)
+     .hero .frame  -> .hero .hero-art    (the arched still)
+     .hero .kicker -> .hero .eyebrow     (the FEATURED FILM label)
+     .hero .btns   -> .hero .cta         (the button row)
+   .matte is a real element inside .hero-art, added to the markup, and .rule is
+   a real element between the meta row and the description.
+
+   The approved files also carry the style page's shell (html/body at a fixed
+   size, .topbar 104, .field, .pill, .wc, .row, .cards, .thumb, .cap). None of
+   that is landed: those class names are not this app's, and the app's own shell
+   is already measured. Only the hero block is taken.
+
+   Colours for the label, meta row, rule and buttons come from the app's base
+   sheets, exactly as in the approved pair; this file sets structure and size. */
+
+/* ---- component structure: label, meta row, rule, buttons ----
+   Colour comes from the app's base sheets (gold.css / .ctl); this file sets
+   only structure and the hero's own sizes, so deleting h2-19.css changes nothing. */
+.hero .eyebrow{display:flex;align-items:center;gap:9px}
+.hero .eyebrow b{font-weight:500;text-transform:uppercase}
+.hero .eyebrow i{flex:1;height:1px}
+.hero .meta{display:flex;align-items:center;text-transform:uppercase}
+.hero .rule{height:1px}
+.hero .cta{display:flex;align-items:center}
+
+/* 2 shaped billboard, arched top */
+.hero{height:300px}
+.hero-inner{align-items:center;gap:30px}
+.hero .hero-art{flex:0 0 470px;width:470px;height:276px;padding:0;border:0;background:none;box-shadow:none;
+  position:relative;clip-path:path('M0.0,276.0 L0.0,138.0 C0.0,46.9 136.3,0.0 235.0,0.0 C333.7,0.0 470.0,46.9 470.0,138.0 L470.0,276.0 Z');z-index:1;
+  filter:drop-shadow(0 26px 44px rgba(0,0,0,.75))}
+.hero .hero-art::before{content:'';position:absolute;inset:0;z-index:0;
+  background:linear-gradient(150deg,#F0DCA6 0%,#C39C50 22%,#6E5122 52%,#C9A65C 78%,#5A4318 100%)}
+.hero .hero-art .matte{position:absolute;inset:2px;width:auto;height:auto;z-index:1;
+  clip-path:path('M0.0,272.0 L0.0,136.0 C0.0,46.2 135.1,0.0 233.0,0.0 C330.9,0.0 466.0,46.2 466.0,136.0 L466.0,272.0 Z');overflow:hidden;
+  box-shadow:inset 0 0 30px rgba(0,0,0,.45)}
+.hero .hero-art img{object-position:50% 24%}
+.hero .hero-art .matte::after{background:linear-gradient(180deg,rgba(10,8,6,.28),rgba(10,8,6,0) 34%,rgba(10,8,6,.34) 100%);box-shadow:none}
+.hero .hero-art .badge{display:none}
+.hero .hero-body{width:420px}
+.hero h1{font-size:44px}
+
+
+
+
+/* ---- the app's own base, put back in line with the approved frame ----
+   Two rules the approved page did not need because its base sheet had no
+   equivalent: this app's .hero-art carried a 32px vertical margin from the
+   flex layout, which would shift an absolutely placed frame, and its still was
+   positioned as a direct child. The still now lives inside .matte, so it takes
+   its box from .matte. Values are the app's own geometry, not new design. */
+.hero .hero-art{margin:0}
+.hero .hero-art .matte img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 24%}
+
+/* ---- 1920 geometry and bleed ---- */
+/* ---- 1920 geometry and bleed ---- */
+/* 2 arched billboard at 1920x1080 - arch bleeds off the right edge, base on the shelf line */
+
+.hero{height:692px;position:relative}
+.hero .hero-body{position:absolute;left:60px;top:6px;height:688px;width:660px;padding-bottom:32px;display:flex;flex-direction:column;justify-content:space-between}
+.hero .eyebrow{margin:0}
+.hero .eyebrow b{font-size:15px;letter-spacing:.34em}
+.hero h1{font-size:112px;line-height:1.0;text-wrap:balance;margin:0}
+.hero .meta{font-size:15px;margin:0;gap:11px;white-space:nowrap;letter-spacing:.01em}
+.hero .rule{margin:0}
+.hero .syn{font-size:23px;line-height:1.55;margin:0;width:640px}
+.hero .cta{margin:0;gap:26px}
+.hero .cta .ctl{height:80px;padding:0 36px;font-size:17px;letter-spacing:.2em;--ctl-fs:17px}
+.hero .cta .ctl svg{width:17px;height:17px}
+
+.hero .hero-art{position:absolute;left:807px;top:6px;width:1173px;height:688px;flex:none;
+  clip-path:path('M0.0,688.8 L0.0,344.4 C0.0,117.1 340.2,0.0 586.5,0.0 C832.8,0.0 1173.0,117.1 1173.0,344.4 L1173.0,688.8 Z');z-index:1;filter:drop-shadow(0 30px 60px rgba(0,0,0,.72))}
+.hero .hero-art .matte{clip-path:path('M0.0,681.2 L0.0,340.6 C0.0,115.7 338.3,0.0 583.5,0.0 C828.7,0.0 1167.0,115.7 1167.0,340.6 L1167.0,681.2 Z')}
+
+
+
+/* ---- 1000x600 geometry and bleed ---- */
+@media (max-width:1120px){
+/* ---- 1000 geometry and bleed ---- */
+/* 2 arched billboard at 1000x600 - arch bleeds off the right edge, base on the shelf line */
+.hero{height:350px;position:relative}
+.hero .hero-body{position:absolute;left:30px;top:6px;height:335px;width:360px;padding-bottom:0;display:flex;flex-direction:column;justify-content:space-between}
+.hero .eyebrow{margin:0}
+.hero .eyebrow b{font-size:9px;letter-spacing:.32em}
+.hero h1{font-size:58px;line-height:1.0;text-wrap:balance;margin:0}
+.hero .meta{font-size:9.5px;margin:0;gap:7px;white-space:nowrap}
+.hero .rule{margin:0}
+.hero .syn{font-size:13px;line-height:1.5;margin:0;width:330px}
+.hero .cta{margin:0;gap:16px}
+.hero .cta .ctl{height:46px;padding:0 20px;font-size:10.5px;letter-spacing:.2em;--ctl-fs:10.5px}
+.hero .cta .ctl svg{width:11px;height:11px}
+.hero .hero-art{position:absolute;left:460px;top:6px;width:580px;height:340.6px;flex:none;
+  clip-path:path('M0.0,340.6 L0.0,170.3 C0.0,57.9 168.2,0.0 290.0,0.0 C411.8,0.0 580.0,57.9 580.0,170.3 L580.0,340.6 Z');z-index:1;filter:drop-shadow(0 18px 36px rgba(0,0,0,.72))}
+.hero .hero-art .matte{clip-path:path('M0.0,335.0 L0.0,167.5 C0.0,56.9 166.4,0.0 287.0,0.0 C407.6,0.0 574.0,56.9 574.0,167.5 L574.0,335.0 Z')}
+
+}
