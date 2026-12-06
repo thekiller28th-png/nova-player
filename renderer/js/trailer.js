@@ -395,7 +395,10 @@
       b.innerHTML = '<span class="ct"><span class="lbl">Open trailer in browser</span></span>';
       b.addEventListener('click', (e) => {
         e.stopPropagation();
-        try { API.open('https://www.youtube.com/watch?v=' + encodeURIComponent(key)); } catch (_) {}
+        /* openExternal is the app's one route to the shell (player.js uses it
+           for the same purpose); API.open does not exist, so this press used to
+           throw and be swallowed, handing the shell nothing. */
+        try { API.openExternal('https://www.youtube.com/watch?v=' + encodeURIComponent(key)); } catch (_) {}
       });
       bar.appendChild(b);
     },
