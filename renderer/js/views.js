@@ -634,7 +634,7 @@
       if (window.P && P.open) return;
       const tok = ++this.token;
       const art = $('.hero-art', this.hero) || this.hero;
-      const h = await Trailer.play(art, item, {
+      const h = await Trailer.playInline(art, item, {
         muted: !Trailer.unmuted(),
         maxSeconds: 24,
         onEnd: () => { if (tok === this.token) this.next(); },

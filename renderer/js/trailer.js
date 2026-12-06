@@ -110,11 +110,28 @@
       this.closeModal();
     },
 
+    /* The viewer asked for this title's trailer: the chain gets the first shot,
+       and when it answers it plays in the app's own player. Only an act by the
+       viewer reaches this. The home billboard calls playInline() below, which
+       has no route to the player at all - a page load is not an act, and a
+       billboard that escalates into the full-screen player is an app nobody can
+       use. test/trailer-path.test.js holds that line. */
     async play(host, item, opts) {
       const o = opts || {};
+      if (window.TrailerPlay && !o.selftest) {
+        const played = await window.TrailerPlay.start(item, { again: !!o.again });
+        if (played) { this.stop(); return { host: host, item: item, source: 'imdb' }; }
+      }
+      return this.playInline(host, item, o);
+    },
+
+    /* Inline only: the title's trailer in the caller's own element, or nothing
+       at all. Never the full-screen player, never a retry. */
+    async playInline(host, item, opts) {
+      const o = opts || {};
       /* An open modal owns the one video. The billboard and the card previews
-         both call play(), and without this guard their stop() tears the
-         modal's element out of the DOM a moment after it is mounted. */
+         both call this, and without this guard their stop() tears the modal's
+         element out of the DOM a moment after it is mounted. */
       if (this.modal && !o.fromModal) return null;
       this.stop();
       if (!host || !item) return null;
@@ -122,17 +139,6 @@
       if (window.Preview) Preview.stop();
       const handle = { host, item, node: null, player: null, video: null, hls: null, mpeg: null, timer: null };
       this.current = handle;
-
-      /* 0. The trailer chain: IMDb, then Dailymotion, then the film's own
-         thirty seconds. One call, one 4s deadline for the whole chain, and it
-         ends in something playable, so there is no second fallback to write
-         here. All of it plays in the app's own player, with the app's bar,
-         full screen and aspect control; nothing is an iframe. */
-      if (window.TrailerPlay && !o.selftest) {
-        const played = await window.TrailerPlay.start(item);
-        if (played) { if (this.current === handle) this.current = null; handle.source = 'imdb'; return handle; }
-        if (this.current !== handle) return null;
-      }
 
       // 1. TMDB trailer
       let found = null;
@@ -345,7 +351,9 @@
 
       const stage = wrap.querySelector('.tm-stage');
       const kindEl = wrap.querySelector('.tm-kind');
-      const h = await this.play(stage, item, { fromModal: true, muted: false, controls: true, maxSeconds: 90, onEnd: () => {} });
+      /* The viewer pressed Trailer: this is the one path allowed to spend a
+         chain attempt on a title that already missed this launch. */
+      const h = await this.play(stage, item, { fromModal: true, again: true, muted: false, controls: true, maxSeconds: 90, onEnd: () => {} });
       /* The trailer is playing in the app's own player, so this sheet has
          nothing to show and closes instead of sitting behind the player. */
       if (h && h.source === 'imdb') { this.closeModal(); return; }

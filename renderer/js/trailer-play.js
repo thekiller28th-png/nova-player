@@ -18,16 +18,29 @@
     last: null,
     lastItem: null,
     lastSource: '',
+    /* One attempt per launch per title. A miss is remembered, so nothing can
+       spend ten chain attempts on the same title on one launch, and a title
+       that missed stays missed until the viewer asks for it again: an explicit
+       press passes `again`. */
+    misses: new Map(),
+
+    key(item) {
+      const it = item || {};
+      return String(it.kind || 'movie') + ':' + (it.id == null ? '' : it.id);
+    },
 
     async start(item, opts) {
       const o = opts || {};
       if (!item || !window.Player || typeof window.Player.play !== 'function') return false;
+      const key = this.key(item);
+      if (!o.again && this.misses.has(key)) return false;
       let r = null;
       try { r = await API.trailerResolve(item); } catch (e) { r = null; }
       this.last = r;
       this.lastItem = item;
       this.lastSource = (r && r.source) || '';
-      if (!r || !r.ok || !r.url) return false;
+      if (!r || !r.ok || !r.url) { this.misses.set(key, true); return false; }
+      this.misses.delete(key);
 
       const base = {
         url: r.url,
