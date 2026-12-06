@@ -407,7 +407,7 @@ function Browser-Watch {
   $found = @()
   try {
     $found += @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-      $_.Name -match '^(msedge|chrome|firefox|brave|opera|vivaldi)' -and $_.CommandLine -match 'youtube\.com/watch'
+      $_.Name -match '^(msedge|chrome|firefox|brave|opera|vivaldi)' -and $_.CommandLine -match 'youtube\.com/watch|imdb\.com/video/|imdb\.com/title/.+videogallery'
     } | ForEach-Object { [pscustomobject]@{ ProcessId = [int]$_.ProcessId; Name = $_.Name; CommandLine = [string]$_.CommandLine } })
   } catch { }
   try {
@@ -531,11 +531,12 @@ function Hover-Clip([string]$query) {
       $r.t2 = $h12.time
       if ([double]$h12.time -gt [double]$h6.time) { $r.moved = $true }
     }
-    if ($r.moved -and $r.ready -ge 2) {
+    $vc = [int]$h12.videoCount
+    if ($r.moved -and $r.ready -ge 2 -and $vc -eq 1) {
       $r.verdict = 'PASS'
-      $r.detail = ("the panel's video clock moved {0}s -> {1}s, readyState {2}, source host '{3}'" -f $r.t1, $r.t2, $r.ready, $r.host)
+      $r.detail = ("the panel holds exactly one video and its clock moved {0}s -> {1}s, readyState {2}, source host '{3}'" -f $r.t1, $r.t2, $r.ready, $r.host)
     } elseif ($h12.video) {
-      $r.detail = ("a video is in the panel but its clock reads {0}s at +6s and {1}s at +12s, readyState {2}" -f $h6.time, $h12.time, $r.ready)
+      $r.detail = ("the panel holds {3} video element(s) and its clock reads {0}s at +6s and {1}s at +12s, readyState {2}" -f $h6.time, $h12.time, $r.ready, $vc)
     } else {
       $r.detail = ("no video element in the panel at +12s (panel open {0}, iframe {1}, art mode '{2}')" -f $h12.on, $h12.iframe, $h12.artMode)
     }
@@ -614,6 +615,7 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
         $r.playedSourceKey = [string]$u12.playedSourceKey
         $r.controls = @($u12.controls)
         if (-not $r.handed -and $r.browserCmd -match 'watch\?v=([A-Za-z0-9_-]{6,})') { $r.handed = $r.browserCmd; $r.videoId = $Matches[1] }
+        if (-not $r.videoId -and $r.handed -match 'imdb\.com/video/(vi\d+)') { $r.videoId = $Matches[1] }
         if (@($u12.controls).Count -gt 0) {
           Say ("gate({0}): the trailer state offers these controls: {1}" -f $label, ((@($u12.controls) | ForEach-Object { "'" + $_.text + "'" }) -join ' '))
         } else { Say ("gate({0}): the trailer state offers no visible control at all" -f $label) }
@@ -622,7 +624,7 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
       $r.embeds += $emb
       $clickLines = @(Open-Lines)
       if ($clickLines.Count -gt $opensBeforeClick) {
-        $fresh = @($clickLines[$opensBeforeClick..($clickLines.Count - 1)] | Where-Object { $_ -match 'youtube\.com/watch\?v=' })
+        $fresh = @($clickLines[$opensBeforeClick..($clickLines.Count - 1)] | Where-Object { $_ -match 'youtube\.com/watch\?v=|imdb\.com/video/|imdb\.com/title/.+videogallery' })
         if ($fresh.Count -gt 0 -and -not $r.browserOpened) {
           $r.browserOpened = $true
           $r.browserBy = 'the trailer button itself'
@@ -630,13 +632,14 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
           $r.browserCmd = ("handed to the shell: " + [string]$fresh[0])
           $r.handed = [string]$fresh[0]
           if ([string]$fresh[0] -match 'watch\?v=([A-Za-z0-9_-]{6,})') { $r.videoId = $Matches[1] }
+          elseif ([string]$fresh[0] -match 'imdb\.com/video/(vi\d+)') { $r.videoId = $Matches[1] }
           Say ("gate({0}) attempt {1}: the trailer button handed this url to the shell: {2}" -f $label, $i, [string]$fresh[0])
         }
       }
       if ($byClick) { $r.browserOpened = $true; $r.browserBy = 'the trailer button itself'; $r.browserCmd = [string]$byClick.CommandLine }
       if ($i -eq 1 -and -not $r.browserOpened) {
         $btn = $null
-        foreach ($c in @($u12.controls)) { if ($c.text -match '(?i)browser') { $btn = $c; break } }
+        foreach ($c in @($u12.controls)) { if ($c.text -match '(?i)browser|watch the real trailer') { $btn = $c; break } }
         if ($btn) {
           Say ("gate({0}): found a control reading '{1}'; clicking it" -f $label, $btn.text)
           $bp = Px-Point $btn.rect
@@ -658,7 +661,7 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
               $lines = @(Open-Lines)
               if ($lines.Count -gt $opensBefore) {
                 $newLines = @($lines[$opensBefore..($lines.Count - 1)])
-                $hit = @($newLines | Where-Object { $_ -match 'youtube\.com/watch\?v=' })
+                $hit = @($newLines | Where-Object { $_ -match 'youtube\.com/watch\?v=|imdb\.com/video/|imdb\.com/title/.+videogallery' })
                 if ($hit.Count -gt 0) { $handed = [string]$hit[0] }
               }
               if (-not $handed) { Start-Sleep -Milliseconds 300 }
@@ -669,6 +672,7 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
               $r.browserCmd = ("handed to the shell: " + $handed)
               $r.handed = $handed
               if ($handed -match 'watch\?v=([A-Za-z0-9_-]{6,})') { $r.videoId = $Matches[1] }
+              elseif ($handed -match 'imdb\.com/video/(vi\d+)') { $r.videoId = $Matches[1] }
               Say ("gate({0}): the app handed this url to the shell: {1}" -f $label, $handed)
             } else {
               Say ("gate({0}): the app handed nothing to the shell within 10s of the click (opens.log lines before {1}, after {2})" -f $label, $opensBefore, @(Open-Lines).Count)
@@ -865,6 +869,7 @@ function Shelf-Glide {
       return $r
     }
     Say ("shelf: the More like this row in the Inception sheet at {0}; {1} row(s) read, {2} with an arrow; arrow opacity {3}, display {4}, class '{5}'; {6} px of overflow" -f $r.size, $st.shelf.wraps, $st.shelf.arrows, $st.shelf.nextOpacity, $st.shelf.nextDisplay, $st.shelf.nextClass, [int]$st.shelf.max)
+    Say ("shelf arrows on the page: {0} in total; by row: {1}" -f $st.arrowCensus.total, ((@($st.arrowCensus.rows)) -join ', '))
     $nx = Px-Point $st.shelf.next
     if (-not $nx) { $r.detail = 'the next arrow has no pixel position'; return $r }
     [Ui3]::MoveTo($nx.X, $nx.Y)

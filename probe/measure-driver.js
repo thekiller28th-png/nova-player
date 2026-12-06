@@ -239,6 +239,7 @@ const PROBE = `(() => {
       return {
         on: true,
         video: !!vid,
+        videoCount: panel.querySelectorAll('video').length,
         iframe: !!ifr,
         videoSrc: vid ? String(vid.currentSrc || vid.src || '').slice(0, 120) : '',
         videoHost: vid ? (() => { try { return new URL(vid.currentSrc || vid.src || '', location.href).host; } catch (e) { return ''; } })() : '',
@@ -368,6 +369,19 @@ const PROBE = `(() => {
        long enough to overflow, and reading only the first wrap reported "no
        arrow on screen" while later rows had one. Opacity comes back too, so a
        hover-only arrow can be told from a missing one. */
+    /* Every shelf arrow on the page and where it lives. The home rows carry
+       none today, so this line is how a future build that adds them shows up. */
+    arrowCensus: (() => {
+      const rows = [...document.querySelectorAll('.shelf, .shelf-wrap')];
+      const out = [];
+      for (const w of rows) {
+        const n = w.querySelectorAll('.shelf-arrow').length;
+        const head = String((w.querySelector('.shelf-head h2') || {}).textContent || '').trim();
+        const where = w.closest('#detail') ? ('detail sheet: ' + head) : ('home: ' + head);
+        out.push(where + '=' + n);
+      }
+      return { total: document.querySelectorAll('.shelf-arrow').length, rows: out };
+    })(),
     shelf: (() => {
       const rr = (e) => { if (!e) return null; const b = e.getBoundingClientRect();
         if (!b.width || !b.height) return null; return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; };
