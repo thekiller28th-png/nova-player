@@ -1,0 +1,319 @@
+/* ============================================================
+   CINEMA — control system (spec: sys.css, treatment 10, verbatim).
+   42px controls, 10px radius, the measured optical corrections.
+   ============================================================ */
+/* ============================================================
+   CINEMA — control system. Two treatments, same geometry contract.
+   Only the surface tokens change between t9 and t10.
+   ============================================================ */
+
+.t9 {
+  --ctl-h: 40px;
+  --ctl-r: 6px;
+  --ctl-px: 20px;
+  --ctl-fs: 10px;
+  --ctl-ls: .18em;
+  --ctl-gap: 10px;
+  --ico: 15px;
+  --ico-sw: 1.6;
+  --surf-r: 4px;
+
+  --pri-1: #F0B776;  --pri-2: #DB9950;
+  --pri-1h:#F9CB90;  --pri-2h:#E5A65B;
+  --pri-1a:#C68943;  --pri-2a:#B47A39;
+  --pri-ink:#1A1108;
+  --pri-line: rgba(255,238,214,.38);
+
+  --sec-bg: transparent;
+  --sec-bg-h: rgba(255,246,233,.07);
+  --sec-bg-a: rgba(255,246,233,.025);
+  --sec-line: rgba(255,246,233,.26);
+  --sec-line-h: rgba(255,246,233,.48);
+  --sec-line-a: rgba(255,246,233,.34);
+
+  --ring: rgba(226,162,90,.60);
+  --dur: 130ms;
+  --ease: cubic-bezier(.22,.61,.36,1);
+
+  --sh-pri: 0 1px 0 rgba(255,246,233,.30) inset, 0 6px 16px rgba(226,162,90,.16);
+  --sh-pri-h: 0 1px 0 rgba(255,246,233,.40) inset, 0 10px 22px rgba(226,162,90,.26);
+  --sh-pri-a: 0 2px 7px rgba(0,0,0,.38) inset;
+  --sh-sec: none;
+  --sh-sec-h: 0 6px 16px rgba(0,0,0,.30);
+  --sh-sec-a: 0 2px 6px rgba(0,0,0,.35) inset;
+
+  --surf-1: #14100C;
+  --surf-2: #0C0907;
+  --surf-line: rgba(255,246,233,.14);
+  --surf-sh: 0 24px 50px rgba(0,0,0,.62);
+  --surf-blur: none;
+  --spec: none;
+}
+
+.t10 {
+  --ctl-h: 42px;
+  --ctl-r: 10px;
+  --ctl-px: 22px;
+  --ctl-fs: 10px;
+  --ctl-ls: .18em;
+  --ctl-gap: 10px;
+  --ico: 16px;
+  --ico-sw: 1.55;
+  --surf-r: 14px;
+
+  --pri-1: #FFD8A4;  --pri-2: #CD9154;
+  --pri-1h:#FFE6C2;  --pri-2h:#DBA166;
+  --pri-1a:#BC854A;  --pri-2a:#A5703D;
+  --pri-ink:#20150A;
+  --pri-line: rgba(255,244,228,.55);
+
+  --sec-bg: linear-gradient(180deg, rgba(255,246,233,.15), rgba(255,246,233,.055));
+  --sec-bg-h: linear-gradient(180deg, rgba(255,246,233,.23), rgba(255,246,233,.10));
+  --sec-bg-a: linear-gradient(180deg, rgba(255,246,233,.07), rgba(255,246,233,.03));
+  --sec-line: rgba(255,246,233,.22);
+  --sec-line-h: rgba(255,246,233,.40);
+  --sec-line-a: rgba(255,246,233,.28);
+
+  --ring: rgba(255,232,200,.65);
+  --dur: 170ms;
+  --ease: cubic-bezier(.2,.7,.3,1);
+
+  --sh-pri: 0 1px 0 rgba(255,255,255,.55) inset, 0 -1px 0 rgba(120,70,20,.25) inset, 0 10px 24px rgba(226,162,90,.22);
+  --sh-pri-h: 0 1px 0 rgba(255,255,255,.65) inset, 0 -1px 0 rgba(120,70,20,.22) inset, 0 16px 32px rgba(226,162,90,.30);
+  --sh-pri-a: 0 3px 10px rgba(60,30,0,.45) inset, 0 1px 0 rgba(255,255,255,.18) inset;
+  --sh-sec: 0 1px 0 rgba(255,255,255,.22) inset, 0 8px 20px rgba(0,0,0,.32);
+  --sh-sec-h: 0 1px 0 rgba(255,255,255,.30) inset, 0 12px 26px rgba(0,0,0,.42);
+  --sh-sec-a: 0 2px 9px rgba(0,0,0,.50) inset;
+
+  --surf-1: rgba(30,24,19,.72);
+  --surf-2: rgba(14,11,9,.78);
+  --surf-line: rgba(255,246,233,.16);
+  --surf-sh: 0 30px 60px rgba(0,0,0,.55), 0 1px 0 rgba(255,255,255,.10) inset;
+  --surf-blur: blur(18px) saturate(1.15);
+  --spec: linear-gradient(180deg, rgba(255,255,255,.42), rgba(255,255,255,0) 46%);
+}
+
+/* ---------------- base control ---------------- */
+.ctl {
+  font-family: 'Inter', system-ui, sans-serif;
+  height: var(--ctl-h);
+  padding: 0 var(--ctl-px);
+  border-radius: var(--ctl-r);
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: var(--ctl-gap);
+  font-size: var(--ctl-fs); font-weight: 600;
+  letter-spacing: var(--ctl-ls); text-transform: uppercase;
+  color: #FFF6E9; background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer; white-space: nowrap;
+  position: relative;
+  transition:
+    transform var(--dur) var(--ease),
+    background var(--dur) var(--ease),
+    border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+.ctl svg { width: var(--ico); height: var(--ico); flex: 0 0 auto; }
+.ctl svg [stroke] { stroke-width: var(--ico-sw); }
+
+.ctl.pri {
+  background: linear-gradient(180deg, var(--pri-1), var(--pri-2));
+  color: var(--pri-ink);
+  border-color: var(--pri-line);
+  box-shadow: var(--sh-pri);
+}
+.ctl.pri::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit;
+  background: var(--spec); opacity: .9; pointer-events: none;
+}
+.ctl.pri:hover, .ctl.pri.st-h {
+  background: linear-gradient(180deg, var(--pri-1h), var(--pri-2h));
+  box-shadow: var(--sh-pri-h);
+  transform: translateY(-1px);
+}
+.ctl.pri:active, .ctl.pri.st-a {
+  background: linear-gradient(180deg, var(--pri-1a), var(--pri-2a));
+  box-shadow: var(--sh-pri-a);
+  transform: translateY(1px);
+  border-color: rgba(255,238,214,.22);
+}
+.ctl.pri.st-a::before, .ctl.pri:active::before { opacity: .35; }
+
+.ctl.ghost {
+  background: var(--sec-bg);
+  color: #FFF6E9;
+  border-color: var(--sec-line);
+  box-shadow: var(--sh-sec);
+  backdrop-filter: var(--surf-blur);
+  -webkit-backdrop-filter: var(--surf-blur);
+}
+.ctl.ghost:hover, .ctl.ghost.st-h {
+  background: var(--sec-bg-h);
+  border-color: var(--sec-line-h);
+  box-shadow: var(--sh-sec-h);
+  transform: translateY(-1px);
+}
+.ctl.ghost:active, .ctl.ghost.st-a {
+  background: var(--sec-bg-a);
+  border-color: var(--sec-line-a);
+  box-shadow: var(--sh-sec-a);
+  transform: translateY(1px);
+}
+
+/* icon-only square */
+.ctl.icon { width: var(--ctl-h); padding: 0; }
+
+/* quiet text control (See all, nav) */
+.ctl.quiet {
+  height: auto; padding: 6px 2px; border-radius: 2px;
+  font-size: 9px; letter-spacing: .22em; color: rgba(255,246,233,.52);
+  gap: 7px;
+}
+.ctl.quiet::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+  background: currentColor; opacity: 0; transform: scaleX(.6);
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+.ctl.quiet:hover, .ctl.quiet.st-h { color: #FFF6E9; }
+.ctl.quiet:hover::after, .ctl.quiet.st-h::after { opacity: .55; transform: scaleX(1); }
+.ctl.quiet:active, .ctl.quiet.st-a { color: var(--pri-1); transform: translateY(1px); }
+.ctl.quiet svg { width: 9px; height: 9px; }
+
+/* focus + disabled */
+.ctl:focus-visible, .ctl.st-f {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.ctl[disabled], .ctl.st-d {
+  background: rgba(255,246,233,.055);
+  color: rgba(255,246,233,.40);
+  border-color: rgba(255,246,233,.13);
+  box-shadow: none;
+  cursor: default; transform: none;
+}
+.ctl[disabled]::before, .ctl.st-d::before { display: none; }
+
+/* ---------------- surfaces ---------------- */
+.surf {
+  background: linear-gradient(180deg, var(--surf-1), var(--surf-2));
+  border: 1px solid var(--surf-line);
+  border-radius: var(--surf-r);
+  box-shadow: var(--surf-sh);
+  backdrop-filter: var(--surf-blur);
+  -webkit-backdrop-filter: var(--surf-blur);
+}
+
+/* ---------------- field, pill, chip ---------------- */
+.field {
+  height: 34px; border-radius: var(--ctl-r);
+  display: flex; align-items: center; gap: 9px; padding: 0 8px 0 12px;
+  border: 1px solid var(--sec-line);
+  background: rgba(255,246,233,.035);
+  color: rgba(255,246,233,.55); font-size: 11px;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.field svg { width: 13px; height: 13px; opacity: .8; flex: 0 0 auto; }
+.field span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.field:hover, .field.st-h { border-color: var(--sec-line-h); background: rgba(255,246,233,.06); }
+.field:focus-within, .field.st-a { border-color: var(--ring); background: rgba(255,246,233,.08); box-shadow: 0 0 0 3px rgba(226,162,90,.14); }
+.kbd {
+  flex: 0 0 auto; white-space: nowrap; margin-left: auto; font-family: 'Inter', sans-serif; font-size: 9px; letter-spacing: .1em;
+  color: rgba(255,246,233,.52); border: 1px solid rgba(255,246,233,.14);
+  border-radius: 3px; padding: 3px 5px; background: rgba(255,246,233,.04);
+}
+.t10 .kbd { border-radius: 6px; box-shadow: 0 1px 0 rgba(255,255,255,.10) inset; }
+.pill {
+  display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px;
+  border-radius: 999px; border: 1px solid var(--sec-line);
+  font-size: 9px; letter-spacing: .18em; text-transform: uppercase; color: rgba(255,246,233,.62);
+  background: rgba(255,246,233,.035);
+}
+.pill i { width: 5px; height: 5px; border-radius: 50%; background: #9DBE7A; box-shadow: 0 0 8px rgba(157,190,122,.7); }
+.badge {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px;
+  border-radius: 3px; border: 1px solid rgba(255,246,233,.20);
+  background: rgba(10,8,6,.62); backdrop-filter: blur(8px);
+  font-size: 8px; letter-spacing: .22em; text-transform: uppercase; color: rgba(255,246,233,.74);
+}
+.t10 .badge { border-radius: 7px; background: rgba(10,8,6,.48); border-color: rgba(255,246,233,.26); box-shadow: 0 1px 0 rgba(255,255,255,.12) inset; }
+
+/* ---------------- player bar pieces ---------------- */
+.scrub { position: relative; height: 4px; border-radius: 999px; background: rgba(255,246,233,.16); flex: 1; }
+.scrub .buf { position: absolute; inset: 0 auto 0 0; width: 62%; background: rgba(255,246,233,.26); border-radius: 999px; }
+.scrub .fill { position: absolute; inset: 0 auto 0 0; width: 38%; background: linear-gradient(90deg, var(--pri-2), var(--pri-1)); border-radius: 999px; }
+.scrub .knob {
+  position: absolute; left: 38%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px;
+  border-radius: 50%; background: var(--pri-1); box-shadow: 0 0 0 4px rgba(226,162,90,.18);
+}
+.t10 .scrub { height: 5px; }
+.t10 .scrub .knob { width: 14px; height: 14px; margin: -7px 0 0 -7px; box-shadow: 0 0 0 5px rgba(226,162,90,.16), 0 2px 6px rgba(0,0,0,.5); }
+
+/* ---------------- shared component bits ---------------- */
+.ctl svg { stroke-width: var(--ico-sw); }
+.ctl.navitem { height: auto; padding: 6px 0; font-size: 9.5px; letter-spacing: .2em; color: rgba(255,246,233,.52); position: relative; }
+.ctl.navitem:hover, .ctl.navitem.st-h { color: #FFF6E9; }
+.ctl.navitem.st-a { color: #E8B472; transform: translateY(1px); }
+.ctl.navitem.on { color: #FFF6E9; }
+.ctl.navitem.on::after { content: ''; position: absolute; left: 0; right: 0; bottom: -6px; height: 1px; background: #E2A25A; }
+.ctl.close:hover, .ctl.close.st-h { background: rgba(196,74,58,.20); color: #FFD9CF; border-color: rgba(196,74,58,.45); }
+.ctl.close.st-a { background: rgba(196,74,58,.30); }
+.ctl.avatar { width: 30px; height: 30px; border-radius: 50%; padding: 0; background: #E2A25A; color: #1A1108; font-family: 'Playfair Display', serif; font-size: 13px; letter-spacing: 0; box-shadow: 0 0 0 1px rgba(255,246,233,.18); }
+.ctl.avatar:hover, .ctl.avatar.st-h { box-shadow: 0 0 0 2px rgba(226,162,90,.55); }
+.ctl.avatar.st-a { transform: translateY(1px); background: #C68943; }
+.ctl.sm { height: 32px; font-size: 9px; padding: 0 14px; --ico: 13px; }
+.ctl.sm.icon { width: 32px; padding: 0; }
+.ctl.xs { height: 24px; --ico: 11px; }
+.ctl.xs.icon { width: 24px; padding: 0; }
+.scrubwrap { width: 300px; padding: 12px 0; }
+.scrubwrap.st-h .scrub { height: 6px; }
+.scrubwrap.st-h .knob { box-shadow: 0 0 0 6px rgba(226,162,90,.20); }
+.scrubwrap.st-a .knob { width: 16px; height: 16px; margin: -8px 0 0 -8px; box-shadow: 0 0 0 7px rgba(226,162,90,.16); }
+.scrubwrap.st-a .fill { background: linear-gradient(90deg, var(--pri-1), var(--pri-1h)); }
+
+/* circular control over artwork */
+.ctl.disc { border-radius: 999px; background: rgba(10,8,6,.62); border-color: rgba(255,246,233,.18);
+  backdrop-filter: blur(10px); box-shadow: 0 6px 16px rgba(0,0,0,.45); }
+.ctl.disc:hover, .ctl.disc.st-h { background: rgba(20,15,11,.82); border-color: rgba(255,246,233,.42); transform: translateY(-1px); }
+.ctl.disc:active, .ctl.disc.st-a { background: rgba(10,8,6,.72); border-color: rgba(226,162,90,.5); transform: translateY(1px); box-shadow: 0 2px 6px rgba(0,0,0,.5) inset; }
+
+/* treatment 10: every icon control carries the glass surface by default */
+.t10 .ctl.icon:not(.pri) { background: var(--sec-bg); border-color: var(--sec-line); box-shadow: var(--sh-sec);
+  backdrop-filter: var(--surf-blur); -webkit-backdrop-filter: var(--surf-blur); }
+.t10 .ctl.icon:not(.pri):hover, .t10 .ctl.icon:not(.pri).st-h { background: var(--sec-bg-h); border-color: var(--sec-line-h);
+  box-shadow: var(--sh-sec-h); transform: translateY(-1px); }
+.t10 .ctl.icon:not(.pri):active, .t10 .ctl.icon:not(.pri).st-a { background: var(--sec-bg-a); border-color: var(--sec-line-a);
+  box-shadow: var(--sh-sec-a); transform: translateY(1px); }
+.t10 .ctl.disc { background: linear-gradient(180deg, rgba(255,246,233,.16), rgba(255,246,233,.05)); }
+
+.t10 .ctl.pri::before { opacity: .52; }
+.t10 .ctl.pri:hover::before, .t10 .ctl.pri.st-h::before { opacity: .60; }
+
+.t10 .ctl.icon.close:hover, .t10 .ctl.icon.close.st-h { background: rgba(196,74,58,.30); color: #FFD9CF; border-color: rgba(196,74,58,.50); }
+.t10 .ctl.icon.close.st-a { background: rgba(196,74,58,.42); }
+
+/* label geometry: cancel the trailing letter-space so the ink centres, not the text box */
+.ctl .lbl { display: inline-block; transform: translateY(var(--lbl-y, 0px)); }
+
+/* content wrapper: the ink group can be nudged without touching the box */
+.ctl .ct { display: inline-flex; align-items: center; gap: var(--ctl-gap, 10px);
+  transform: translate(var(--fix-x, 0px), var(--fix-y, 0px)); }
+.ctl.quiet .ct { gap: 7px; }
+
+/* measured optical corrections: only on controls that carry a label,
+   so icon-only buttons stay on their geometric centre */
+.ctl { --fix-y: -0.50px; }
+.ctl:has(.lbl).pri  { --fix-x: -1.50px; }
+.ctl:has(.lbl).ghost { --fix-x: -0.25px; }
+.ctl:has(.lbl).ghost:has(.ic-trailer) { --fix-x: 0.50px; }
+.ctl:has(.lbl).ghost:has(.ic-plus)    { --fix-x: -0.50px; }
+.ctl:has(.lbl).pri.sm   { --fix-x: -1.25px; }
+.ctl:has(.lbl).ghost.sm { --fix-x: -0.75px; }
+.ctl:has(.lbl).quiet { --fix-x: 1.05px; }
+.ctl:has(.lbl).avatar { --fix-x: -0.25px; }
+.ctl:has(.lbl).navitem { --fix-x: 0.75px; }
+
+/* glyphs whose ink sits off-centre inside their own box (measured) */
+.ctl:not(:has(.lbl)) .ic-play  { transform: translateX(-1.00px); }
+.ctl:not(:has(.lbl)) .ic-right { transform: translateX(-1.00px); }
+.ctl:not(:has(.lbl)) .ic-left  { transform: translateX(1.00px); }

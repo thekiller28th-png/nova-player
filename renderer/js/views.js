@@ -18,9 +18,9 @@
       wrap.id = 'connect';
       wrap.innerHTML = `
         <div class="connect-win">
-          <button data-win="min" title="Minimise"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
-          <button data-win="max" title="Maximise"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg></button>
-          <button data-win="close" class="close" title="Close"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
+          <button class="ctl icon" data-win="min" title="Minimise"><span class="ct"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></span></button>
+          <button class="ctl icon" data-win="max" title="Maximise"><span class="ct"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg></span></button>
+          <button class="ctl icon close" data-win="close" title="Close"><span class="ct"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></span></button>
         </div>
         <div class="connect-stage">
           <aside class="connect-brand">
@@ -39,7 +39,7 @@
             <div class="field"><label>Server address</label><input id="c-server" placeholder="http://example.com:8080" spellcheck="false" autocomplete="off" value="${esc(p.server || '')}"></div>
             <div class="field"><label>Username</label><input id="c-user" placeholder="Your username" spellcheck="false" autocomplete="off" value="${esc(p.username || '')}"></div>
             <div class="field"><label>Password</label><input id="c-pass" type="password" placeholder="Your password" autocomplete="off"></div>
-            <button class="btn btn-primary" id="c-go">Connect</button>
+            <button class="btn ctl pri" id="c-go"><span class="ct"><span class="lbl">Connect</span></span></button>
             <div class="connect-err" id="c-err"></div>
             <div class="connect-diag" id="c-diag"></div>
             <div class="connect-foot">Cinema never sends your details anywhere else.<br>You can sign out at any time from Settings.</div>
@@ -104,16 +104,16 @@
       else if (why) why = why.replace(/[.\s]*$/, '.');
       return `<div class="empty empty-page"><h3>Your provider did not send a library</h3>
         <p>${esc(why || 'The last refresh did not finish.')} The diagnostics show the exact reply, which is what your provider will ask for.</p>
-        <button class="btn btn-ghost" id="h-diag">Open connection diagnostics</button></div>`;
+        <button class="btn ctl ghost" id="h-diag"><span class="ct"><span class="lbl">Open connection diagnostics</span></span></button></div>`;
     }
     if (never) {
       return `<div class="empty empty-page"><h3>No library yet</h3>
         <p>The catalogue has not been downloaded on this PC.</p>
-        <button class="btn btn-ghost" id="h-diag">Check the connection</button></div>`;
+        <button class="btn ctl ghost" id="h-diag"><span class="ct"><span class="lbl">Check the connection</span></span></button></div>`;
     }
     return `<div class="empty empty-page"><h3>Your provider sent an empty library</h3>
       <p>The login worked and every list came back empty, so the account has no films, series or channels on it.</p>
-      <button class="btn btn-ghost" id="h-diag">Show what the server answered</button></div>`;
+      <button class="btn ctl ghost" id="h-diag"><span class="ct"><span class="lbl">Show what the server answered</span></span></button></div>`;
   }
 
   /* Plain-text version of a diagnostics run: what the user pastes to their
@@ -331,6 +331,16 @@
      wide backdrop, the plot and the genre when the per-title call answers. It
      used to await that call before painting anything, which put a network round
      trip in front of the first screen. */
+  /* The approved billboard sets a colon title as roman + italic gold tail
+     ("Dune: Part Two"). A Latin title with a colon gets that split; an Arabic
+     title is set as one run, because the tail rule is a Latin convention. */
+  function heroTitle(name) {
+    const t = String(name || '');
+    if (/^[\u0600-\u06FF]/.test(t)) return esc(t);
+    const i = t.indexOf(': ');
+    if (i < 1) return esc(t);
+    return esc(t.slice(0, i + 1)) + ' <em>' + esc(t.slice(i + 2)) + '</em>';
+  }
   function paintHero(v, item, info) {
     let art = $('.hero-art', v);
     if (!art) { art = document.createElement('div'); art.className = 'hero-art'; v.querySelector('.hero').prepend(art); }
@@ -385,13 +395,13 @@
     meta.push('<span class="chip">HD</span>');
     $('.hero-body', v).innerHTML = `
       <div class="eyebrow">${item.kind === 'series' ? 'Series' : 'Featured film'}${genres ? ' · ' + esc(String(genres).split(',')[0]) : ''}</div>
-      <h1>${esc(item.name)}</h1>
+      <h1>${heroTitle(item.name)}</h1>
       <div class="meta">${meta.join('<i></i>')}</div>
       ${plot ? `<p class="syn">${esc(plot)}</p>` : ''}
       <div class="cta">
-        <button class="btn btn-primary btn-cta" data-open="${esc(item.kind)}" data-id="${esc(item.id)}"><span class="btn-lbl">Play</span></button>
-        <button class="btn btn-ghost btn-cta" data-open-detail="${esc(item.kind)}" data-id="${esc(item.id)}"><span class="btn-lbl">More info</span></button>
-        <button class="btn btn-icon" data-fav="${esc(item.kind)}" data-id="${esc(item.id)}" title="My list"><span class="btn-ic-only">${ICONS.heart}</span></button>
+        <button class="btn ctl pri" data-open="${esc(item.kind)}" data-id="${esc(item.id)}"><span class="ct">${ICONS.play}<span class="lbl">Play</span></span></button>
+        <button class="btn ctl ghost" data-open-detail="${esc(item.kind)}" data-id="${esc(item.id)}"><span class="ct">${ICONS.info}<span class="lbl">More info</span></span></button>
+        <button class="btn ctl icon ghost" data-fav="${esc(item.kind)}" data-id="${esc(item.id)}" title="My list"><span class="ct">${ICONS.heart}</span></button>
       </div>`;
     const hero = v.querySelector('.hero');
     if (hero && window.markDir) window.markDir(hero);
@@ -583,13 +593,13 @@
         <div class="t10-cap"><b>${esc(it.name)}</b><span>${esc(it.rating ? String(it.rating) + ' rating' : '')}</span></div>
       </div>
     </article>`).join('');
-    return `<section class="shelf"><div class="shelf-head"><h2>${esc(label)}</h2><span class="more">${esc(sub)}</span></div><div class="row t10-row">${cards}</div></section>`;
+    return `<section class="shelf"><div class="shelf-head"><h2>${esc(label)}</h2><span class="count">${esc(sub)}</span></div><div class="row t10-row">${cards}</div></section>`;
   }
   function decorate(f) {
     return App.lookup(f.kind, f.id) || f;
   }
   function shelf(title, items, kind) {
-    return `<section class="shelf"><div class="shelf-head"><h2>${esc(title)}</h2>${items.length > 6 ? `<span class="more" data-goto="${kind}">See all</span>` : ''}</div>
+    return `<section class="shelf"><div class="shelf-head"><h2>${esc(title)}</h2>${items.length > 6 ? `<button class="ctl quiet" data-goto="${kind}"><span class="ct"><span class="lbl">See all</span>${ICONS.chevR}</span></button>` : ''}</div>
       <div class="row">${items.map(i => posterCard(i)).join('')}</div></section>`;
   }
   function channelShelf(title, items) {
@@ -619,7 +629,7 @@
     const chips = cfg.dropdown ? '' : `<div class="chips"><button class="chip-btn ${cur ? '' : 'on'}" data-cat="${name}:">All</button>${cats.map(c => `<button class="chip-btn ${String(cur) === String(c.id) ? 'on' : ''}" data-cat="${name}:${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>`;
     v.innerHTML = `
       <div class="page-head"><div><div class="title-row"><h1>${esc(cfg.title)}</h1>${dd}</div><div class="sub">${filtered.length.toLocaleString()} ${filtered.length === 1 ? cfg.unit.replace(/s$/, '') : cfg.unit}${cur ? ' in this category' : ' on your server'}</div></div>
-      ${cfg.type === 'channel' ? '' : `<div class="seg"><button class="on" data-layout="${name}:grid">${ICONS.grid}</button><button data-layout="${name}:list">${ICONS.list}</button></div>`}</div>
+      ${cfg.type === 'channel' ? '' : `<div class="seg"><button class="ctl icon on" data-layout="${name}:grid"><span class="ct">${ICONS.grid}</span></button><button class="ctl icon" data-layout="${name}:list"><span class="ct">${ICONS.list}</span></button></div>`}</div>
       ${chips}
       <div id="${name}-body">${items.length ? '' : emptyState('Nothing here yet', 'Pick another category, or your provider has none in this one.')}</div>`;
     renderGrid(name, filtered, cfg);
@@ -682,8 +692,8 @@
         <h1 data-bill-now>${esc(ch.name)}</h1>
         <div class="lb-meta"><span data-bill-time>&nbsp;</span><i></i><span data-bill-next>&nbsp;</span></div>
         <div class="lb-bar"><i data-bill-bar style="width:0%"></i></div>
-        <div class="cta"><button class="btn btn-primary" data-open="live" data-id="${esc(ch.id)}">${ICONS.play}<span style="width:8px"></span>Watch live</button>
-        <button class="btn btn-ghost" data-goto="movies">Browse films</button></div>
+        <div class="cta"><button class="btn ctl pri" data-open="live" data-id="${esc(ch.id)}"><span class="ct">${ICONS.play}<span class="lbl">Watch live</span></span></button>
+        <button class="btn ctl ghost" data-goto="movies"><span class="ct"><span class="lbl">Browse films</span></span></button></div>
       </div>`;
   }
 
@@ -830,14 +840,14 @@
         <div class="kv"><span>Connections</span><b>${esc(String(u.activeConnections || 0))} of ${esc(String(u.maxConnections || '-'))} in use</b></div>
         <div class="kv"><span>Server</span><b style="max-width:60%;overflow:hidden;text-overflow:ellipsis">${esc(App.server || '')}</b></div>
         <div style="display:flex;gap:8px;margin-top:14px">
-          <button class="btn btn-ghost" id="s-logout">Sign out</button>
+          <button class="btn ctl ghost" id="s-logout"><span class="ct"><span class="lbl">Sign out</span></span></button>
         </div>
       </div>
       ${App.epgAvailable ? `<div class="set-card">
         <h3>Programme data</h3>
         <p>What is on now and next is asked for per channel as it comes on screen, then kept for five minutes. Nothing is downloaded for channels you never look at.</p>
         <div class="kv"><span>Channels held</span><b>${esc(String(st.channels || 0))}</b></div>
-        <div style="display:flex;gap:8px;margin-top:14px"><button class="btn btn-ghost" id="s-epg">${ICONS.refresh}<span style="width:6px"></span>Refresh programme data</button></div>
+        <div style="display:flex;gap:8px;margin-top:14px"><button class="btn ctl ghost" id="s-epg"><span class="ct">${ICONS.refresh}<span class="lbl">Refresh programme data</span></span></button></div>
       </div>` : ''}
       <div class="set-card">
         <h3>Playback</h3>
@@ -852,7 +862,7 @@
         <div class="set-row key-row"><div class="lbl">Trailer source key<small>TMDB API key. A key baked into the installer at build time is used automatically; this field overrides it. Stored encrypted on this PC and never shown again.</small></div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <input class="select" id="s-tmdb" type="password" spellcheck="false" autocomplete="off" placeholder="${App.settings.tmdbKeySet ? 'A key is set' : 'Paste your TMDB API key'}" style="width:250px">
-            <button class="btn btn-ghost" id="s-tmdb-test">Test</button>
+            <button class="btn ctl ghost" id="s-tmdb-test"><span class="ct"><span class="lbl">Test</span></span></button>
           </div>
           <div id="s-tmdb-msg" style="font-size:11px;color:var(--dim);margin-top:6px"></div>
         </div>
@@ -875,14 +885,14 @@
             <option value="1d" ${ar === '1d' ? 'selected' : ''}>Every day</option>
             <option value="3d" ${ar === '3d' ? 'selected' : ''}>Every 3 days</option>
           </select></div>
-        <div style="display:flex;gap:8px;margin-top:14px"><button class="btn btn-ghost" id="s-refresh">${ICONS.refresh}<span style="width:6px"></span>Refresh library now</button></div>
+        <div style="display:flex;gap:8px;margin-top:14px"><button class="btn ctl ghost" id="s-refresh"><span class="ct">${ICONS.refresh}<span class="lbl">Refresh library now</span></span></button></div>
       </div>
       <div class="set-card" id="diag-card">
         <h3>Connection diagnostics</h3>
         <p>Runs the same calls the library uses, one at a time, and shows exactly what your provider answered: the full address (password hidden), the HTTP status, the size, how many items came back and the first characters of the reply.</p>
         <div style="display:flex;gap:8px;margin:14px 0 6px;align-items:center">
-          <button class="btn" id="s-diag">Run diagnostics</button>
-          <button class="btn btn-ghost" id="s-diag-copy" disabled>Copy report</button>
+          <button class="btn ctl ghost" id="s-diag"><span class="ct"><span class="lbl">Run diagnostics</span></span></button>
+          <button class="btn ctl ghost" id="s-diag-copy" disabled><span class="ct"><span class="lbl">Copy report</span></span></button>
         </div>
         <div id="s-diag-out" class="diag-out"></div>
       </div>
@@ -971,7 +981,7 @@
         if (kind === 'movie') await this.movie(host, id);
         else if (kind === 'series') await this.series(host, id);
       } catch (e) {
-        host.innerHTML = `<button class="detail-back" data-back-detail title="Back (Esc)">${ICONS.back}</button><div class="detail-inner">${emptyState('Could not load this title', e.message || '')}</div>`;
+        host.innerHTML = `<button class="detail-back ctl icon ghost" data-back-detail title="Back (Esc)"><span class="ct">${ICONS.back}</span></button><div class="detail-inner">${emptyState('Could not load this title', e.message || '')}</div>`;
       }
     },
     close() { const h = $('#detail'); h.classList.add('hidden'); h.innerHTML = ''; },
@@ -984,7 +994,7 @@
       const prog = App.getProgress('movie:' + id);
       const caps = [info.released ? String(info.released).slice(0, 4) : '', info.genre || '', fmtRuntime(info.duration) || ''].filter(Boolean);
       host.innerHTML = `
-        <button class="detail-back" data-back-detail title="Back (Esc)">${ICONS.back}</button>
+        <button class="detail-back ctl icon ghost" data-back-detail title="Back (Esc)"><span class="ct">${ICONS.back}</span></button>
         ${detailHero(item, info, {
           kind: 'Film',
           name: info.name,
@@ -992,9 +1002,9 @@
           chips: [info.rating ? `${esc(String(info.rating))} rating` : '', item.ext ? esc(String(item.ext).toUpperCase()) : ''].filter(Boolean),
           facts: factsPairs(info, item),
           cta: `
-            <button class="btn btn-primary" data-play="movie" data-id="${esc(id)}">${ICONS.play}<span style="width:8px"></span>${prog ? 'Resume' : 'Play'}</button>
-            <button class="btn btn-ghost" data-trailer="movie" data-id="${esc(id)}">${ICONS.play}<span style="width:6px"></span>Trailer</button>
-            <button class="btn btn-ghost" data-fav="movie" data-id="${esc(id)}">${ICONS.heart}<span style="width:6px"></span>${App.isFav(item) ? 'In my list' : 'My list'}</button>`
+            <button class="btn ctl pri" data-play="movie" data-id="${esc(id)}"><span class="ct">${ICONS.play}<span class="lbl">${prog ? 'Resume' : 'Play'}</span></span></button>
+            <button class="btn ctl ghost" data-trailer="movie" data-id="${esc(id)}"><span class="ct">${ICONS.play}<span class="lbl">Trailer</span></span></button>
+            <button class="btn ctl ghost" data-fav="movie" data-id="${esc(id)}"><span class="ct">${ICONS.heart}<span class="lbl">${App.isFav(item) ? 'In my list' : 'My list'}</span></span></button>`
         })}
         <div class="detail-body-wrap"><div class="detail-cols">
           <div class="detail-main-col">
@@ -1022,7 +1032,7 @@
         seasons.length ? seasons.length + (seasons.length === 1 ? ' season' : ' seasons') : ''
       ].filter(Boolean);
       host.innerHTML = `
-        <button class="detail-back" data-back-detail title="Back (Esc)">${ICONS.back}</button>
+        <button class="detail-back ctl icon ghost" data-back-detail title="Back (Esc)"><span class="ct">${ICONS.back}</span></button>
         ${detailHero(item, info, {
           kind: 'Series',
           name: info.name,
@@ -1030,9 +1040,9 @@
           chips: [info.rating ? `${esc(String(info.rating))} rating` : ''].filter(Boolean),
           facts: factsPairs(info, item),
           cta: `
-            ${first.episodes.length ? `<button class="btn btn-primary" data-play="episode" data-id="${esc(first.episodes[0].id)}" data-season="${first.number}" data-series="${esc(id)}">${ICONS.play}<span style="width:8px"></span>Play S${first.number} E${first.episodes[0].num}</button>` : ''}
-            <button class="btn btn-ghost" data-trailer="series" data-id="${esc(id)}">${ICONS.play}<span style="width:6px"></span>Trailer</button>
-            <button class="btn btn-ghost" data-fav="series" data-id="${esc(id)}">${ICONS.heart}<span style="width:6px"></span>${App.isFav(item) ? 'In my list' : 'My list'}</button>`
+            ${first.episodes.length ? `<button class="btn ctl pri" data-play="episode" data-id="${esc(first.episodes[0].id)}" data-season="${first.number}" data-series="${esc(id)}"><span class="ct">${ICONS.play}<span class="lbl">Play S${first.number} E${first.episodes[0].num}</span></span></button>` : ''}
+            <button class="btn ctl ghost" data-trailer="series" data-id="${esc(id)}"><span class="ct">${ICONS.play}<span class="lbl">Trailer</span></span></button>
+            <button class="btn ctl ghost" data-fav="series" data-id="${esc(id)}"><span class="ct">${ICONS.heart}<span class="lbl">${App.isFav(item) ? 'In my list' : 'My list'}</span></span></button>`
         })}
         <div class="detail-body-wrap"><div class="detail-cols">
           <div class="detail-main-col">
@@ -1353,7 +1363,7 @@
     async open(name) {
       const host = $('#detail');
       host.classList.remove('hidden');
-      host.innerHTML = `<button class="detail-back" data-back-detail title="Back (Esc)">${ICONS.back}</button>
+      host.innerHTML = `<button class="detail-back ctl icon ghost" data-back-detail title="Back (Esc)"><span class="ct">${ICONS.back}</span></button>
         <div class="actor-head"><div class="actor-face"><span>${esc(initials(name))}</span></div>
           <div class="actor-id"><div class="detail-eyebrow">Actor</div><h1>${esc(name)}</h1>
           <div class="actor-count" id="actor-count">Looking through your catalogue…</div></div></div>

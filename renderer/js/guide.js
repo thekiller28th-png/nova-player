@@ -43,10 +43,10 @@
           <h3>TV guide</h3>
           <span class="date">${esc(d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }))}</span>
           <span class="spacer"></span>
-          <button class="chip-btn" id="g-now">Now</button>
-          <button class="chip-btn" id="g-prev">${ICONS.chevL}</button>
-          <button class="chip-btn" id="g-next">${ICONS.chevR}</button>
-          <button class="pl-btn stroke" id="g-close">${ICONS.close}</button>
+          <button class="chip-btn ctl ghost sm" id="g-now"><span class="ct"><span class="lbl">Now</span></span></button>
+          <button class="chip-btn ctl icon ghost sm" id="g-prev"><span class="ct">${ICONS.chevL}</span></button>
+          <button class="chip-btn ctl icon ghost sm" id="g-next"><span class="ct">${ICONS.chevR}</span></button>
+          <button class="pl-btn stroke ctl icon ghost" id="g-close"><span class="ct">${ICONS.close}</span></button>
         </div>
         <div class="guide-body">
           <div class="guide-channels"><div id="gch"></div></div>

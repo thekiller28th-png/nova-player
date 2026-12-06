@@ -51,7 +51,7 @@
         <div class="pl-center"><div class="pl-spinner" id="pl-spin"></div><div class="pl-big" id="pl-big">${ICONS.play}</div></div>
         <div class="pl-sub" id="pl-sub"></div>
         <div class="pl-top">
-          <button class="pl-btn stroke" id="pl-back" title="Back (Esc)">${ICONS.back}</button>
+          <button class="pl-btn stroke ctl icon ghost" id="pl-back" title="Back (Esc)"><span class="ct">${ICONS.back}</span></button>
           <div class="pl-title"><b>${esc(it.name)}</b><span id="pl-sub2">${esc(it.subtitle || '')}</span></div>
         </div>
         <div class="pl-bottom">
@@ -60,19 +60,19 @@
             <div class="pl-tip" id="pl-tip">0:00</div>
           </div>
           <div class="pl-controls">
-            <button class="pl-btn" id="pl-toggle">${ICONS.play}</button>
+            <button class="pl-btn ctl icon pri" id="pl-toggle"><span class="ct">${ICONS.play}</span></button>
             <div class="pl-vol" id="pl-vol">
-              <button class="pl-btn stroke" id="pl-mute" title="Mute (M)">${ICONS.vol}</button>
+              <button class="pl-btn stroke ctl icon ghost" id="pl-mute" title="Mute (M)"><span class="ct">${ICONS.vol}</span></button>
               <input class="pl-vol-range" id="pl-volrange" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
             </div>
             <span class="pl-time" id="pl-time">${isLive ? '' : '0:00 / 0:00'}</span>
             <span class="pl-live" id="pl-live" style="${isLive ? '' : 'display:none'}"><i></i>LIVE</span>
             <span class="spacer"></span>
             <span class="pl-time" id="pl-quality"></span>
-            <button class="pl-btn stroke" id="pl-pip" title="Picture in picture">${ICONS.grid}</button>
-            <button class="pl-btn stroke" id="pl-audio" title="Audio track">${ICONS.audio}</button>
-            <button class="pl-btn stroke" id="pl-cc" title="Subtitles (C)">${ICONS.cc}</button>
-            <button class="pl-btn stroke" id="pl-full" title="Fullscreen (F)">${ICONS.full}</button>
+            <button class="pl-btn stroke ctl icon ghost" id="pl-pip" title="Picture in picture"><span class="ct">${ICONS.grid}</span></button>
+            <button class="pl-btn stroke ctl icon ghost" id="pl-audio" title="Audio track"><span class="ct">${ICONS.audio}</span></button>
+            <button class="pl-btn stroke ctl icon ghost" id="pl-cc" title="Subtitles (C)"><span class="ct">${ICONS.cc}</span></button>
+            <button class="pl-btn stroke ctl icon ghost" id="pl-full" title="Fullscreen (F)"><span class="ct">${ICONS.full}</span></button>
           </div>
         </div>`;
       this.wire();
@@ -432,7 +432,7 @@
       if (old) old.remove();
       const d = document.createElement('div');
       d.className = 'pl-error';
-      d.innerHTML = `<div><h3>${esc(title)}</h3><p>${esc(body || '')}</p><div style="display:flex;gap:8px;justify-content:center;margin-top:16px"><button class="btn btn-ghost" id="pl-retry">Try again</button><button class="btn btn-ghost" id="pl-close2">Close</button></div></div>`;
+      d.innerHTML = `<div><h3>${esc(title)}</h3><p>${esc(body || '')}</p><div style="display:flex;gap:8px;justify-content:center;margin-top:16px"><button class="btn ctl ghost" id="pl-retry"><span class="ct"><span class="lbl">Try again</span></span></button><button class="btn ctl ghost" id="pl-close2"><span class="ct"><span class="lbl">Close</span></span></button></div></div>`;
       host.appendChild(d);
       $('#pl-retry', d).onclick = () => { d.remove(); this.attach(this.url, /\.ts(\?|$)/i.test(this.url) ? 'ts' : 'm3u8'); };
       $('#pl-close2', d).onclick = () => this.close();

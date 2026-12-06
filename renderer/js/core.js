@@ -66,27 +66,27 @@
   }
 
   const ICONS = {
-    play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>',
+    play: '<svg class="ic-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>',
     pause: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.5v14H7zm6.5 0H17v14h-3.5z"/></svg>',
-    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    plus: '<svg class="ic-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4.5 4.5L19 7"/></svg>',
     star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m12 4 2.5 5.2 5.5.8-4 3.9 1 5.6-5-2.8-5 2.8 1-5.6-4-3.9 5.5-.8z"/></svg>',
-    heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 20s-7-4.4-7-9.2A3.8 3.8 0 0 1 12 8a3.8 3.8 0 0 1 7 2.8C19 15.6 12 20 12 20z"/></svg>',
+    heart: '<svg class="ic-heart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 20s-7-4.4-7-9.2A3.8 3.8 0 0 1 12 8a3.8 3.8 0 0 1 7 2.8C19 15.6 12 20 12 20z"/></svg>',
     info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="8.2"/><path d="M12 11v5.5M12 7.9v.1"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>',
-    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
-    chevL: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 6-6 6 6 6"/></svg>',
-    chevR: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 6 6 6-6 6"/></svg>',
+    close: '<svg class="ic-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    chevL: '<svg class="ic-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 6-6 6 6 6"/></svg>',
+    chevR: '<svg class="ic-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 6 6 6-6 6"/></svg>',
     /* Three volume states, used everywhere a volume control appears so the
        player and the hover panel cannot disagree: muted, low (under half),
        high. The speaker body carries its own fill so a control that renders
        stroke-only icons still shows a solid cone. */
-    vol: '<svg viewBox="0 0 24 24" fill="currentColor"><path fill="currentColor" d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M17.8 6.4a7.6 7.6 0 0 1 0 11.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+    vol: '<svg class="ic-vol" viewBox="0 0 24 24" fill="currentColor"><path fill="currentColor" d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M17.8 6.4a7.6 7.6 0 0 1 0 11.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
     volLow: '<svg viewBox="0 0 24 24" fill="currentColor"><path fill="currentColor" d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
     mute: '<svg viewBox="0 0 24 24" fill="currentColor"><path fill="currentColor" d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4z"/><path d="m16 9.5 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
-    full: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+    full: '<svg class="ic-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
     exitFull: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
-    cc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M10 10.5a2.4 2.4 0 1 0 0 3M16.5 10.5a2.4 2.4 0 1 0 0 3"/></svg>',
+    cc: '<svg class="ic-cc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M10 10.5a2.4 2.4 0 1 0 0 3M16.5 10.5a2.4 2.4 0 1 0 0 3"/></svg>',
     audio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 14V10M8 17V7M12 19V5M16 16V8M20 13v-2"/></svg>',
     tv: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="12" rx="2"/><path d="m8 3 4 4 4-4"/></svg>',
     film: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M8 4.5v15M16 4.5v15M3 12h18"/></svg>',
@@ -264,10 +264,10 @@
     return `<article class="poster" data-open="${esc(item.kind)}" data-id="${esc(item.id)}">
       <div class="poster-art">${artInner(item)}
         ${pct ? `<div style="position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.2)"><div style="height:100%;width:${pct}%;background:var(--accent)"></div></div>` : ''}
-        <button class="fav-btn ${fav ? 'on' : ''}" data-fav="${esc(item.kind)}" data-id="${esc(item.id)}" title="${fav ? 'Remove from My list' : 'Add to My list'}">${ICONS.heart}</button>
-        <button class="tr-btn" data-trailer="${esc(item.kind)}" data-id="${esc(item.id)}" title="Play trailer">${ICONS.play}<span>Trailer</span></button>
+        <button class="fav-btn ctl icon ghost xs ${fav ? 'on' : ''}" data-fav="${esc(item.kind)}" data-id="${esc(item.id)}" title="${fav ? 'Remove from My list' : 'Add to My list'}"><span class="ct">${ICONS.heart}</span></button>
+        <button class="tr-btn ctl ghost xs" data-trailer="${esc(item.kind)}" data-id="${esc(item.id)}" title="Play trailer"><span class="ct">${ICONS.play}<span class="lbl">Trailer</span></span></button>
       </div>
-      <div class="poster-cap"><b>${esc(item.name)}</b><span>${esc(o.sub != null ? o.sub : sub)}</span></div>
+      <div class="poster-cap"><b${/^[\u0600-\u06FF]/.test(String(item.name || '')) ? ' class="ar" dir="rtl"' : ''}>${esc(item.name)}</b><span>${esc(o.sub != null ? o.sub : sub)}</span></div>
     </article>`;
   }
   function channelCard(ch) {
@@ -275,7 +275,7 @@
     return `<article class="chan-card" data-open="live" data-id="${esc(ch.id)}">
       <div class="chan-logo ${ch.art ? '' : 'fallback'}">
         ${ch.art ? `<img data-src="${esc(ch.art)}" alt="" decoding="async" onerror="this.style.display='none';this.parentNode.classList.add('fallback');this.nextElementSibling.style.display='block'"><span class="mono" style="display:none">${esc(initials(ch.name))}</span>` : `<span class="mono">${esc(initials(ch.name))}</span>`}
-        <button class="fav-btn ${fav ? 'on' : ''}" data-fav="live" data-id="${esc(ch.id)}" title="My list">${ICONS.heart}</button>
+        <button class="fav-btn ctl icon ghost xs ${fav ? 'on' : ''}" data-fav="live" data-id="${esc(ch.id)}" title="My list"><span class="ct">${ICONS.heart}</span></button>
       </div>
       <div class="chan-info">
         <div class="chan-top"><b>${esc(ch.name)}</b><span class="live-pill"><i></i>LIVE</span></div>

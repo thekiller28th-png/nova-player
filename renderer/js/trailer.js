@@ -306,7 +306,7 @@
       const wrap = document.createElement('div');
       wrap.className = 'trailer-modal';
       wrap.innerHTML = `<div class="tm-box">
-          <button class="tm-close" data-tm-close title="Close">${UI.ICONS.close}</button>
+          <button class="tm-close ctl icon ghost" data-tm-close title="Close"><span class="ct">${UI.ICONS.close}</span></button>
           <div class="tm-stage"></div>
           <div class="tm-cap"><b>${UI.esc(item.name || '')}</b><span class="tm-kind">Trailer</span></div>
         </div>`;

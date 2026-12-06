@@ -200,7 +200,9 @@
   ];
 
   function buildNav() {
-    $('#nav').innerHTML = NAV.map(n => `<button class="nav-item ${n.id === App.view ? 'on' : ''}" data-view="${n.id}" title="${n.label}">${n.icon}<span>${n.label}</span></button>`).join('');
+    /* The approved bar is text-only: the nav carries the quiet navitem control,
+       so it gets the same optical correction as every other label. */
+    $('#nav').innerHTML = NAV.map(n => `<button class="nav-item ctl navitem ${n.id === App.view ? 'on' : ''}" data-view="${n.id}" title="${n.label}"><span class="ct"><span class="lbl">${n.label}</span></span></button>`).join('');
   }
 
   async function setView(name) {
@@ -501,12 +503,12 @@
          a still from the title under that. */
       el.innerHTML = `<div class="ph-art" data-mode="initials"><div class="ph-art-bg"></div><img class="ph-art-poster" alt="" onerror="this.style.display='none'"><div class="ph-art-initials"></div><div class="ph-title"><b></b><span></span></div></div>
         <div class="ph-bar">
-          <button class="ph-btn ph-play" data-ph="play" title="Play">${ICONS.play}</button>
-          <button class="ph-btn" data-ph="fav" title="Add to My list">${ICONS.plus}</button>
-          <button class="ph-btn" data-ph="mute" title="Mute the preview">${ICONS.vol}</button>
+          <button class="ph-btn ctl icon pri sm ph-play" data-ph="play" title="Play"><span class="ct">${ICONS.play}</span></button>
+          <button class="ph-btn ctl icon ghost sm" data-ph="fav" title="Add to My list"><span class="ct">${ICONS.plus}</span></button>
+          <button class="ph-btn ctl icon ghost sm" data-ph="mute" title="Mute the preview"><span class="ct">${ICONS.vol}</span></button>
           <span class="ph-gap"></span>
           <span class="ph-badge"><span class="ph-badge-t">Still frame</span></span>
-          <button class="ph-btn ph-more" data-ph="open" title="More info">${ICONS.chevR}</button>
+          <button class="ph-btn ph-more ctl icon ghost sm" data-ph="open" title="More info"><span class="ct">${ICONS.chevR}</span></button>
         </div>
         <div class="ph-meta"></div>
         <div class="ph-genres"></div>

@@ -1,25 +1,27 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="t10 v15">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; script-src * 'unsafe-inline' 'unsafe-eval' https://www.youtube.com https://www.youtube-nocookie.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://www.google.com; img-src * data: blob: https://i.ytimg.com https://image.tmdb.org; media-src * data: blob: https://*.googlevideo.com; connect-src * https://www.youtube.com https://www.youtube-nocookie.com https://*.googlevideo.com https://api.themoviedb.org;">
 <title>Cinema</title>
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/theme.css">
+<link rel="stylesheet" href="css/sys.css">
+<link rel="stylesheet" href="css/gold.css">
 </head>
 <body>
-<div id="boot" class="boot"><div class="boot-mark">CINEMA</div><div class="boot-bar"><i></i></div></div>
+<div id="boot" class="boot"><div class="boot-mark">Cinema</div><div class="boot-bar"><i></i></div></div>
 <div id="shell" class="shell hidden">
   <header class="topbar">
-    <div class="brand"><span class="brand-word">CINEMA</span></div>
+    <div class="brand"><span class="brand-word">Cinema</span></div>
     <nav class="nav" id="nav"></nav>
-    <div class="searchbox" id="searchbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input id="search-input" placeholder="Search movies, series, channels" spellcheck="false"><kbd>Ctrl K</kbd></div>
+    <div class="searchbox" id="searchbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input id="search-input" placeholder="Search movies, series" spellcheck="false"><kbd>Ctrl K</kbd></div>
     <div class="account" id="account"><span class="acct-dot"></span><span id="account-text">Connecting</span></div>
-    <button class="avatar" id="avatar" title="Account">M</button>
+    <button class="avatar ctl" id="avatar" title="Account"><span class="ct"><span class="lbl">M</span></span></button>
     <div class="wctl">
-      <button data-win="min" title="Minimise"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
-      <button data-win="max" title="Maximise"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg></button>
-      <button data-win="close" class="close" title="Close"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
+      <button class="ctl icon" data-win="min" title="Minimise"><span class="ct"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></span></button>
+      <button class="ctl icon" data-win="max" title="Maximise"><span class="ct"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg></span></button>
+      <button class="ctl icon close" data-win="close" title="Close"><span class="ct"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></span></button>
     </div>
   </header>
   <main class="main">
