@@ -44,7 +44,13 @@ jobs:
         shell: pwsh
         working-directory: app
         env:
+          # Two names for the same secret on purpose: TMDB is what the key file
+          # is written from, TMDB_KEY is what scripts/build-trending.js reads.
+          # Only TMDB was set here, so the generator ran without a key, printed
+          # "No key", and the app was packaged with the empty snapshot committed
+          # in the tree. The packaged-snapshot count below is what caught it.
           TMDB: ${{ secrets.NOVA_TMDB_KEY }}
+          TMDB_KEY: ${{ secrets.NOVA_TMDB_KEY }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           TAG: ${{ inputs.tag }}
         run: |
