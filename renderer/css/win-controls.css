@@ -43,8 +43,11 @@
 .t10 .topbar .wctl .ctl.icon.close:not(.pri):active,.t10 .topbar .wctl .ctl.icon.close:not(.pri).st-a{color:#B94E3C}
 .t10 .topbar .wctl .ctl.icon:focus-visible{outline:2px solid rgba(226,162,90,.75);outline-offset:-6px}
 /* the board's placement at the big size: group right edge 60 in from the window
-   edge, 34 clear of the avatar. Both live here so the app's own bar padding is
-   untouched; the small block already sets its own 16/16. */
+   edge, 34 clear of the avatar. These two margins exist because the bar's own
+   padding is 16 at this size, and the board's 60/34 do not fall out of it: do
+   not "tidy" them into .topbar padding, that would move the whole bar (nav,
+   search, account) 44px left while these controls stayed put. The small block
+   already sets its own 16/16. */
 @media (min-width:1121px){
   .t10 .topbar .wctl{margin-left:18px;margin-right:44px}
 }
