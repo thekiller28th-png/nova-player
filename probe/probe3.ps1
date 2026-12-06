@@ -247,7 +247,7 @@ function Hover-Preview {
   [Ui3]::MoveTo($hc.X, $hc.Y)
   Start-Sleep -Milliseconds 1200
   $p1 = (Get-State).hoverPanel
-  Say ("hover preview: panel open {0}; a video in the panel {1}; an iframe {2}; what it is playing: mode '{3}' tier '{4}'; panel art mode '{5}'" -f $p1.on, $p1.video, $p1.iframe, $p1.mode, $p1.tier, $p1.artMode)
+  Say ("hover preview: his preview setting is on: {0}; panel open {1}; a video in the panel {2}; an iframe {3}; what it is playing: mode '{4}' tier '{5}'; panel art mode '{6}'" -f $p1.previewEnabled, $p1.on, $p1.video, $p1.iframe, $p1.mode, $p1.tier, $p1.artMode)
   Start-Sleep -Milliseconds 5000
   $p2 = (Get-State).hoverPanel
   Say ("hover preview at +6s: video {0}; clock {1}s; paused {2}; readyState {3}; source '{4}'; youtube messages {5}" -f $p2.video, $p2.time, $p2.paused, $p2.readyState, $p2.videoSrc, $p2.ytMsgs)

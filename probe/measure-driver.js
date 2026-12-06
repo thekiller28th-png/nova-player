@@ -202,6 +202,7 @@ const PROBE = `(() => {
         ytMsgs: window.__ytMsgs || 0,
         tier: act ? String(act.tier || '') : '',
         mode: act ? String(act.mode || '') : '',
+        previewEnabled: (window.App && window.App.settings) ? (window.App.settings.preview !== false) : null,
         pending: (window.Preview && window.Preview.pending) || '',
         failedKeys: (window.Preview && window.Preview.failed) ? Object.keys(window.Preview.failed).slice(0, 6) : [],
         lastError: (window.Trailer && window.Trailer.lastError) || ''
