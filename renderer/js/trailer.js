@@ -454,6 +454,10 @@
     /* Which tier TMDB answered with travels with the handle, so the badge can
        say Teaser when it is a teaser instead of calling everything a trailer. */
     handle.tier = found.tier || (String(found.type || '').toLowerCase() === 'teaser' ? 'teaser' : 'trailer');
+    /* The embed is paused for ten minutes after three refusals in a row. A
+       hover must not spend the window finding that out again: no trailer means
+       null, and Preview.start goes straight to the clip. */
+    if (this.embedOK === false && !o.selftest) return null;
     /* A caller that cannot afford to wait passes a deadline. The clock starts
        at the embed's own ready or buffering signal, not at iframe creation, so a
        slow line gets the full window to actually start playing. Once anything
@@ -462,10 +466,17 @@
     let timer = null, playing = false;
     const fire = { fn: null };
     const deadline = o.trailerTimeout ? new Promise((res) => { fire.fn = res; }) : null;
+    /* The clock is armed as soon as the embed is asked for, not only when it
+       signals ready: a client that refuses the embed outright (error 150) never
+       signals anything, and waiting on a promise that never settles is how the
+       panel used to sit blank with no clip behind it. A signal re-arms the
+       window, so a slow line still gets its full time once the player answers. */
     const arm = () => {
-      if (!o.trailerTimeout || timer || playing) return;
+      if (!o.trailerTimeout || playing) return;
+      if (timer) clearTimeout(timer);
       timer = setTimeout(() => { if (!playing && fire.fn) fire.fn('deadline'); }, o.trailerTimeout);
     };
+    arm();
     const onSignal = (what) => {
       if (what === 'playing') { playing = true; if (timer) { clearTimeout(timer); timer = null; } return; }
       arm();
