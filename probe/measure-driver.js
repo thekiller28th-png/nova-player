@@ -288,6 +288,17 @@ const PROBE = `(() => {
         if (b.width > Math.max(120, host.getBoundingClientRect().width * 0.2)) continue;
         spins.push({ cls: String(e.className || '').slice(0, 50), text: lab(e) });
       }
+      /* Which source won, as the app itself reports it. The build side is
+         adding this; until it lands every candidate is empty and the verdict
+         falls back to what the pixels and the caption show. Any of these
+         locations is read, and the one that answered is named. */
+      const srcCands = [];
+      const push = (k, v) => { const t = String(v == null ? '' : v).trim(); if (t) srcCands.push([k, t]); };
+      try { push('App.player.source', window.App && App.player && App.player.source); } catch (er) { }
+      try { push('App.playerState.source', window.App && App.playerState && App.playerState.source); } catch (er) { }
+      try { push('App.lastTrailer.source', window.App && App.lastTrailer && App.lastTrailer.source); } catch (er) { }
+      try { push('#player data-source', host.dataset && host.dataset.source); } catch (er) { }
+      try { push('#pl-video data-source', vid.dataset && vid.dataset.source); } catch (er) { }
       const sub = document.querySelector('#pl-sub2');
       const ttl = document.querySelector('.pl-title b');
       return {
@@ -300,7 +311,10 @@ const PROBE = `(() => {
            presses in the shipped code: one to leave fullscreen, one to close.
            Reading it here is what tells the two apart from "Escape is dead". */
         fullscreen: !!document.fullscreenElement,
-        controls: ctrls, spinners: spins
+        controls: ctrls, spinners: spins,
+        playedSourceKey: srcCands.length ? srcCands[0][0] : '',
+        playedSource: srcCands.length ? srcCands[0][1] : '',
+        playedSourceAll: srcCands.map((c) => c[0] + '=' + c[1]).join(' | ')
       };
     })(),
     /* Where the hover panel sits over the card it belongs to: for a few points

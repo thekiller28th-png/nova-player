@@ -536,15 +536,16 @@ function Get-Surface($s) {
               spinners = @($s.trailerPlayer.spinners).Count; spinnerNames = ($spins -join ' ');
               playish = 0;
               stage = ("player showing '" + $s.trailerPlayer.title + "', clock " + $s.trailerPlayer.time + "s, readyState " + $s.trailerPlayer.readyState + ", paused " + $s.trailerPlayer.paused);
-              controls = @($s.trailerPlayer.controls); playing = $playing; clock = $s.trailerPlayer.time; ready = $s.trailerPlayer.readyState }
+              controls = @($s.trailerPlayer.controls); playing = $playing; clock = $s.trailerPlayer.time; ready = $s.trailerPlayer.readyState;
+              playedSource = [string]$s.trailerPlayer.playedSource; playedSourceKey = [string]$s.trailerPlayer.playedSourceKey }
   }
-  return @{ surface = 'nothing'; caption = ''; spinners = 0; spinnerNames = ''; playish = 0; stage = ''; controls = @(); playing = $false; clock = $null; ready = $null }
+  return @{ surface = 'nothing'; caption = ''; spinners = 0; spinnerNames = ''; playish = 0; stage = ''; controls = @(); playing = $false; clock = $null; ready = $null; playedSource = ''; playedSourceKey = '' }
 }
 
 function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
   $r = @{ label = $label; query = $query; kind = ''; kind12 = ''; spinners = 0; playish = 0; stage = '';
           iframe = $false; video = $false; controls = @(); browserBy = ''; browserCmd = ''; browserOpened = $false;
-          embeds = 0; attempts = $attempts; handed = ''; videoId = ''; btnClicks = 0; byTrailerButton = $false; surface = 'nothing'; playing = $false; clock = $null; ready = $null; spinnerNames = '' }
+          embeds = 0; attempts = $attempts; handed = ''; videoId = ''; btnClicks = 0; byTrailerButton = $false; surface = 'nothing'; playing = $false; clock = $null; ready = $null; spinnerNames = ''; playedSource = ''; playedSourceKey = '' }
   try {
     if (-not (Open-Detail $query)) { Say ("gate({0}): the sheet for '{1}' did not open" -f $label, $query); return $r }
     $pre = @(Browser-Watch | ForEach-Object { [int]$_.ProcessId })
@@ -577,6 +578,8 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
         $r.clock = $u12.clock
         $r.ready = $u12.ready
         $r.spinnerNames = [string]$u12.spinnerNames
+        $r.playedSource = [string]$u12.playedSource
+        $r.playedSourceKey = [string]$u12.playedSourceKey
         $r.controls = @($u12.controls)
         if (-not $r.handed -and $r.browserCmd -match 'watch\?v=([A-Za-z0-9_-]{6,})') { $r.handed = $r.browserCmd; $r.videoId = $Matches[1] }
         if (@($u12.controls).Count -gt 0) {
@@ -703,7 +706,18 @@ function Preview-Verdict($g) {
   $v = 'FAIL'
   $isPreview = ($g.kind12 -match '(?i)preview')
   $honest = ($g.spinners -eq 0 -and $g.playish -eq 0 -and $g.stage -notmatch '(?i)loading|buffering|please wait|preparing')
-  if ($g.surface -eq 'the app player' -and $decoded -and (-not $isPreview) -and $honest) {
+  # When the app reports which source won, that is the fact, not the caption.
+  # Only the app's own two words are acted on: anything else is recorded and the
+  # pixels decide, rather than guessing at a vocabulary I have not seen.
+  $src = [string]$g.playedSource
+  $srcSaysPreview = ($src -ne '' -and $src -match '(?i)preview')
+  if ($src -ne '') { $d = $d + ('; the app reports the played source as {0} = "{1}"' -f $g.playedSourceKey, $src) }
+  if ($srcSaysPreview -and -not $isPreview) {
+    $branch = 'contradiction'
+    $d = ('the app reports the source was a preview but the caption does not read Preview, so the two disagree and nothing can be concluded: ' + $d)
+    return @{ verdict = 'NOT MEASURED'; detail = $d; branch = $branch; decoded = $decoded }
+  }
+  if ($g.surface -eq 'the app player' -and $decoded -and (-not $isPreview) -and $honest -and (-not $srcSaysPreview)) {
     $branch = 'real-trailer'; $v = 'PASS'
     $d = ('a real trailer played on the app player, so no Preview state was owed: ' + $d)
   } elseif ($isPreview -and $honest) {
