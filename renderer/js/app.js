@@ -944,9 +944,10 @@
       const b = document.querySelector('[data-win="max"]');
       if (!b) return;
       b.title = maximized ? 'Restore' : 'Maximise';
-      b.innerHTML = maximized
-        ? '<svg viewBox="0 0 12 12"><rect x="2" y="4" width="6" height="6" rx="1"/><path d="M4 4V2.6h5.4V8H8"/></svg>'
-        : '<svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg>';
+      /* The glyph is a class, never innerHTML: replacing the button's contents
+         threw away the .ct span the marks hang off, so the Maximise control
+         went blank after the first window-state event and stayed blank. */
+      b.classList.toggle('maxed', !!maximized);
     });
     API.onPopularUpdated((row) => {
       App.popular = { at: Date.now(), row: decoratePopularRow(row) };

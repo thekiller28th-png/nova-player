@@ -82,7 +82,10 @@
       };
       $('#c-go').addEventListener('click', go);
       wrap.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-      $$('[data-win]', wrap).forEach(b => b.addEventListener('click', () => window.nova.win(b.dataset.win)));
+      /* No per-button binding here: the document-level handler in app.js owns
+         every [data-win] click. Binding both fired win:action twice per press,
+         so the window maximised and immediately restored and the control read
+         as dead on the connect screen. */
       setTimeout(() => { const f = $('#c-server'); if (!f.value) f.focus(); else $('#c-pass').focus(); }, 120);
     },
     hide() { const c = $('#connect'); if (c) c.remove(); }

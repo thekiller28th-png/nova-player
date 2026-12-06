@@ -17,7 +17,7 @@
 .t10 .topbar .wctl{flex:0 0 auto;gap:4px;background:none;border:0;box-shadow:none;position:relative;top:.5px}
 
 .t10 .topbar .wctl .ctl.icon{
-  position:relative;flex:0 0 auto;width:52px;height:52px;padding:0;margin:0;border-radius:0;
+  position:relative;flex:0 0 auto;width:36px;height:36px;padding:0;margin:0;border-radius:0;
   display:inline-flex;align-items:center;justify-content:center;
   color:rgba(251,242,220,.92);cursor:pointer;
   transition:color 130ms cubic-bezier(.22,.61,.36,1)}
@@ -27,14 +27,21 @@
 .t10 .topbar .wctl .ctl.icon .ct{position:absolute;inset:0}
 .t10 .topbar .wctl .ctl.icon .ct::before,.t10 .topbar .wctl .ctl.icon .ct::after{
   content:'';position:absolute;background:currentColor}
-/* minimise: 14 x 2 bar, flat ends */
-.t10 .topbar .wctl .ctl:nth-child(1) .ct::before{left:19px;top:25px;width:14px;height:2px}
-/* maximise: 14 x 14 square, 2px ring, square corners */
-.t10 .topbar .wctl .ctl:nth-child(2) .ct::before{left:19px;top:19px;width:14px;height:14px;
+/* minimise: 12 x 2 bar, flat ends */
+.t10 .topbar .wctl .ctl:nth-child(1) .ct::before{left:12px;top:17px;width:12px;height:2px}
+/* maximise: 12 x 12 square, 2px ring, square corners */
+.t10 .topbar .wctl .ctl:nth-child(2) .ct::before{left:12px;top:12px;width:12px;height:12px;
   background:none;box-shadow:inset 0 0 0 2px currentColor}
-/* close: two 19.8 x 2 arms at 45 deg, 14.1 x 14.1 visual, flat ends */
+/* restore: the front pane pulled in to 10 x 10, with the back pane's top and
+   right edges behind it. The two never cross: the back edge sits on the front
+   pane's outer corner, so the pair reads as two panes without a mask. */
+.t10 .topbar .wctl .ctl.maxed .ct::before{left:13px;top:13px;width:10px;height:10px;
+  background:none;box-shadow:inset 0 0 0 2px currentColor}
+.t10 .topbar .wctl .ctl.maxed .ct::after{left:16px;top:8px;width:9px;height:9px;
+  background:none;border-top:2px solid currentColor;border-right:2px solid currentColor}
+/* close: two 16.97 x 2 arms at 45 deg, 12 x 12 visual, flat ends */
 .t10 .topbar .wctl .ctl.close .ct::before,.t10 .topbar .wctl .ctl.close .ct::after{
-  left:16.1px;top:25px;width:19.8px;height:2px}
+  left:9.51px;top:17px;width:16.97px;height:2px}
 .t10 .topbar .wctl .ctl.close .ct::before{transform:rotate(45deg)}
 .t10 .topbar .wctl .ctl.close .ct::after{transform:rotate(-45deg)}
 .t10 .topbar .wctl .ctl.icon:not(.pri):hover,.t10 .topbar .wctl .ctl.icon:not(.pri).st-h{color:#E2A25A}
@@ -52,11 +59,5 @@
   .t10 .topbar .wctl{margin-left:18px;margin-right:44px}
 }
 @media (max-width:1279px){
-  .t10 .topbar .wctl .ctl.icon{width:34px;height:34px;flex:0 0 auto}
-  .t10 .topbar .wctl .ctl:nth-child(1) .ct::before{left:12px;top:16.5px;width:10px;height:2px}
-  .t10 .topbar .wctl .ctl:nth-child(2) .ct::before{left:12px;top:12.5px;width:10px;height:10px;
-    box-shadow:inset 0 0 0 2px currentColor}
-  .t10 .topbar .wctl .ctl.close .ct::before,.t10 .topbar .wctl .ctl.close .ct::after{
-    left:9.93px;top:16.5px;width:14.14px;height:2px}
   .t10 .topbar .wctl .ctl.icon:focus-visible{outline-offset:-4px}
 }
