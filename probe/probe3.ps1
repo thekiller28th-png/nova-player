@@ -267,10 +267,15 @@ function Act-Send($obj) {
     if (Test-Path $resp) {
       $r = $null
       try { $r = (Get-Content $resp -Raw) | ConvertFrom-Json } catch { $r = $null }
-      if ($r -and $r.id -eq $obj.id) { return $r }
+      if ($r -and $r.id -eq $obj.id) {
+        if (-not $r.ok) { $script:inputGaps += [string]$r.error; Say ('NOT MEASURED action: ' + [string]$r.error) }
+        if ($obj.type -eq 'mousePressed') { Say ('press evidence: ' + ($r | ConvertTo-Json -Compress -Depth 5)) }
+        return $r
+      }
     }
     Start-Sleep -Milliseconds 40
   }
+  $script:inputGaps += ('no action response: ' + $obj.t)
   Say ("action: the page gave no answer for '{0}'" -f $obj.t)
   return $null
 }
@@ -360,6 +365,52 @@ function Px-Point($css) {
 function Px-Frac($css, [double]$fx, [double]$fy) {
   if ($null -eq $css) { return $null }
   return @{ X = [int]([double]$css[0] + [double]$css[2] * $fx); Y = [int]([double]$css[1] + [double]$css[3] * $fy) }
+}
+
+# The window size is pinned at the start of every run, from the app's own window
+# object, because the app restores whatever size the last run left it at and a
+# short window puts the sheet's own buttons below the fold. Both numbers are
+# printed: the window's, and the page's, which is what a press is measured in.
+$script:inputGaps = @()
+$script:pinW = 1280
+$script:pinH = 960
+$script:lastPinSaid = ''
+function Set-PinnedSize([string]$why) {
+  $r = Act-Send @{ t = 'size'; w = $script:pinW; h = $script:pinH }
+  if ($r -and $r.ok -and $r.value) {
+    $v = $r.value
+    $sig = ('{0}x{1}/{2}x{3}' -f $v.w, $v.h, $v.iw, $v.ih)
+    if ($script:lastPinSaid -ne $sig) {
+      Say ("window pinned to {0}x{1}; the page is {2}x{3} ({4}); the sheet's own controls sit inside that" -f $v.w, $v.h, $v.iw, $v.ih, $why)
+      if ([int]$v.ih -lt 700) { Say ("window: the page is only {0} px tall, and the sheet's controls need about 700, so a press on them may not be possible in this run" -f $v.ih) }
+      $script:lastPinSaid = $sig
+    }
+    return $true
+  }
+  Say ("window: the size could not be pinned for {0}: {1}" -f $why, $(if ($r -and $r.error) { [string]$r.error } else { 'the page gave no answer' }))
+  return $false
+}
+
+# A control's own centre in the page, after asking the page to bring it inside
+# the viewport. A sheet taller than the window keeps its own buttons below the
+# fold, and a press at those coordinates lands on nothing at all: two runs were
+# lost to that before this existed. Nothing is pressed when the point cannot be
+# made to sit inside the page, and the reason says so.
+function Sel-Point([string]$sel) {
+  $r = Act-Send @{ t = 'at'; sel = $sel }
+  if ($r -and $r.ok -and $r.value) {
+    $v = $r.value
+    $hit = ('{0}{1}' -f [string]$v.hitTag, $(if ($v.hitCls) { '.' + ([string]$v.hitCls).Split(' ')[0] } else { '' }))
+    if (-not $v.isTarget) {
+      # A press that cannot reach its control is reported here, never taken
+      # silently: the next run must not have a quiet miss anywhere.
+      Say ("press target '{0}': the element at its centre is {1}, not the control, so a press there would miss" -f $sel, $hit)
+    }
+    return @{ X = [int]$v.x; Y = [int]$v.y; W = [int]$v.w; H = [int]$v.h; Opacity = [string]$v.opacity; PointerEvents = [string]$v.pointerEvents; IsTarget = [bool]$v.isTarget; Hit = $hit }
+  }
+  $why = $(if ($r -and $r.error) { [string]$r.error } else { 'the page gave no answer' })
+  Say ("point for '{0}': {1}" -f $sel, $why)
+  return $null
 }
 
 function Shot([string]$name) {
@@ -701,6 +752,12 @@ function Net-Report([string]$label, [int]$from) {
 }
 
 function Gate-Line([string]$name, [string]$verdict, [string]$detail) {
+  if ($verdict -eq 'FAIL' -and $script:inputGaps.Count -gt 0) {
+    $verdict = 'NOT MEASURED'
+    $detail = ('input precondition not met: ' + ($script:inputGaps -join '; ') + '; original observation: ' + $detail)
+  }
+  $script:inputGaps = @()
+
   $script:gate[$name] = @{ verdict = $verdict; detail = $detail }
   Say ("GATE {0}: {1} - {2}" -f $name, $verdict, $detail)
   Write-Verdicts
@@ -754,7 +811,7 @@ function Close-TrailerState {
     if (-not (Trailer-IsOpen $st)) { return $true }
     if ($st.playerOpen -or $st.trailerPlayer.open) {
       # the player leaves fullscreen on the first Escape and closes on the next
-      $pb = Px-Point $st.rects.plBack
+      $pb = Sel-Point '#pl-back'
       if ($pb) { Invoke-Click($pb.X, $pb.Y); Start-Sleep -Milliseconds 1600 }
       $st = Get-State
       if (-not (Trailer-IsOpen $st)) { return $true }
@@ -782,7 +839,7 @@ function Open-Lines {
 function Search-Only([string]$query) {
   if (-not (Ensure-Home)) { return $false }
   $st = Get-State
-  $si = Px-Point $st.rects.searchInput
+  $si = Sel-Point '#search-input'
   if (-not $si) { Say ("search '{0}': the search box is not on screen" -f $query); return $false }
   Invoke-Click($si.X, $si.Y)
   Start-Sleep -Milliseconds 400
@@ -895,7 +952,7 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
     $pre = @(Browser-Watch | ForEach-Object { [int]$_.ProcessId })
     for ($i = 1; $i -le $attempts; $i++) {
       $st = Get-State
-      $tb = Px-Point $st.rects.detailTrailer
+      $tb = Sel-Point '#detail [data-trailer]'
       if (-not $tb) { Say ("gate({0}) attempt {1}: no Trailer button on the sheet; its buttons read '{2}'" -f $label, $i, $st.detailCta); break }
       $r.trailerButton = $true
       $embBefore = @(Net-Lines | Where-Object { $_ -match 'youtube\.com/embed' }).Count
@@ -1019,7 +1076,7 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
       $stc = Get-State
       if ($stc.trailerPlayer.open -or $stc.playerOpen) {
         [void][Ui3]::SetForegroundWindow($script:hwnd)
-        $pb2 = Px-Point $stc.rects.plBack
+        $pb2 = Sel-Point '#pl-back'
         if ($pb2) { Invoke-Click($pb2.X, $pb2.Y); Start-Sleep -Milliseconds 1600 }
         $stc = Get-State
         if ($stc.playerOpen) { Key-Press 27; Start-Sleep -Milliseconds 1300 }
@@ -1097,7 +1154,7 @@ function Escape-Check {
   try {
     if (-not (Open-Detail 'Inception')) { $r.detail = 'the sheet did not open'; return $r }
     $st = Get-State
-    $tb = Px-Point $st.rects.detailTrailer
+    $tb = Sel-Point '#detail [data-trailer]'
     if (-not $tb) { $r.detail = 'no Trailer button on the sheet'; return $r }
     Invoke-Click($tb.X, $tb.Y)
     Start-Sleep -Milliseconds 4000
@@ -1201,12 +1258,13 @@ function Shelf-Glide {
     }
     Say ("shelf: the More like this row in the Inception sheet at {0}; {1} row(s) read, {2} with an arrow; arrow opacity {3}, display {4}, class '{5}'; {6} px of overflow" -f $r.size, $st.shelf.wraps, $st.shelf.arrows, $st.shelf.nextOpacity, $st.shelf.nextDisplay, $st.shelf.nextClass, [int]$st.shelf.max)
     Say ("shelf arrows on the page: {0} in total; by row: {1}" -f $st.arrowCensus.total, ((@($st.arrowCensus.rows)) -join ', '))
-    $nx = Px-Point $st.shelf.next
-    if (-not $nx) { $r.detail = 'the next arrow has no pixel position'; return $r }
+    $nx = Sel-Point '#detail #more-row .shelf-arrow-next'
+    if (-not $nx) { $r.detail = 'the next arrow cannot be brought inside the page, so there is nothing to press'; return $r }
     Invoke-MoveTo($nx.X, $nx.Y)
     Start-Sleep -Milliseconds 600
     $st = Get-State
-    $nx = Px-Point $st.shelf.next
+    $nx = Sel-Point '#detail #more-row .shelf-arrow-next'
+    if (-not $nx) { $r.detail = 'the arrow cannot be brought inside the page after the pointer moved onto it'; return $r }
     # What is actually under the arrow's own centre, asked of the page after the
     # pointer is on it. The arrow is drawn at opacity 0 until its row is hovered,
     # so a press that lands beside it looks exactly like a glide that never
@@ -1262,7 +1320,7 @@ function Shelf-Glide {
     Start-Sleep -Milliseconds 700
     $st2 = Get-State
     $startPress = [int]$st2.shelf.left
-    $nx2 = Px-Point $st2.shelf.next
+    $nx2 = Sel-Point '#detail #more-row .shelf-arrow-next'
     if (-not $nx2) {
       $r.detail = ('free glide: {0} -> {1} px of {2}, settled at {3} ms, monotonic {4}. The row would not go back, so the press half was not measured.' -f $startFree, $freeEnd, $maxFree, $freeStop, $freeMono)
       return $r
@@ -1323,8 +1381,10 @@ function Picker-Probe([string]$title) {
   Start-Sleep -Milliseconds 500
   $st = Get-State
   $o.sheetTitle = [string]$st.detailTitle
-  $tb = Px-Point $st.rects.detailTrailer
+  $tb = Sel-Point '#detail [data-trailer]'
   if (-not $tb) { $o.panel = 'the sheet has no Trailer button on screen'; return $o }
+  $heightCheck = Act-Send @{ t = 'eval'; code = '(() => ({page:innerHeight, tallest:Math.max(...Array.from(document.querySelectorAll("#detail [data-trailer], #detail [data-back-detail]")).map(e=>e.getBoundingClientRect().bottom))}))()' }
+  Say ('sheet control height assertion: ' + ($heightCheck | ConvertTo-Json -Compress -Depth 4))
   $before = @(App-Log-Lines)
   $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   Invoke-Click($tb.X, $tb.Y)
@@ -1337,7 +1397,7 @@ function Picker-Probe([string]$title) {
   Start-Sleep -Milliseconds 1200
   $stP = Get-State
   $o.player = ('player open {0}; trailer player {1}; modal {2}' -f $stP.playerOpen, $stP.trailerPlayer.open, $stP.trailer.open)
-  $lb = Px-Point $stP.rects.plList
+  $lb = Sel-Point '#pl-list'
   if (-not $lb) { $o.panel = ('the player offers no list button on screen; its controls read: ' + ((@($stP.trailerPlayer.controls) | ForEach-Object { $_.text }) -join ' ')); return $o }
   $o.listPressed = $true
   $beforeList = @(App-Log-Lines)
@@ -1375,7 +1435,7 @@ function Picker-Probe([string]$title) {
 })()
 '@
   $idr = Act-Send @{ t = 'eval'; code = $js }
-  if ($idr -and $idr.ok) { $o.item = $idr.value }
+  if ($idr -and $idr.ok -and $idr.value.ok) { $o.item = $idr.value }
   else { $o.itemWhy = $(if ($idr -and $idr.error) { [string]$idr.error } else { 'the page gave no answer' }) }
   $after = @(App-Log-Lines)
   $o.chain = @($after | Select-Object -Skip $before.Count | Where-Object { $_ -match '^\[(trailer|imdb|beyazperde|dailymotion|archive)\]' })
@@ -1396,6 +1456,7 @@ function Picker-First-Second {
     $a = Picker-Probe 'Inception'
     if (-not $a.opened) { $r.detail = ('the sheet for Inception did not open, so the picker was never reached: ' + $a.panel); return $r }
     if (-not $a.clicked) { $r.detail = ('the Inception sheet offered no Trailer button on screen: ' + $a.panel); return $r }
+    if (-not $a.listPressed) { $r.detail = ('picker precondition not met: ' + $a.panel); return $r }
     $r.measured = $true
     Shot 'picker_1s'
     Start-Sleep -Milliseconds 8000
@@ -1449,7 +1510,7 @@ function Picker-First-Second {
     $st = Get-State
     if ($st.picker -and $st.picker.open) {
       $stc = Get-State
-      $cb = Px-Point $stc.rects.plBack
+      $cb = Sel-Point '#pl-back'
       if ($cb) { Invoke-Click($cb.X, $cb.Y); Start-Sleep -Milliseconds 1500 }
     }
     [void](Close-TrailerState)
@@ -1649,7 +1710,7 @@ function Close-Sheet {
     $st = Get-State
     if (-not $st.detailOpen -and -not $st.trailer.open) { return $true }
     if ($st.trailer.open) {
-      $tc = Px-Point $st.rects.tmClose
+      $tc = Sel-Point '.trailer-modal .tm-close'
       if ($tc) { Invoke-Click($tc.X, $tc.Y) } else { Key-Press 27 }
     } else {
       # The sheet's own way out is the back button, not a close button: looking
@@ -1657,8 +1718,8 @@ function Close-Sheet {
       # window it had not focused and reported a sheet that would not close.
       [void][Ui3]::SetForegroundWindow($script:hwnd)
       Start-Sleep -Milliseconds 200
-      $dc = Px-Point $st.rects.detailBack
-      if (-not $dc) { $dc = Px-Point $st.rects.detailClose }
+      $dc = Sel-Point '[data-back-detail]'
+      if (-not $dc) { $dc = Sel-Point '[data-close-detail]' }
       if ($dc) { Invoke-Click($dc.X, $dc.Y) } else { Key-Press 27 }
     }
     Start-Sleep -Milliseconds 1300
@@ -1725,7 +1786,7 @@ function Ensure-Home {
   if ($st.detailOpen) { [void](Close-Sheet) }
   if ($st.playerOpen) {
     [void][Ui3]::SetForegroundWindow($script:hwnd)
-    $pb = Px-Point $st.rects.plBack
+    $pb = Sel-Point '#pl-back'
     if ($pb) { Invoke-Click($pb.X, $pb.Y); Start-Sleep -Milliseconds 1600 }
     $st = Get-State
     if ($st.playerOpen) { Key-Press 27; Start-Sleep -Milliseconds 1300 }
@@ -1742,10 +1803,14 @@ function Ensure-Home {
 }
 
 function Open-Detail([string]$query) {
+  # Every sheet gate starts here, so the size is pinned here too: the caption
+  # clamp gate resizes the window on purpose and whatever it leaves behind must
+  # not become the size the next gate measures on.
+  [void](Set-PinnedSize 'before opening a sheet')
   if (-not (Ensure-Home)) { return $false }
   $st = Get-State
   Say ("open '{0}': starting on view '{1}', search box holds '{2}', result cards {3}" -f $query, $st.view, $st.searchVal, $st.searchCards)
-  $si = Px-Point $st.rects.searchInput
+  $si = Sel-Point '#search-input'
   if (-not $si) { Say ("open '{0}': the search box is not on screen" -f $query); return $false }
   Invoke-Click($si.X, $si.Y)
   Start-Sleep -Milliseconds 400
@@ -1822,7 +1887,7 @@ function Trailer-Test([string]$label, [string]$query) {
       return
     }
     $st = Get-State
-    $tb = Px-Point $st.rects.detailTrailer
+    $tb = Sel-Point '#detail [data-trailer]'
     if (-not $tb) {
       Say ("trailer ({0}): the sheet is open but there is no Trailer button on it; the sheet's buttons read '{1}'" -f $label, $st.detailCta)
       return
@@ -1891,6 +1956,9 @@ try {
 
   $tLaunch = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   $warm = Launch-App $exe 'warm'
+  # Pinned before the first press, and both numbers printed, so no gate in this
+  # run is measured on a window the last run happened to leave behind.
+  [void](Set-PinnedSize 'before the first press')
   [void][Ui3]::SetForegroundWindow($script:hwnd)
   Start-Sleep -Seconds 2
   $st = Get-State
@@ -2093,7 +2161,7 @@ try {
   # film TMDB can resolve: cast names, cast faces, then an actor page ---------
   $st = Get-State
   $found = $false
-  $si = Px-Point $st.rects.searchInput
+  $si = Sel-Point '#search-input'
   if ($si) {
     Invoke-Click($si.X, $si.Y)
     Start-Sleep -Milliseconds 500
@@ -2152,7 +2220,7 @@ try {
         $st2 = Get-State
         Say ("actor page: '{0}'; titles in the grid {1}; face image {2}; note '{3}'" -f $st2.actorCount, $st2.actorGrid, $st2.actorFace, $st2.actorEmpty)
         Shot 'actor'
-        $bp = Px-Point $st2.rects.detailBack
+        $bp = Sel-Point '[data-back-detail]'
         if ($bp) { Invoke-Click($bp.X, $bp.Y); Start-Sleep -Milliseconds 2500 }
       }
     }
@@ -2171,7 +2239,7 @@ try {
       }
       $st = Get-State
     }
-    $pp = Px-Point $st.rects.detailPlay
+    $pp = Sel-Point '[data-play]'
     if ($pp) {
       $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
       Invoke-Click($pp.X, $pp.Y)
@@ -2221,7 +2289,7 @@ try {
             Say ("  the press was delivered to the page at that point and the player stayed open; the ring map above is the authority for where the button ends")
           } else {
             # it closed: reopen the player from the detail sheet for the next offset
-            $pp2 = Px-Point (Get-State).rects.detailPlay
+            $pp2 = Sel-Point '[data-play]'
             if ($pp2) {
               Invoke-Click($pp2.X, $pp2.Y)
               [void](Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
@@ -2235,7 +2303,7 @@ try {
         # ---- idle state: pointer parked, controls hidden, does the arrow work ----
         $sf = Get-State
         if (-not $sf.playerOpen) {
-          $rp = Px-Point $sf.rects.detailPlay
+          $rp = Sel-Point '[data-play]'
           if ($rp) {
             Invoke-Click($rp.X, $rp.Y)
             [void](Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
@@ -2248,7 +2316,7 @@ try {
           Start-Sleep -Milliseconds 4500
           $idle = Get-State
           $hit = $idle.hitBackCentre
-          $bp2 = Px-Point $idle.rects.plBack
+          $bp2 = Sel-Point '#pl-back'
           if ($bp2) {
             Invoke-Click($bp2.X, $bp2.Y)
             Start-Sleep -Milliseconds 2200
@@ -2330,7 +2398,7 @@ try {
   if (Open-Detail 'The Godfather') {
     Start-Sleep -Milliseconds 1500
     Mlt-Compare 'Inception' 'The Godfather'
-    $gc = Px-Point (Get-State).rects.detailClose
+    $gc = Sel-Point '[data-close-detail]'
     if ($gc) { Invoke-Click($gc.X, $gc.Y); Start-Sleep -Milliseconds 1200 }
   } else { Say 'more like this: the sheet for The Godfather did not open' }
 

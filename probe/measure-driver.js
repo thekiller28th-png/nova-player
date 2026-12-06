@@ -39,6 +39,50 @@ async function actRun(dbg, w, req) {
   const t = String(req.t || '');
   const x = Number(req.x || 0);
   const y = Number(req.y || 0);
+  if (t === 'at') {
+    /* Where a control actually is, in the page, after asking the page to bring
+       it inside the viewport. A sheet taller than the window puts its own
+       buttons below the fold, and a press at those coordinates lands on
+       nothing: that cost two runs before this existed. The scroll is the
+       smallest that puts the element in view, so a row's own scroll position is
+       not disturbed on the way. */
+    const sel = String(req.sel || '');
+    const blk = String(req.block || 'nearest');
+    const inl = String(req.inline || 'nearest');
+    const js = '(() => { const e = document.querySelector(' + JSON.stringify(sel) + '); if (!e) return null;'
+      + ' try { e.scrollIntoView({ block: ' + JSON.stringify(blk) + ', inline: ' + JSON.stringify(inl) + ' }); } catch (er) {}'
+      + ' const b = e.getBoundingClientRect(); const cs = getComputedStyle(e);'
+      + ' return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2), w: Math.round(b.width), h: Math.round(b.height),'
+      + ' iw: window.innerWidth, ih: window.innerHeight, opacity: String(cs.opacity), pointerEvents: String(cs.pointerEvents),'
+      + ' hitTag: (document.elementFromPoint(Math.round(b.left + b.width / 2), Math.round(b.top + b.height / 2)) || {}).tagName || "",'
+      + ' hitCls: String(((document.elementFromPoint(Math.round(b.left + b.width / 2), Math.round(b.top + b.height / 2)) || {}).className) || "").slice(0, 60),'
+      + ' isTarget: (() => { const at = document.elementFromPoint(Math.round(b.left + b.width / 2), Math.round(b.top + b.height / 2)); if (!at) return false; try { return !!(at === e || (e.contains && e.contains(at)) || (at.closest && at.closest(' + JSON.stringify(sel) + ') === e)); } catch (er) { return false; } })() }; })()';
+    const v = await Promise.race([
+      w.webContents.executeJavaScript(js, true),
+      new Promise((res) => setTimeout(() => res({ __probeTimeout: true }), 4000))
+    ]);
+    if (v && v.__probeTimeout) return { ok: false, error: 'the page did not answer while looking for ' + sel };
+    if (!v) return { ok: false, error: 'the page has no element for ' + sel };
+    if (v.isTarget) { global.__probeAim = { sel: sel, x: v.x, y: v.y }; }
+    const inView = v.isTarget && Number(v.opacity) > 0 && v.pointerEvents !== 'none' && v.w > 0 && v.h > 0 && v.x > 0 && v.y > 0 && v.x < v.iw && v.y < v.ih;
+    return { ok: inView, value: v, error: inView ? undefined : ('after bringing it into view the element still sits outside the page: centre ' + v.x + ',' + v.y + ' in ' + v.iw + 'x' + v.ih) };
+  }
+  if (t === 'size') {
+    /* The size is pinned from the app's own window object, not through a Win32
+       handle: the app restores whatever size the last run left it at, and a
+       short window puts the sheet's own buttons below the fold. */
+    const wantW = Number(req.w || 1280);
+    const wantH = Number(req.h || 960);
+    const b0 = w.getBounds();
+    if (w.isMaximized()) w.unmaximize();
+    w.setContentSize(wantW, wantH);
+    await sleep(400);
+    const b1 = w.getBounds();
+    let page = { iw: 0, ih: 0 };
+    try { page = await w.webContents.executeJavaScript('({ iw: window.innerWidth, ih: window.innerHeight })', true); } catch (e) { }
+    const ok = Math.abs(page.iw - wantW) <= 2 && Math.abs(page.ih - wantH) <= 2;
+    return { ok: ok, value: { w: b1.width, h: b1.height, iw: page.iw, ih: page.ih }, error: ok ? undefined : ('the window would not take the size: asked ' + wantW + 'x' + wantH + ', it is ' + b1.width + 'x' + b1.height) };
+  }
   if (t === 'mouse') {
     const type = String(req.type || 'mouseMoved');
     const press = type === 'mousePressed';
@@ -51,8 +95,16 @@ async function actRun(dbg, w, req) {
     };
     if (req.modifiers) p.modifiers = Number(req.modifiers);
     if (type === 'mouseWheel') { p.deltaX = Number(req.dx || 0); p.deltaY = Number(req.dy || 0); }
+    let hit = null;
+    if (press) {
+      const aim = global.__probeAim;
+      const sel = aim && Math.abs(aim.x-x)<3 && Math.abs(aim.y-y)<3 ? aim.sel : '';
+      hit = await w.webContents.executeJavaScript('(() => { const e = document.elementFromPoint('+x+','+y+'); const target = '+JSON.stringify(sel)+'; const t = target ? document.querySelector(target) : e; if (!e || !t) return {landed:false, x:'+x+', y:'+y+', why:"no element at point"}; const c=getComputedStyle(t); return {tag:e.tagName, cls:String(e.className||""), id:e.id, x:'+x+', y:'+y+', aim:target||"page point", opacity:c.opacity, landed: Number(c.opacity)>0 && c.pointerEvents!=="none" && (t===e || t.contains(e)), why:"hit test and opacity"}; })()', true);
+      line('presses.log', JSON.stringify({at:Date.now(), hit}));
+      if (!hit || !hit.landed) return {ok:false, hit, error:'press did not land: '+JSON.stringify(hit)};
+    }
     await dbg.sendCommand('Input.dispatchMouseEvent', p);
-    return { ok: true };
+    return { ok: true, hit: hit };
   }
   if (t === 'key') {
     const p = {
@@ -857,7 +909,8 @@ app.whenReady().then(async () => {
           try { out = Object.assign(out, await Promise.race([actRun(dbg, w, req), new Promise((res) => setTimeout(() => res({ ok: false, error: 'the action did not answer within 5 s' }), 5000))])); } catch (e) { out.error = String((e && e.message) || e); }
           out.ms = Date.now() - tAct;
           try { fs.writeFileSync(path.join(OUT, 'act.out'), JSON.stringify(out)); } catch (e) { }
-          line('timeline.log', 'actDone\t' + req.id + '\t' + (out.ok ? 'ok' : 'fail') + '\t' + out.ms + (out.error ? '\t' + String(out.error).slice(0, 80) : ''));
+          const hitTxt = (out.hit && out.hit.tag) ? ('\t' + out.hit.tag + (out.hit.id ? '#' + out.hit.id : '') + (out.hit.cls ? '.' + String(out.hit.cls).split(' ')[0] : '')) : '';
+          line('timeline.log', 'actDone\t' + req.id + '\t' + (out.ok ? 'ok' : 'fail') + '\t' + out.ms + (out.error ? '\t' + String(out.error).slice(0, 80) : '') + hitTxt);
         }
       }
     } catch (e) { line('timeline.log', 'actFailed\t' + (e && e.message)); }
