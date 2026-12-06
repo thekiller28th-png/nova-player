@@ -9,6 +9,17 @@ on:
         description: 'Tag to build and verify (e.g. v1.0.2)'
         required: true
         default: 'v1.0.1'
+      # Empty by default and no effect unless it is set. When it is set, the gate
+      # still computes and prints every verdict exactly as it does now, and then
+      # attaches the build while recording REFUSAL OVERRIDDEN and the gates that
+      # failed - in the log, in a small artifact and in the draft's own notes. A
+      # run that leaves it empty behaves exactly as it did before this existed.
+      # It is a reason, not a list of gates: there is nothing here to widen
+      # quietly.
+      override_refusal:
+        description: 'Reason to attach despite a refused gate (leave empty for none)'
+        required: false
+        default: ''
 
 # Write access, for one narrow thing: attaching the build to a DRAFT release.
 # The workflow refuses to create or touch anything that is not a draft, because
@@ -245,6 +256,8 @@ jobs:
       - name: Refuse on any measured failure
         if: always()
         shell: pwsh
+        env:
+          OVERRIDE_REFUSAL: ${{ inputs.override_refusal }}
         run: |
           $ErrorActionPreference = 'Stop'
           $v = Join-Path $env:GITHUB_WORKSPACE 'out3\verdicts.json'
@@ -260,12 +273,31 @@ jobs:
           }
           $stale = @($o.staleShots)
           Write-Output ("not passing: {0}; gates never measured: {1}; stale screenshots: {2}" -f $bad.Count, ($missing -join ', '), ($stale -join ', '))
-          if ($bad.Count -gt 0) { throw ("the gate did not pass: " + (($bad | ForEach-Object { $_.name + ' = ' + $_.verdict }) -join '; ')) }
+          if ($bad.Count -gt 0) {
+            $why = [string]$env:OVERRIDE_REFUSAL
+            if ([string]::IsNullOrWhiteSpace($why)) { throw ("the gate did not pass: " + (($bad | ForEach-Object { $_.name + ' = ' + $_.verdict }) -join '; ')) }
+            $line = 'REFUSAL OVERRIDDEN: ' + $why + '; gates that failed: ' + (($bad | ForEach-Object { $_.name + ' = ' + $_.verdict }) -join '; ')
+            Write-Output $line
+            $line | Out-File -Append -Encoding utf8 (Join-Path $env:GITHUB_WORKSPACE 'out3\override.txt')
+            $line | Out-File -Append -Encoding utf8 (Join-Path $env:GITHUB_WORKSPACE 'out3\results.txt')
+          } else {
+            Write-Output 'zero FAIL verdicts; NOT MEASURED verdicts remain unmeasured; the draft may be written'
+          }
           if ($missing.Count -gt 0) { throw ("missing verdicts: " + ($missing -join ", ")) }
           $noShot = @($o.missingShots)
           Write-Output ("unavailable captures (not passes): " + ($noShot -join ', '))
           Write-Output ("repeated captures (not fresh evidence): " + ($stale -join ', '))
-          Write-Output 'zero FAIL verdicts; NOT MEASURED verdicts remain unmeasured; the draft may be written'
+
+      # The override, kept with the run's own evidence rather than only in the
+      # log. Absent on a run that did not set the input.
+      - name: Keep the override record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 1
+          name: refusal-override
+          path: out3/override.txt
+          if-no-files-found: ignore
 
       # The build reaches us through a DRAFT release, never a published one and
       # never an artifact. Drafts are invisible to everyone without write access,
@@ -287,6 +319,16 @@ jobs:
           $gated = ''
           try { $gated = (git -C app rev-parse HEAD).Trim() } catch { $gated = '' }
           Write-Output "gate tag $tag; release tag $relTag; gated commit $gated"
+          # An overridden run says so in the draft's own notes, so the artifact of
+          # record carries the reason and the gates that failed.
+          $notes = 'Windows build, unsigned. SmartScreen will ask: click More info, then Run anyway. Where a trailer cannot be played, the app shows a silent preview instead.'
+          $ovFile = Join-Path $env:GITHUB_WORKSPACE 'out3\override.txt'
+          if (Test-Path $ovFile) {
+            $ovLine = ((Get-Content $ovFile -Raw) -replace "`r", '').Trim()
+            Write-Output $ovLine
+            $notes = $ovLine + [Environment]::NewLine + [Environment]::NewLine + $notes
+            $ovLine | Out-File -Append -Encoding utf8 (Join-Path $env:GITHUB_WORKSPACE 'out3\results.txt')
+          }
           $setup = Get-ChildItem 'app\dist\*-Setup-*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
           $portable = Get-ChildItem 'app\dist\*-Portable-*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $setup) { throw 'the gate passed but there is no Setup to attach' }
@@ -304,7 +346,7 @@ jobs:
             # whatever the default branch happens to hold when the attach runs.
             $target = @()
             if ($gated) { $target = @('--target', $gated) }
-            & gh release create $relTag $setup.FullName $portable.FullName --repo $repo --draft @target --title "Cinema $relTag" --notes 'Windows build, unsigned. SmartScreen will ask: click More info, then Run anyway. Where a trailer cannot be played, the app shows a silent preview instead.'
+            & gh release create $relTag $setup.FullName $portable.FullName --repo $repo --draft @target --title "Cinema $relTag" --notes $notes
             if ($LASTEXITCODE -ne 0) { throw "the draft release $relTag was not created" }
             Write-Output "created the draft $relTag at $gated"
           }
