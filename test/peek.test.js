@@ -92,6 +92,26 @@ check('an unmeasured row is left alone',
 check('the same row and width always solve the same way',
   JSON.stringify(Peek.fit(1366, GAP, 155.52, PEEK, 12)) === JSON.stringify(Peek.fit(1366, GAP, 155.52, PEEK, 12)));
 
+/* ------------------------------------------- why the Top 10 stays out -- */
+
+/* The Top 10 card is a numeral gutter plus its art: theme.css gives the card
+   128px of left padding and puts the art after it. A 40px peek of that card is
+   40px of empty gutter, so the row still looks finished, and a peek big enough
+   to show art (gutter + 40) cuts the next numeral in half at the edge. The row
+   keeps its own 292px card; measured at 1920, not argued. */
+const T10 = 292;
+const GUTTER = 128;
+check('a 40px peek of a Top 10 card is only gutter, so it would show nothing',
+  Peek.fit(1846, 17, T10, PEEK, 10).peek === PEEK && Peek.fit(1846, 17, T10, PEEK, 10).peek < GUTTER,
+  'peek ' + Peek.fit(1846, 17, T10, PEEK, 10).peek + ' of a ' + GUTTER + 'px gutter');
+/* Fit's own answer for that peek is five cards at 318.6; forcing six so the row
+   keeps its count is 262.7. Both are changes he would see, which is why the row
+   keeps its own width and the rule covers the poster shelves. */
+const visible = Peek.fit(1846, 17, T10, GUTTER + PEEK, 10);
+check('a peek that clears the gutter costs the row a visible card width',
+  Math.abs(visible.card - 318.6) < 0.05 && visible.count === 5,
+  visible.count + ' cards at ' + visible.card.toFixed(2) + ' at 1920');
+
 /* --------------------------------------------------------------- report -- */
 
 for (const c of checks) {

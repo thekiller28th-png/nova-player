@@ -5,10 +5,17 @@
 @keyframes hsweep{from{transform:translateX(-80%) skewX(-18deg)}to{transform:translateX(240%) skewX(-18deg)}}
 @keyframes hrise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
 
-/* 1. slow push on the print, clipped by the matte */
+/* 1. slow push on the print, clipped by the matte, and then it keeps moving.
+   hpush holds its last frame for ever (fill both), which left the billboard
+   frozen nine seconds after every launch: the push was the only animation that
+   reached the print, because this rule outranks the billboard's own
+   .hero-art.kenburns img. The drift starts on the push's own end scale, so the
+   handover cannot jump, and ends where that long kenburns ends. */
+@keyframes hdrift{from{transform:scale(1.035)}to{transform:scale(1.1) translate3d(-1.6%,-1.2%,0)}}
 .hero .hero-art .matte img{
   transform-origin:50% 40%;
-  animation:hpush 9s cubic-bezier(.16,.84,.30,1) both;
+  animation:hpush 9s cubic-bezier(.16,.84,.30,1) both,
+             hdrift 34s ease-in-out 9s infinite alternate;
   will-change:transform;
 }
 

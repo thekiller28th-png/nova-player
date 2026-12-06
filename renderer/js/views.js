@@ -710,7 +710,12 @@
     if (!host || !window.Peek) return 0;
     let n = 0;
     [...host.querySelectorAll('section.shelf > .row')].forEach((row) => {
-      const cards = row.querySelectorAll('.poster');
+      /* Only the poster shelves take a solved width. The Top 10 card is a
+         numeral gutter plus its art, so a 40px peek of one shows the empty
+         gutter and nothing else, and a peek big enough to show the art cuts the
+         next numeral in half. That row keeps its own 292px card. The live
+         channel row sets its width inline. */
+      const cards = [...row.children].filter((c) => c.classList && c.classList.contains('poster'));
       if (!cards.length) return;
       const w = row.getBoundingClientRect().width;
       if (!(w > 0)) return;
