@@ -178,6 +178,31 @@ const PROBE = `(() => {
       if (bl > hist.maxBlank) hist.maxBlank = bl;
       return { rows: rows, hist: hist };
     })(),
+    /* The hover panel: whether hovering a card plays something, what it plays,
+       and whether the clock moves. A still frame and a playing clip look the
+       same in a screenshot, so the numbers are what separate them. */
+    hoverPanel: (() => {
+      const panel = document.querySelector('.ph');
+      if (!panel || !panel.classList.contains('on')) return { on: false };
+      const vid = panel.querySelector('video');
+      const ifr = panel.querySelector('iframe');
+      const art = panel.querySelector('.ph-art');
+      const act = (window.Preview && window.Preview.active) || null;
+      return {
+        on: true,
+        video: !!vid,
+        iframe: !!ifr,
+        videoSrc: vid ? String(vid.currentSrc || vid.src || '').slice(0, 120) : '',
+        time: vid ? Math.round((vid.currentTime || 0) * 10) / 10 : null,
+        paused: vid ? !!vid.paused : null,
+        readyState: vid ? vid.readyState : null,
+        iframeSrc: ifr ? String(ifr.src || '').slice(0, 140) : '',
+        artMode: art ? String(art.getAttribute('data-mode') || '') : '',
+        ytMsgs: window.__ytMsgs || 0,
+        tier: act ? String(act.tier || '') : '',
+        mode: act ? String(act.mode || '') : ''
+      };
+    })(),
     mlt: { present: !!moreBox, count: moreCards.length, names: moreNames.slice(0, 14), ids: moreIds.slice(0, 14) },
     mltTrace: mt,
     plTopOpacity: (() => { const t = document.querySelector('.pl-top'); return t ? getComputedStyle(t).opacity : ''; })(),

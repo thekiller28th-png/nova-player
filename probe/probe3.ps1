@@ -239,6 +239,31 @@ function Hero-Check([string]$label, [int]$w, [int]$hgt) {
   Shot ("hero_" + $label)
 }
 
+function Hover-Preview {
+  $st = Get-State
+  $hc = Px-Point $st.rects.searchCard0
+  if (-not $hc) { $hc = Px-Point $st.rects.card0 }
+  if (-not $hc) { Say 'hover preview: no card on screen to hover'; return }
+  [Ui3]::MoveTo($hc.X, $hc.Y)
+  Start-Sleep -Milliseconds 1200
+  $p1 = (Get-State).hoverPanel
+  Say ("hover preview: panel open {0}; a video in the panel {1}; an iframe {2}; what it is playing: mode '{3}' tier '{4}'; panel art mode '{5}'" -f $p1.on, $p1.video, $p1.iframe, $p1.mode, $p1.tier, $p1.artMode)
+  Start-Sleep -Milliseconds 5000
+  $p2 = (Get-State).hoverPanel
+  Say ("hover preview at +6s: video {0}; clock {1}s; paused {2}; readyState {3}; source '{4}'; youtube messages {5}" -f $p2.video, $p2.time, $p2.paused, $p2.readyState, $p2.videoSrc, $p2.ytMsgs)
+  Start-Sleep -Milliseconds 6000
+  $p3 = (Get-State).hoverPanel
+  Say ("hover preview at +12s: video {0}; clock {1}s; paused {2}; readyState {3}; iframe '{4}'; youtube messages {5}" -f $p3.video, $p3.time, $p3.paused, $p3.readyState, $p3.iframeSrc, $p3.ytMsgs)
+  $moved = $false
+  if ($p2.video -and $p3.video -and $null -ne $p2.time -and $null -ne $p3.time) { $moved = ([double]$p3.time -gt [double]$p2.time) }
+  $verdict = 'a still only: nothing is playing in the panel'
+  if ($moved -and $p3.ytMsgs -gt 0) { $verdict = 'a real trailer is playing in the panel' }
+  elseif ($moved) { $verdict = 'a video is playing in the panel, but nothing came from youtube, so it is the clip fallback, not a trailer' }
+  elseif ($p3.video) { $verdict = 'a video element is in the panel but its clock is not moving' }
+  Say ("hover preview verdict: {0}" -f $verdict)
+  Shot 'hoverpreview'
+}
+
 function T10-Check([string]$label) {
   $st = Get-State
   $rows = @($st.t10.rows)
@@ -372,6 +397,22 @@ function Open-Detail([string]$query) {
   [Ui3]::Down(0x56); Start-Sleep -Milliseconds 60
   [Ui3]::Up(0x56); Start-Sleep -Milliseconds 60
   [Ui3]::Up(0x11)
+  Start-Sleep -Milliseconds 500
+  $chk = Get-State
+  if ($chk.searchVal -ne $query) {
+    /* Ctrl+A does not clear this field, so the box is emptied from the end
+       with backspaces, which is what a person would do, and then retyped. */
+    Say ("open '{0}': the box held '{1}' after pasting, so it is being emptied and typed again" -f $query, $chk.searchVal)
+    [Ui3]::Down(0x23); [Ui3]::Up(0x23)
+    for ($k = 0; $k -lt 45; $k++) { [Ui3]::Down(0x08); [Ui3]::Up(0x08) }
+    Start-Sleep -Milliseconds 400
+    Set-Clipboard -Value $query
+    [Ui3]::Down(0x11); Start-Sleep -Milliseconds 60
+    [Ui3]::Down(0x56); Start-Sleep -Milliseconds 60
+    [Ui3]::Up(0x56); Start-Sleep -Milliseconds 60
+    [Ui3]::Up(0x11)
+    Start-Sleep -Milliseconds 700
+  }
   $w = Wait-Until { param($s) ([int]$s.searchCards -gt 0) } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
   Start-Sleep -Milliseconds 1300
   $st = Get-State
@@ -545,6 +586,8 @@ try {
     Say ("search: box value '{0}'; result cards {1}; drawn in {2} ms" -f $st.searchVal, $st.searchCards, $w.ms)
     Shot 'search'
     Say ("card centre is over {0}; document clicks so far {1}; last target '{2}'" -f $st.hitSearchCard, $st.docClicks, $st.lastClick)
+
+    Hover-Preview
 
     # ---- explicit check: a click on a card whose hover panel is open --------
     # The defect this exists for: resting the pointer on a card opens a panel
