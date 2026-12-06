@@ -1048,6 +1048,7 @@
           </div>
           <div id="s-tmdb-msg" style="font-size:11px;color:var(--dim);margin-top:6px"></div>
         </div>
+        ${App.settings.persistence && !App.settings.persistence.persisted ? `<div class="set-row"><div class="lbl">Staying signed in<small>This PC cannot encrypt saved data, so your provider login is kept only while Cinema is open. You will sign in again the next time it starts.</small></div></div>` : ''}
         <div class="set-row"><div class="lbl">Preview on hover<small>Plays the title's trailer, muted, when you hover a card. If a title has no trailer it plays a few seconds from a third of the way in, which uses one provider connection; otherwise the poster stays still.</small></div>
           <span class="dd" data-dd="s-preview"></span><input type="hidden" id="s-preview" value="${App.settings.preview !== false ? '1' : '0'}"></div>
         <div class="set-row"><div class="lbl">Subtitle size<small>Percentage of the default</small></div>

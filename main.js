@@ -758,6 +758,8 @@ ipcMain.handle('lib:set', async (_e, lib) => { store.setLibrary(lib); return tru
 ipcMain.handle('settings:get', async () => {
   const s = Object.assign({}, store.getSettings());
   s.tmdbKeySet = store.hasSecret('tmdbKey');
+  /* Whether a saved login survives a restart, and why not when it cannot. */
+  s.persistence = store.persistence();
   return s;                       // the key itself never leaves the main process
 });
 ipcMain.handle('settings:set', async (_e, s) => {
@@ -766,6 +768,7 @@ ipcMain.handle('settings:set', async (_e, s) => {
   store.setSettings(patch);
   const out = Object.assign({}, store.getSettings());
   out.tmdbKeySet = store.hasSecret('tmdbKey');
+  out.persistence = store.persistence();
   return out;
 });
 /* A YouTube id can arrive as a bare id or as a full watch/short URL. */
