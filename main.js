@@ -11,6 +11,7 @@ const { Epg } = require('./lib/epg');
 const { Catalog } = require('./lib/catalog');
 const tmdb = require('./lib/tmdb');
 const popular = require('./lib/popular');
+const relatedTitles = require('./lib/related');
 
 /* Test rigs and the launch-time measurement run against a throwaway profile so
    a "second launch" can be measured without touching the real one. */
@@ -675,6 +676,26 @@ ipcMain.handle('tmdb:credits', async (_e, item) => {
     return { source: 'tmdb', director: r.director || director, cast: r.cast, tmdbId: r.tmdbId };
   } catch (e) {
     return { source: 'none', director, cast: [], error: e.message };
+  }
+});
+/* "More like this". TMDB's own answer for the title on screen, cached per
+   title in lib/related.js. The renderer resolves these against his catalogue
+   and paints the row before this ever answers, so a slow round trip costs the
+   row nothing. */
+ipcMain.handle('tmdb:related', async (_e, item) => {
+  const it = item || {};
+  const key = tmdbKey();
+  if (!key) return { found: false, entries: [], reason: 'no-key' };
+  try {
+    const r = await relatedTitles.related(key, {
+      kind: it.kind === 'series' ? 'series' : 'movie',
+      name: String(it.name || ''),
+      released: it.released || it.releaseDate || '',
+      year: it.year
+    });
+    return Object.assign({ ok: true }, r);
+  } catch (e) {
+    return { ok: false, found: false, entries: [], error: e.message };
   }
 });
 ipcMain.handle('trailer:test', async () => {

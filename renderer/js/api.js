@@ -256,6 +256,7 @@
     bootMark: (n) => nova.bootMark(n),
     popularGet: () => nova.popularGet(),
     tmdbBackdrop: (item) => cached('wide:' + (item.kind || 'movie') + ':' + (item.name || '') + ':' + (item.released || ''), () => nova.tmdbBackdrop(item)),
+    related: (item) => cached('related:' + (item.kind || 'movie') + ':' + item.id, () => nova.related(item)),
     popularRefresh: () => nova.popularRefresh(),
     onWinState: (cb) => nova.onWinState(cb),
     winRestoreAt: (relX) => nova.winRestoreAt(relX),

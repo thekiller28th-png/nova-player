@@ -1089,29 +1089,133 @@
       </div>`;
   }
 
-  /* More like this, from his own catalogue: same genre, then the rest of the
-     catalogue around it. Nothing is fetched for this, and nothing invented. */
+  /* ---------------- more like this ----------------
+     The row is filled in two passes, because it sits inside a sheet that has
+     already painted. The first pass is his own catalogue and it is synchronous:
+     the row is there the moment the sheet is. The second asks TMDB what is
+     actually like this title, resolves that answer against the catalogue
+     (lib/more.js) and repaints only when it changes what is on screen. A slow
+     round trip therefore costs the row nothing, and a failed one leaves the
+     local row standing.
+
+     The old row scored the catalogue on genre substrings, a poster and a rating
+     of seven or more. Provider film rows carry no genre at all, so the first
+     term never fired and the same highest-rated dozen won for every film. */
+
+  /* The token index over the catalogue costs about 400ms at 48,000 titles,
+     which is a visible stall if it happens while a sheet opens. It is built a
+     slice at a time in idle time as soon as the catalogue is on disk, so the
+     first sheet usually finds it ready, and a sheet that arrives first waits
+     for it rather than freezing. */
+  let moreIndex = null;
+  let moreBuild = null;
+  const moreWaiters = [];
+
+  function moreCatalogue() { return { vod: App.data.vod || [], series: App.data.series || [] }; }
+
+  function moreReadyIndex() {
+    const key = More.catalogueKey(moreCatalogue());
+    return (moreIndex && moreIndex.key === key) ? moreIndex : null;
+  }
+
+  function moreStep() {
+    if (!moreBuild) return;
+    if (moreBuild.key !== More.catalogueKey(moreCatalogue())) { moreBuild = null; moreWarm(); return; }
+    const r = moreBuild.builder.step(2500);
+    if (!r.done) {
+      if (window.requestIdleCallback) requestIdleCallback(() => moreStep(), { timeout: 500 });
+      else setTimeout(moreStep, 16);
+      return;
+    }
+    moreIndex = moreBuild.builder.index();
+    moreBuild = null;
+    for (const fn of moreWaiters.splice(0, moreWaiters.length)) { try { fn(moreIndex); } catch (e) {} }
+  }
+
+  function moreWarm() {
+    if (!window.More) return;
+    const cat = moreCatalogue();
+    if (!cat.vod.length && !cat.series.length) return;
+    const key = More.catalogueKey(cat);
+    if (moreIndex && moreIndex.key === key) return;
+    if (moreBuild && moreBuild.key === key) return;
+    moreBuild = { key, builder: More.createBuilder(cat) };
+    /* Delayed so the build never competes with the boot the app is already
+       paying for; by the time a sheet is open it is long done. */
+    setTimeout(moreStep, 1200);
+  }
+
+  function whenMoreIndex(fn) {
+    const idx = moreReadyIndex();
+    if (idx) { fn(idx); return; }
+    moreWaiters.push(fn);
+    moreWarm();
+  }
+
+  /* The title on screen as the matcher needs it: the provider's own name, year
+     and genre, which is all the local pass has to work with. */
+  function moreMeta(item, info) {
+    const it = info || {};
+    return {
+      kind: item.kind === 'series' ? 'series' : 'movie',
+      name: it.name || item.name || '',
+      released: it.released || it.releaseDate || item.released || '',
+      year: Match.yearOf(it) || Match.yearOf(item) || null,
+      genre: it.genre || item.genre || ''
+    };
+  }
+
+  function moreKey(list) { return (list || []).map((m) => m.kind + ':' + m.id).join(','); }
+
+  function paintMore(box, rows) {
+    if (!box || !box.isConnected || !rows || !rows.length) return false;
+    box.innerHTML = `<h2>More like this</h2><div class="grid more-grid">${rows.map((m) => posterCard(m)).join('')}</div>`;
+    return true;
+  }
+
   function loadMore(host, item, info) {
     const box = host.querySelector('#more-row');
-    if (!box) return;
-    const kind = item.kind === 'series' ? 'series' : 'movie';
-    const pool = (kind === 'series' ? App.data.series : App.data.vod) || [];
-    if (pool.length < 8) { box.remove(); return; }
-    const genres = String((info && info.genre) || '').toLowerCase().split(/[,/|]/).map((g) => g.trim()).filter(Boolean);
-    const score = (m) => {
-      if (!m || String(m.id) === String(item.id)) return -1;
-      const g = String(m.genre || '').toLowerCase();
-      let n = 0;
-      for (const want of genres) if (g && g.indexOf(want) >= 0) n += 3;
-      if (m.art) n += 1;
-      if (Number(m.rating) >= 7) n += 1;
-      return n;
+    if (!box || !window.More) return;
+    const meta = moreMeta(item, info);
+    const row = (App.lookup && App.lookup(meta.kind, item.id)) || item;
+    const catId = String(row.catId || '');
+
+    /* One answer per sheet: opening another title bumps the stamp, so a late
+       reply for the previous title is dropped instead of painting over it. */
+    const stamp = (host._moreStamp || 0) + 1;
+    host._moreStamp = stamp;
+    const state = { painted: '', entries: [], genres: [] };
+
+    const render = (index) => {
+      if (host._moreStamp !== stamp || !box.isConnected) return;
+      /* A catalogue this small has nothing to recommend: every card would be
+         the title already on the sheet. */
+      if (index.rows.length < 6) { box.remove(); return; }
+      const list = More.compose({
+        item, info, kind: meta.kind, index, catId, limit: More.LIMIT,
+        entries: state.entries, genres: state.genres
+      });
+      if (!list.length) { box.remove(); return; }
+      const key = moreKey(list);
+      if (key === state.painted) return;
+      state.painted = key;
+      paintMore(box, list);
     };
-    const ranked = pool.map((m) => ({ m, n: score(m) })).filter((x) => x.n > 0)
-      .sort((a, b) => b.n - a.n || (Number(b.m.rating) || 0) - (Number(a.m.rating) || 0))
-      .slice(0, 12).map((x) => x.m);
-    if (ranked.length < 4) { box.remove(); return; }
-    box.innerHTML = `<h2>More like this</h2><div class="grid more-grid">${ranked.map((m) => posterCard(m)).join('')}</div>`;
+
+    whenMoreIndex(render);
+
+    API.related(Object.assign({ id: item.id }, meta))
+      .then((r) => {
+        if (host._moreStamp !== stamp) return;
+        const entries = (r && r.entries) || [];
+        if (!entries.length) return;
+        state.entries = entries;
+        state.genres = (r && r.genres) || [];
+        /* If the index is still building, its waiter renders this. */
+        const index = moreReadyIndex();
+        if (index) render(index);
+      })
+      .catch(() => {});
   }
 
   /* Cast for a title: the provider's own list when it sends one, otherwise
@@ -1262,6 +1366,16 @@
       grid.innerHTML = `<div class="grid more-grid">${hits.map((m) => posterCard(m)).join('')}</div>`;
     }
   };
+
+  /* Build the row's index in idle time once the catalogue is on disk, so the
+     first detail sheet does not pay for it. Stops as soon as it has one, or
+     after a minute on the connect screen where there is no catalogue yet. */
+  (function warmMore(attempt) {
+    if (moreIndex) return;
+    if (window.More && App.ready && App.ready.vod && App.ready.series) { moreWarm(); return; }
+    if ((attempt || 0) > 100) return;
+    setTimeout(() => warmMore((attempt || 0) + 1), 600);
+  })();
 
   window.Billboard = Billboard;
   window.Views = { Connect, Detail, Actor, home, live, movies, series, search, favs, settings, bindEpgFor, renderGrid, listScreen };
