@@ -742,6 +742,11 @@ button{background:none;border:0;cursor:pointer}
   display:flex;flex-direction:column;background:rgba(12,9,6,.95);border:1px solid rgba(233,206,126,.22);
   border-radius:12px;box-shadow:0 28px 70px rgba(0,0,0,.6);overflow:hidden;z-index:7;-webkit-app-region:no-drag}
 .pl-picker[hidden]{display:none}
+/* The one action in the picker that leaves the app says so before it happens. */
+.pk-confirm{display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid rgba(233,206,126,.18);
+  background:rgba(233,206,126,.06)}
+.pk-confirm-t{flex:1;font-size:11px;line-height:1.4;color:rgba(251,242,220,.78)}
+.pk-confirm .btn{padding:5px 10px;font-size:11px;white-space:nowrap}
 .pk-top{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid rgba(233,206,126,.14)}
 .pk-title{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#E9CE7E}
 .pk-toggle{margin-left:auto;padding:5px 10px;border:1px solid rgba(233,206,126,.3);border-radius:999px;

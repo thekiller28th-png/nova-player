@@ -674,7 +674,26 @@
           kind: it.kind, id: it.id, name: it.name });
         return;
       }
-      if (r && r.url) API.openExternal(r.url);
+      /* The page no longer carries this video, so the only honest thing to do is
+         open that exact video on IMDb - but never silently: the row says what is
+         about to happen and the viewer chooses. */
+      if (r && r.url) this.confirmExternal(r.url);
+    },
+
+    confirmExternal(url) {
+      const p = document.querySelector('.pl-picker');
+      if (!p) return;
+      const old = p.querySelector('.pk-confirm');
+      if (old) old.remove();
+      const box = document.createElement('div');
+      box.className = 'pk-confirm';
+      box.innerHTML = '<span class="pk-confirm-t">This video is no longer on the title page. Opening it on IMDb in your browser.</span>' +
+        '<button class="btn ctl ghost pk-confirm-go"><span class="ct"><span class="lbl">Open on IMDb</span></span></button>' +
+        '<button class="btn ctl ghost pk-confirm-no"><span class="ct"><span class="lbl">Cancel</span></span></button>';
+      p.appendChild(box);
+      const close = () => { try { box.remove(); } catch (e) {} };
+      box.querySelector('.pk-confirm-no').onclick = close;
+      box.querySelector('.pk-confirm-go').onclick = () => { close(); API.openExternal(url); };
     },
 
     /* The browser offer: shown only when the film's own clip is what played,
