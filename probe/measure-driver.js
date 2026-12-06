@@ -118,6 +118,47 @@ const PROBE = `(() => {
         stageText: stage ? String(stage.innerText || '').trim().slice(0, 140) : ''
       };
     })(),
+    /* The trailer state as the user sees it: the caption, everything that is
+       visibly clickable in it, and any spinner or play button. Read by text and
+       visibility rather than by class names the app is free to change, so the
+       probe keeps working when the trailer markup is rewritten. */
+    trailerUI: (() => {
+      const w = document.querySelector('.trailer-modal');
+      const empty = { open: false, kind: '', stageText: '', modalText: '', hasIframe: false, hasVideo: false,
+                      stageCls: '', controls: [], spinners: [], playish: [] };
+      if (!w) return empty;
+      const stage = w.querySelector('.tm-stage');
+      const vis = (e) => { try { const cs = getComputedStyle(e); const b = e.getBoundingClientRect();
+        return cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.01 && b.width > 2 && b.height > 2; } catch (er) { return false; } };
+      const lab = (e) => String(e.innerText || e.textContent || e.getAttribute('aria-label') || e.title || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      const box = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; };
+      const ctrls = [];
+      for (const e of w.querySelectorAll('button, [role=button], a[href], .btn, [class*=btn], [data-tm]')) {
+        if (!vis(e)) continue;
+        ctrls.push({ text: lab(e), cls: String(e.className || '').slice(0, 50), rect: box(e) });
+      }
+      const spins = [];
+      for (const e of w.querySelectorAll('[class*=spin], [class*=load], [class*=skel], [class*=buf], [class*=wait], progress')) {
+        if (!vis(e)) continue;
+        spins.push({ cls: String(e.className || '').slice(0, 50), text: lab(e) });
+      }
+      const plays = [];
+      for (const e of (stage || w).querySelectorAll('[class*=play], [aria-label*=lay], [title*=lay], .tm-play, [data-play]')) {
+        if (!vis(e)) continue;
+        plays.push({ cls: String(e.className || '').slice(0, 50), text: lab(e) });
+      }
+      const kind = w.querySelector('.tm-kind');
+      return {
+        open: true,
+        kind: kind ? String(kind.textContent || '').trim() : '',
+        stageText: stage ? String(stage.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 220) : '',
+        modalText: String(w.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 300),
+        hasIframe: !!(stage && stage.querySelector('iframe')),
+        hasVideo: !!(stage && stage.querySelector('video')),
+        stageCls: stage ? String(stage.className || '') : '',
+        controls: ctrls, spinners: spins, playish: plays
+      };
+    })(),
     /* The billboard picture: its own pixels against the box it is drawn in.
        A 300x450 poster stretched over a 1900px hero is what "blurry" means, so
        the numbers are read here rather than judged from a screenshot alone. */
@@ -194,6 +235,7 @@ const PROBE = `(() => {
         video: !!vid,
         iframe: !!ifr,
         videoSrc: vid ? String(vid.currentSrc || vid.src || '').slice(0, 120) : '',
+        videoHost: vid ? (() => { try { return new URL(vid.currentSrc || vid.src || '', location.href).host; } catch (e) { return ''; } })() : '',
         time: vid ? Math.round((vid.currentTime || 0) * 10) / 10 : null,
         paused: vid ? !!vid.paused : null,
         readyState: vid ? vid.readyState : null,

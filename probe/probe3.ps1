@@ -265,6 +265,17 @@ function Hover-Preview {
   elseif ($moved) { $verdict = 'a video is playing in the panel, but nothing came from youtube, so it is the clip fallback, not a trailer' }
   elseif ($p3.video) { $verdict = 'a video element is in the panel but its clock is not moving' }
   Say ("hover preview verdict: {0}" -f $verdict)
+  $hv = 'FAIL'
+  $hd = ("no video in the panel (video {0}, iframe {1})" -f $p2.video, $p3.video)
+  if ($p2.video -and $p3.video -and $null -ne $p2.time -and $null -ne $p3.time) {
+    if ([double]$p3.time -gt [double]$p2.time) {
+      $hv = 'PASS'
+      $hd = ("the panel's own video clock moved {0}s -> {1}s, readyState {2}, source host '{3}'" -f $p2.time, $p3.time, $p3.readyState, $p3.videoHost)
+    } else {
+      $hd = ("the panel has a video but its clock stayed at {0}s (readyState {1}, source host '{2}')" -f $p3.time, $p3.readyState, $p3.videoHost)
+    }
+  }
+  Gate-Line '5 hover plays a clip where the embed failed' $hv $hd
   Shot 'hoverpreview'
 }
 
@@ -296,6 +307,7 @@ function T10-Check([string]$label) {
 }
 
 $script:mltByTitle = @{}
+$script:gate = @{}
 
 function Net-Lines {
   $f = Join-Path $out 'net.log'
@@ -312,6 +324,179 @@ function Net-Report([string]$label, [int]$from) {
   Say ("network ({0}): {1} matching request(s) while this was on screen; youtube/googlevideo/ytimg {2}; themoviedb {3}" -f $label, $new.Count, $gg.Count, $tm.Count)
   foreach ($l in ($gg | Select-Object -First 10)) { Say ("  yt: " + $l) }
   foreach ($l in ($tm | Select-Object -First 8)) { Say ("  tmdb: " + $l) }
+}
+
+function Gate-Line([string]$name, [string]$verdict, [string]$detail) {
+  $script:gate[$name] = @{ verdict = $verdict; detail = $detail }
+  Say ("GATE {0}: {1} - {2}" -f $name, $verdict, $detail)
+}
+
+function Browser-Watch {
+  # A browser that was handed a youtube watch page, by either of the two ways
+  # Windows shows it: the URL on the new process's command line, or the page
+  # title on a window of a browser that was already running.
+  $found = @()
+  try {
+    $found += @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+      $_.Name -match '^(msedge|chrome|firefox|brave|opera|vivaldi)' -and $_.CommandLine -match 'youtube\.com/watch'
+    } | ForEach-Object { [pscustomobject]@{ ProcessId = [int]$_.ProcessId; Name = $_.Name; CommandLine = [string]$_.CommandLine } })
+  } catch { }
+  try {
+    $found += @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+      $_.Name -match '^(msedge|chrome|firefox|brave|opera|vivaldi)' -and $_.MainWindowTitle -match '(?i)youtube'
+    } | ForEach-Object { [pscustomobject]@{ ProcessId = [int]$_.Id; Name = $_.Name; CommandLine = ('window title: ' + $_.MainWindowTitle) } })
+  } catch { }
+  return @($found | Sort-Object ProcessId -Unique)
+}
+
+function Wait-BrowserWatch([int[]]$before, [int]$timeoutSec) {
+  $deadline = (Get-Date).AddSeconds($timeoutSec)
+  while ((Get-Date) -lt $deadline) {
+    foreach ($b in @(Browser-Watch)) {
+      if ($before -notcontains [int]$b.ProcessId) { return $b }
+    }
+    Start-Sleep -Milliseconds 400
+  }
+  return $null
+}
+
+function Close-TrailerState {
+  for ($i = 0; $i -lt 3; $i++) {
+    $st = Get-State
+    if (-not $st.trailer.open) { return $true }
+    $ui = $st.trailerUI
+    $rect = $st.rects.tmClose
+    foreach ($c in @($ui.controls)) {
+      if ($c.cls -match 'tm-close' -or $c.text -match '(?i)^(close|done|back)') { $rect = $c.rect; break }
+    }
+    $pt = Px-Point $rect
+    if (-not $pt) { return $false }
+    [Ui3]::Click($pt.X, $pt.Y)
+    Start-Sleep -Milliseconds 900
+  }
+  $st = Get-State
+  return (-not $st.trailer.open)
+}
+
+function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
+  $r = @{ label = $label; query = $query; kind = ''; kind12 = ''; spinners = 0; playish = 0; stage = '';
+          iframe = $false; video = $false; controls = @(); browserBy = ''; browserCmd = ''; browserOpened = $false;
+          embeds = 0; attempts = $attempts }
+  try {
+    if (-not (Open-Detail $query)) { Say ("gate({0}): the sheet for '{1}' did not open" -f $label, $query); return $r }
+    $pre = @(Browser-Watch | ForEach-Object { [int]$_.ProcessId })
+    for ($i = 1; $i -le $attempts; $i++) {
+      $st = Get-State
+      $tb = Px-Point $st.rects.detailTrailer
+      if (-not $tb) { Say ("gate({0}) attempt {1}: no Trailer button on the sheet; its buttons read '{2}'" -f $label, $i, $st.detailCta); break }
+      $mark = @(Net-Lines).Count
+      [Ui3]::Click($tb.X, $tb.Y)
+      Start-Sleep -Milliseconds 1000
+      [Ui3]::MoveTo(1010, 500)
+      $byClick = Wait-BrowserWatch $pre 8
+      $u1 = (Get-State).trailerUI
+      Start-Sleep -Milliseconds 5000
+      $u6 = (Get-State).trailerUI
+      Start-Sleep -Milliseconds 6000
+      $u12 = (Get-State).trailerUI
+      $emb = @(Net-Lines | Select-Object -Skip $mark | Where-Object { $_ -match 'youtube\.com/embed' }).Count
+      Say ("gate({0}) attempt {1}: caption '{2}' at +1s, '{3}' at +6s, '{4}' at +12s; iframe {5}; video {6}; spinner(s) {7}; play-ish control(s) {8}; youtube embed request(s) {9}; a browser opened by the click itself {10}" -f $label, $i, $u1.kind, $u6.kind, $u12.kind, $u12.hasIframe, $u12.hasVideo, @($u12.spinners).Count, @($u12.playish).Count, $emb, [bool]$byClick)
+      Say ("gate({0}) attempt {1}: the trailer state reads '{2}'" -f $label, $i, $u12.modalText)
+      Say ("gate({0}) attempt {1}: the stage reads '{2}'" -f $label, $i, $u12.stageText)
+      if ($i -eq 1) {
+        $r.kind = [string]$u1.kind
+        $r.kind12 = [string]$u12.kind
+        $r.spinners = @($u12.spinners).Count
+        $r.playish = @($u12.playish).Count
+        $r.stage = [string]$u12.stageText
+        $r.iframe = [bool]$u12.hasIframe
+        $r.video = [bool]$u12.hasVideo
+        $r.controls = @($u12.controls)
+        if (@($u12.controls).Count -gt 0) {
+          Say ("gate({0}): the trailer state offers these controls: {1}" -f $label, ((@($u12.controls) | ForEach-Object { "'" + $_.text + "'" }) -join ' '))
+        } else { Say ("gate({0}): the trailer state offers no visible control at all" -f $label) }
+        Shot ("gate_" + $label)
+      }
+      $r.embeds += $emb
+      if ($byClick) { $r.browserOpened = $true; $r.browserBy = 'the trailer button itself'; $r.browserCmd = [string]$byClick.CommandLine }
+      if ($i -eq 1 -and -not $r.browserOpened) {
+        $btn = $null
+        foreach ($c in @($u12.controls)) { if ($c.text -match '(?i)browser') { $btn = $c; break } }
+        if ($btn) {
+          Say ("gate({0}): found a control reading '{1}'; clicking it" -f $label, $btn.text)
+          $bp = Px-Point $btn.rect
+          if ($bp) {
+            [Ui3]::Click($bp.X, $bp.Y)
+            $after = Wait-BrowserWatch $pre 12
+            if ($after) {
+              $r.browserOpened = $true
+              $r.browserBy = ("a control reading '" + $btn.text + "'")
+              $r.browserCmd = [string]$after.CommandLine
+              Say ("gate({0}): a browser now holds a youtube watch page: {1} (pid {2})" -f $label, $after.Name, $after.ProcessId)
+            } else {
+              Say ("gate({0}): clicking '{1}' opened no browser holding a youtube watch page within 12s" -f $label, $btn.text)
+            }
+          }
+        } else { Say ("gate({0}): no visible control in the trailer state mentions a browser" -f $label) }
+      }
+      [void](Close-TrailerState)
+      foreach ($k in @(Browser-Watch)) {
+        if ($pre -notcontains [int]$k.ProcessId) { Stop-Process -Id $k.ProcessId -Force -ErrorAction SilentlyContinue }
+      }
+      [void][Ui3]::SetForegroundWindow($script:hwnd)
+      Start-Sleep -Milliseconds 700
+    }
+  } catch {
+    Say ("gate({0}): the check threw: {1}" -f $label, $_.Exception.Message)
+  } finally {
+    [void](Close-Sheet)
+  }
+  return $r
+}
+
+function Preview-Verdict($g) {
+  $d = ("caption at +1s '{0}' and at +12s '{1}'; visible spinner(s) {2}; play-ish control(s) {3}; stage '{4}'" -f $g.kind, $g.kind12, $g.spinners, $g.playish, $g.stage)
+  $v = 'FAIL'
+  if ($g.kind12 -match '(?i)preview' -and $g.spinners -eq 0 -and $g.playish -eq 0 -and $g.stage -notmatch '(?i)loading|buffering|please wait|preparing') { $v = 'PASS' }
+  return @{ verdict = $v; detail = $d }
+}
+
+function Uninstall-Check {
+  $un = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Include 'Uninstall Cinema.exe','Uninstall Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $un) { return @{ ok = $false; detail = 'no uninstaller under LOCALAPPDATA\Programs' } }
+  $dir = $un.DirectoryName
+  try { $p = Start-Process -FilePath $un.FullName -ArgumentList '/S' -Wait -PassThru } catch { return @{ ok = $false; detail = ("the uninstaller would not start: " + $_.Exception.Message) } }
+  Start-Sleep -Seconds 6
+  $gone = -not ((Test-Path (Join-Path $dir 'Cinema.exe')) -or (Test-Path (Join-Path $dir 'Nova.exe')))
+  return @{ ok = $gone; detail = ("uninstaller '{0}' exited {1}; the app exe is {2} afterwards" -f $un.Name, $p.ExitCode, $(if ($gone) { 'gone' } else { 'still there' })) }
+}
+
+function Gate-One {
+  $f = Join-Path $out 'results.txt'
+  $lines = @()
+  if (Test-Path $f) { $lines = @(Get-Content $f) }
+  $inst = @($lines | Where-Object { $_ -match 'installer exit:\s*0' }).Count
+  $folders = @($lines | Where-Object { $_ -match 'install folders with Cinema\.exe:\s*1' }).Count
+  $one = $script:uninstall
+  $v = 'FAIL'
+  $d = ("installer exited 0 for {0} of the installs; one install folder {1} time(s); {2}" -f $inst, $folders, $one.detail)
+  if ($inst -ge 1 -and $folders -ge 1 -and $one.ok) { $v = 'PASS' }
+  if (-not (Test-Path $f)) { $d = ("no results.txt in this run; " + $one.detail) }
+  Gate-Line '1 build, install, uninstall' $v $d
+}
+
+function Gate-Summary {
+  Say '--- trailer gate, criterion by criterion ---'
+  $order = @('1 build, install, uninstall',
+             '2 honest Preview state, film',
+             '2 honest Preview state, series',
+             '3 trailer opens in his browser',
+             '4 one bad title does not poison the rest',
+             '5 hover plays a clip where the embed failed')
+  foreach ($k in $order) {
+    if ($script:gate.ContainsKey($k)) { Say ("GATE {0}: {1} - {2}" -f $k, $script:gate[$k].verdict, $script:gate[$k].detail) }
+    else { Say ("GATE {0}: NOT MEASURED in this run" -f $k) }
+  }
 }
 
 function Close-Sheet {
@@ -757,9 +942,26 @@ try {
       }
     } else { Say 'no play button in the detail sheet' }
 
-  # ---- trailers on Windows: a film, then a series --------------------------
-  Trailer-Test 'film' 'Inception'
-  Trailer-Test 'series' 'Breaking Bad'
+  # ---- the trailer gate: the five criteria the upload depends on -----------
+  # The embed is refused on Windows (error 150, no googlevideo request), so what
+  # is measured here is whether the app says so honestly, hands the real trailer
+  # to his browser, keeps one bad title from poisoning the rest, and still plays
+  # a clip on hover.
+  $gFilm = Trailer-Gate 'film' 'Inception' 3
+  $pv = Preview-Verdict $gFilm
+  Gate-Line '2 honest Preview state, film' $pv.verdict $pv.detail
+  $v3 = 'FAIL'
+  $d3 = 'no browser holding a youtube watch page appeared after the trailer button or any control in the trailer state'
+  if ($gFilm.browserOpened) { $v3 = 'PASS'; $d3 = ("opened by {0}; command line: {1}" -f $gFilm.browserBy, $gFilm.browserCmd) }
+  Gate-Line '3 trailer opens in his browser' $v3 $d3
+
+  $gSeries = Trailer-Gate 'series' 'Breaking Bad' 1
+  $v4 = 'FAIL'
+  $d4 = ("after {0} failed attempt(s) on Inception, the next title asked youtube for an embed {1} time(s), so it was still willing to try" -f $gFilm.attempts, $gSeries.embeds)
+  if ($gSeries.embeds -gt 0) { $v4 = 'PASS' }
+  Gate-Line '4 one bad title does not poison the rest' $v4 $d4
+  $pvs = Preview-Verdict $gSeries
+  Gate-Line '2 honest Preview state, series' $pvs.verdict $pvs.detail
 
   # ---- two titles, one row: are they the same twelve? ------------------------
   if (Open-Detail 'The Godfather') {
@@ -807,6 +1009,10 @@ try {
 
   Stop-Process -Id $warm.Proc.Id -Force -ErrorAction SilentlyContinue
   Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
+  $script:uninstall = Uninstall-Check
+  Say ("uninstall: {0}" -f $script:uninstall.detail)
+  Gate-One
+  Gate-Summary
   Say 'probe3 finished'
 } catch {
   Say ("PROBE3 FAILED: " + $_.Exception.Message)
