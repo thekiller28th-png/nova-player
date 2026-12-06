@@ -1543,7 +1543,12 @@
     /* A row, not a directory: the first twelve carry the faces, and the rest
        are one press away on the actor page. */
     const cast = ((r && r.cast) || []).slice(0, 12);
-    if (!cast.length) { box.remove(); return; }
+    /* No cast is still a fact worth showing: the heading stays where it is and
+       one line says whose silence it is. Nothing is invented to fill it. */
+    if (!cast.length) {
+      box.innerHTML = '<h2>Cast</h2><div class="cast-empty">Your provider does not list a cast for this title.</div>';
+      return;
+    }
     box.innerHTML = `<h2>Cast</h2><div class="cast-list">${cast.map((c) => `
       <button class="cast-card" data-actor="${esc(c.name)}" title="${esc(c.name)}">
         <span class="cast-face">${c.profile
