@@ -162,6 +162,25 @@ const server = http.createServer((req, res) => {
           : [];
       return json(res, { results });
     }
+    /* A person for the actor page: three credits, one that matches a catalogue
+       title exactly, one near miss that must be refused, one that is in no
+       catalogue at all. */
+    if (p === '/3/search/person') {
+      const q = String(u.searchParams.get('query') || '').toLowerCase();
+      return json(res, { results: q === 'nadia haddad' ? [{ id: 555, name: 'Nadia Haddad', popularity: 12 }] : [] });
+    }
+    if (p === '/3/person/555') {
+      return json(res, {
+        id: 555,
+        name: 'Nadia Haddad',
+        profile_path: '/face-haddad.jpg',
+        combined_credits: { cast: [
+          { media_type: 'movie', title: 'Nightfall', release_date: '2024-05-01', character: 'Ada' },
+          { media_type: 'movie', title: 'Silent', release_date: '2018-04-01', character: 'Rae' },
+          { media_type: 'movie', title: 'Zzz Unknown Movie', release_date: '2001-01-01', character: 'Someone' }
+        ] }
+      });
+    }
     if (p === '/3/movie/9001') {
       return json(res, { id: 9001, credits: { cast: CAST, crew: [{ job: 'Director', name: 'Ana Vidal' }] } });
     }
