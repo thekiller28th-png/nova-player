@@ -682,3 +682,8 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
 .v15 .pl-card.on{opacity:1}
 .v15 .pl-card b{font-family:'Playfair Display','Amiri',serif;font-weight:500;font-size:34px;letter-spacing:.01em;
   color:var(--p-ink);text-shadow:0 2px 18px rgba(0,0,0,.65)}
+/* ---------- the air between the hero and the first shelf ----------
+   One value, one place. The style side has a tweak coming for this gap; when it
+   arrives only --hero-air changes. */
+.v15{--hero-air:8px}
+.v15 #view-home .hero + .shelf .shelf-head{margin-top:var(--hero-air)}
