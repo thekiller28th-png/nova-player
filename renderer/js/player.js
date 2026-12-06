@@ -168,8 +168,13 @@
       }
       if (this.item && this.item.titleCard) this.card(video);
       video.addEventListener('ended', () => this.ended());
+      /* A plain video element says only a number: 2 network, 3 decode,
+         4 source not supported. The number decides the sentence, and only the
+         first of them is worth a retry. */
       video.addEventListener('error', () => {
-        if (!this.recovering) this.fail('This stream would not play', 'The provider did not deliver a playable stream. It may be offline, at its connection limit, or in a format this player cannot decode.');
+        if (this.recovering) return;
+        const code = video.error && video.error.code;
+        this.failStream(window.StreamError.fromElement(code), 'element error ' + (code || 0));
       });
 
       const bar = $('#pl-progress', host);
@@ -221,6 +226,13 @@
       const video = $('#pl-video', this.host());
       this.destroyEngines();
       this.recovering = false;
+      /* Kept, because try again has to re-open the same kind of stream the
+         first attempt was: retrying an mp4 as a playlist was never going to
+         work. */
+      this.ext = ext || '';
+      this.tsTries = 0;
+      this.mediaTries = 0;
+      this.outcome = '';
       const isTs = /\.ts(\?|$)/i.test(url) || ext === 'ts';
       const isM3u8 = /\.m3u8(\?|$)/i.test(url) || ext === 'm3u8';
       const savedVol = Number(App.settings.volume);
@@ -245,15 +257,8 @@
       }
 
       if (isTs && window.mpegts && window.mpegts.isSupported()) {
-        const p = window.mpegts.createPlayer({ type: 'mpegts', isLive: this.item.kind === 'live', url }, {
-          enableWorker: true, lazyLoad: false, liveBufferLatencyChasing: this.item.kind === 'live',
-          liveBufferLatencyMaxLatency: 3.0, liveBufferLatencyMinRemain: 0.6, autoCleanupSourceBuffer: true
-        });
-        this.mpeg = p;
-        p.on(window.mpegts.Events.ERROR, (t, d) => { if (t !== 'NetworkError' || !this.recovering) this.fail('This stream would not play', String(d || t || '')); });
-        p.attachMediaElement(video);
-        p.load();
-        video.play().catch(() => {});
+        this.tsTries = 0;
+        this.startTs(url);
       } else if (isM3u8 && window.Hls && window.Hls.isSupported()) {
         const hls = new window.Hls({
           enableWorker: true,
@@ -270,10 +275,28 @@
           if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && netRetries < 3) {
             netRetries++;
             this.recovering = true;
-            setTimeout(() => hls.startLoad(), 800 * netRetries);
+            const again = () => {
+              if (!this.open || this.hls !== hls) return;
+              /* startLoad() restarts loading from a level, and there is no
+                 level when the playlist itself never arrived, which is the
+                 commonest failure of the three. That case asks for the
+                 address again instead, or the retry is a no-op and the
+                 spinner turns for ever with nothing said. */
+              if (/manifest|levelLoadError|levelEmptyError/i.test(String(data.details || ''))
+                  || !hls.levels || !hls.levels.length) hls.loadSource(url);
+              else hls.startLoad();
+            };
+            setTimeout(again, 800 * netRetries);
             return;
           }
-          if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return; }
+          /* Two attempts at recovery, then the truth: a codec the player
+             cannot handle never recovers, and retrying it forever leaves the
+             spinner turning with nothing said. */
+          if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && this.mediaTries < 2) {
+            this.mediaTries++;
+            hls.recoverMediaError();
+            return;
+          }
           /* A signed trailer URL can run out or be refused. One re-read of the
              page, then the same URL again; a second failure is final. */
           if (this.item && this.item.transient && window.TrailerPlay && !this.imdbRetried
@@ -282,11 +305,15 @@
             window.TrailerPlay.replay(this.item).catch(() => {});
             return;
           }
-          this.fail('This stream would not play', (data.details || '') + (data.response && data.response.code ? ' (HTTP ' + data.response.code + ')' : '') + ' [' + data.type + '] ' + (data.reason || ''));
+          /* The engine's own words never reach the screen. They are mapped
+             onto one of five sentences and kept for whoever asks for them. */
+          this.failStream(window.StreamError.fromHls(data), (data.details || '') + (data.response && data.response.code ? ' (HTTP ' + data.response.code + ')' : '') + ' [' + data.type + '] ' + (data.reason || ''));
         });
         hls.loadSource(url);
         hls.attachMedia(video);
         hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+          this.recovering = false;
+          netRetries = 0;
           this.readTracks();
           video.play().catch(() => {});
         });
@@ -555,17 +582,87 @@
       try { API.setSettings({ playerFull: !!on }).catch(() => {}); } catch (e) {}
     },
 
-    fail(title, body) {
-      window.__novaErr = title + ' :: ' + (body || '');
+    fail(title, body, opts) {
+      const o = opts || {};
+      /* The internals are kept, but only behind a chord: the panel is the one
+         thing he judges the app by and it never shows engine text. */
+      window.__novaErr = title + ' :: ' + (body || '') + (o.raw ? ' :: ' + o.raw : '');
       const host = this.host();
       const old = $('.pl-error', host);
       if (old) old.remove();
+      if (this._rawKeys) { document.removeEventListener('keydown', this._rawKeys); this._rawKeys = null; }
       const d = document.createElement('div');
       d.className = 'pl-error';
-      d.innerHTML = `<div><h3>${esc(title)}</h3><p>${esc(body || '')}</p><div style="display:flex;gap:8px;justify-content:center;margin-top:16px"><button class="btn ctl ghost" id="pl-retry"><span class="ct"><span class="lbl">Try again</span></span></button><button class="btn ctl ghost" id="pl-close2"><span class="ct"><span class="lbl">Close</span></span></button></div></div>`;
+      d.innerHTML = `<div><h3>${esc(title)}</h3><p>${esc(body || '')}</p><div style="display:flex;gap:8px;justify-content:center;margin-top:16px">`
+        + (o.retry === false ? '' : '<button class="btn ctl ghost" id="pl-retry"><span class="ct"><span class="lbl">Try again</span></span></button>')
+        + '<button class="btn ctl ghost" id="pl-close2"><span class="ct"><span class="lbl">Close</span></span></button></div>'
+        + '<pre class="pl-err-raw" hidden></pre></div>';
       host.appendChild(d);
-      $('#pl-retry', d).onclick = () => { d.remove(); this.attach(this.url, /\.ts(\?|$)/i.test(this.url) ? 'ts' : 'm3u8'); };
+      const raw = $('.pl-err-raw', d);
+      if (raw && o.raw) {
+        raw.textContent = String(o.raw);
+        this._rawKeys = (e) => {
+          if (e.ctrlKey && e.shiftKey && (e.key === 'D' || e.key === 'd')) { raw.hidden = !raw.hidden; }
+        };
+        document.addEventListener('keydown', this._rawKeys);
+      }
+      const again = $('#pl-retry', d);
+      if (again) again.onclick = () => {
+        /* Not in the same tick. A full slot is not released in a millisecond,
+           and a button that seems to do nothing reads as a broken app. */
+        again.disabled = true;
+        const lbl = $('.lbl', again);
+        if (lbl) lbl.textContent = 'Trying again';
+        d.classList.add('waiting');
+        setTimeout(() => {
+          if (!this.open) return;
+          d.remove();
+          this.attach(this.url, this.ext);
+        }, 1500);
+      };
       $('#pl-close2', d).onclick = () => this.close();
+    },
+
+    /* One sentence per outcome, from lib/stream-error.js, and try again only
+       where a retry can actually fix it. */
+    failStream(key, raw) {
+      const S = window.StreamError;
+      const o = S.get(key);
+      this.outcome = o.key;
+      this.recovering = false;
+      this.fail(o.title, o.body, { retry: o.retry, raw: raw });
+    },
+
+    /* The .ts path, re-enterable so a network blip can be waited out instead
+       of ending the stream on the first one. */
+    startTs(url) {
+      const video = $('#pl-video', this.host());
+      if (!video) return;
+      if (this.mpeg) { try { this.mpeg.destroy(); } catch (e) {} this.mpeg = null; }
+      const live = !!(this.item && this.item.kind === 'live');
+      const p = window.mpegts.createPlayer({ type: 'mpegts', isLive: live, url }, {
+        enableWorker: true, lazyLoad: false, liveBufferLatencyChasing: live,
+        liveBufferLatencyMaxLatency: 3.0, liveBufferLatencyMinRemain: 0.6, autoCleanupSourceBuffer: true
+      });
+      this.mpeg = p;
+      p.on(window.mpegts.Events.ERROR, (t, d) => {
+        const kind = window.StreamError.fromMpegts(t, d);
+        const raw = String(t || '') + (d && (d.msg || d.type) ? ' / ' + (d.msg || d.type) : '');
+        /* Three tries, 800ms apart, exactly like the playlist path. The guard
+           that used to be here read a flag only the playlist path ever set, so
+           a .ts channel went to the panel on the first blip. */
+        if (kind === 'unreachable' && this.tsTries < 3 && this.open) {
+          this.tsTries++;
+          this.recovering = true;
+          setTimeout(() => { if (this.open) this.startTs(url); }, 800 * this.tsTries);
+          return;
+        }
+        this.recovering = false;
+        this.failStream(kind, raw);
+      });
+      p.attachMediaElement(video);
+      p.load();
+      video.play().catch(() => {});
     },
 
     destroyEngines() {
@@ -781,6 +878,7 @@
       clearInterval(this.saveTimer);
       if (this.cardTimer) { clearTimeout(this.cardTimer); this.cardTimer = null; }
       document.removeEventListener('keydown', this._keys);
+      if (this._rawKeys) { document.removeEventListener('keydown', this._rawKeys); this._rawKeys = null; }
       if (this._fsChange) { document.removeEventListener('fullscreenchange', this._fsChange); this._fsChange = null; }
       this.destroyEngines();
       const host = this.host();
