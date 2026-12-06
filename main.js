@@ -959,6 +959,21 @@ ipcMain.handle('trailer:gallery', async (_e, req) => {
     if (hit.usable) {
       return Object.assign(galleryAnswer(show, nodesFromCache(hit.entry), hit.entry.complete === true, hit.entry.stop, extra), { cached: true });
     }
+    /* Paint from what is already in memory before waiting on a page: the
+       gallery payload when a prefetch has it, otherwise the twelve videos the
+       title page the trailer chain read carries. A panel that shows rows in
+       its first second reads as a picker that is working; the grouped list
+       replaces this as soon as the gallery arrives. */
+    const early = imdb.cachedGalleryProps(show) || imdb.cachedTitleProps(show);
+    if (early) {
+      const earlyNodes = G.videoNodes(early);
+      if (earlyNodes.length) {
+        if (extra.seasonCount == null) extra.seasonCount = G.seasonCount(early);
+        const info0 = G.pageInfo(early);
+        return Object.assign(galleryAnswer(show, earlyNodes, false, 'partial', extra),
+          { cached: true, preview: imdb.cachedGalleryProps(show) ? false : true, fromPage: true, earlyCursor: info0.endCursor || null });
+      }
+    }
     const pp = await readGalleryProps(show);
     const nodes = pp ? G.videoNodes(pp) : [];
     const info = pp ? G.pageInfo(pp) : { total: null, endCursor: null };
