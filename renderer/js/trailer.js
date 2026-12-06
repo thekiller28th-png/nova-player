@@ -123,6 +123,17 @@
       const handle = { host, item, node: null, player: null, video: null, hls: null, mpeg: null, timer: null };
       this.current = handle;
 
+      /* 0. The trailer chain: IMDb, then Dailymotion, then the film's own
+         thirty seconds. One call, one 4s deadline for the whole chain, and it
+         ends in something playable, so there is no second fallback to write
+         here. All of it plays in the app's own player, with the app's bar,
+         full screen and aspect control; nothing is an iframe. */
+      if (window.TrailerPlay && !o.selftest) {
+        const played = await window.TrailerPlay.start(item);
+        if (played) { if (this.current === handle) this.current = null; handle.source = 'imdb'; return handle; }
+        if (this.current !== handle) return null;
+      }
+
       // 1. TMDB trailer
       let found = null;
       try {
@@ -335,6 +346,9 @@
       const stage = wrap.querySelector('.tm-stage');
       const kindEl = wrap.querySelector('.tm-kind');
       const h = await this.play(stage, item, { fromModal: true, muted: false, controls: true, maxSeconds: 90, onEnd: () => {} });
+      /* The trailer is playing in the app's own player, so this sheet has
+         nothing to show and closes instead of sitting behind the player. */
+      if (h && h.source === 'imdb') { this.closeModal(); return; }
       if (h && h.source === 'preview') {
         /* The embed cannot play here. Use the film itself, a third of the way
            in, and say Preview rather than pretend it is a trailer. */

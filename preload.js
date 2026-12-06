@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('nova', {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (s) => ipcRenderer.invoke('settings:set', s),
   trailerFind: (item) => ipcRenderer.invoke('trailer:find', item),
+  trailerResolve: (item) => ipcRenderer.invoke('trailer:resolve', item),
+  trailerResolveRefresh: (item) => ipcRenderer.invoke('trailer:resolve-refresh', item),
   popularGet: () => ipcRenderer.invoke('popular:get'),
   tmdbBackdrop: (item) => ipcRenderer.invoke('tmdb:backdrop', item),
   tmdbLogo: (item) => ipcRenderer.invoke('tmdb:logo', item),

@@ -10,6 +10,26 @@ const { Store } = require('./lib/store');
 const { Epg } = require('./lib/epg');
 const { Catalog } = require('./lib/catalog');
 const tmdb = require('./lib/tmdb');
+const imdb = require('./lib/imdb');
+
+/* IMDb answers 202 with a ~2KB challenge page to a plain GET from some
+   networks. A real Chromium reads the same payload, so when the fast path is
+   refused the resolver asks one hidden window for the __NEXT_DATA__ text. It is
+   only reached after every plain attempt has failed, and it stays inside the
+   stage's deadline. */
+imdb.__setDeps({
+  browserPayload: async (url, timeoutMs) => {
+    const win = new BrowserWindow({ show: false, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true } });
+    try {
+      await new Promise((res, rej) => {
+        const t = setTimeout(() => rej(new Error('timeout')), Math.max(500, timeoutMs || 2000));
+        win.webContents.once('did-finish-load', () => { clearTimeout(t); res(); });
+        win.loadURL(url).catch(rej);
+      });
+      return await win.webContents.executeJavaScript('(document.getElementById("__NEXT_DATA__")||{}).textContent || ""');
+    } finally { try { win.destroy(); } catch (e) {} }
+  }
+});
 const popular = require('./lib/popular');
 const relatedTitles = require('./lib/related');
 
@@ -509,7 +529,9 @@ ipcMain.handle('info:series', async (_e, { id }) => cachedInfo('s', id, 'get_ser
 ipcMain.handle('info:vod', async (_e, { id }) => cachedInfo('v', id, 'get_vod_info', { vod_id: id }));
 
 ipcMain.handle('xtream:call', async (_e, { action, params }) => ensureSession().xtream.call(action, params || {}));
-ipcMain.handle('stream:url', async (_e, { kind, id, ext }) => {
+/* The provider's own address for a title, lifted out of the handler so the
+   trailer chain can build the same address for the film's own window. */
+async function streamUrlFor(kind, id, ext) {
   const s = ensureSession();
   if (s.playlist) {
     const u = s.urls.get(String(id));
@@ -517,7 +539,8 @@ ipcMain.handle('stream:url', async (_e, { kind, id, ext }) => {
     return u;
   }
   return s.xtream.streamUrl(kind, id, ext);
-});
+}
+ipcMain.handle('stream:url', async (_e, { kind, id, ext }) => streamUrlFor(kind, id, ext));
 
 function srtToVtt(srt) {
   const body = srt.replace(/\r+/g, '').replace(/^\d+\s*$/gm, '').trim();
@@ -606,6 +629,33 @@ ipcMain.handle('popular:get', async () => {
 });
 ipcMain.handle('popular:refresh', async () => {
   try { return popularSvc ? await popularSvc.refresh(true) : null; } catch (e) { return null; }
+});
+/* One call for the sheet. Always answers with something playable: the chain
+   ends at the film's own thirty seconds, so there is no "no trailer" branch
+   left for the UI to invent. Signed URLs never reach a log. */
+const trailerSources = require('./lib/trailer-sources');
+async function trailerResolve(item) {
+  const it = item || {};
+  const r = await trailerSources.resolveAny({
+    kind: it.kind, name: it.name, year: it.year || it.released,
+    runtime: it.runtime || it.duration, id: it.id, ext: it.ext, tconst: it.tconst || it.imdbId
+  }, { deadlineMs: 4000 });
+  if (r && r.ok && r.clip && !r.url) {
+    /* The film's own window: the address is the provider's, built exactly as
+       the player builds it. */
+    try {
+      const ext = it.ext || (it.kind === 'live' ? 'm3u8' : 'mp4');
+      r.url = await streamUrlFor(it.kind || 'movie', it.id, ext);
+      r.ext = ext;
+    } catch (e) { r.url = ''; }
+  }
+  return r;
+}
+ipcMain.handle('trailer:resolve', async (_e, item) => trailerResolve(item));
+ipcMain.handle('trailer:resolve-refresh', async (_e, item) => {
+  /* The IMDb entry for this title is dropped so the page is read again. */
+  try { require('./lib/imdb').invalidate(item && (item.tconst || item.imdbId)); } catch (e) {}
+  return trailerResolve(item);
 });
 ipcMain.handle('trailer:find', async (_e, item) => {
   if (!item) return { available: true, trailer: null };

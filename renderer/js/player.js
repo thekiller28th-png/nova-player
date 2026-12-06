@@ -23,9 +23,14 @@
       const id = String(o.id || item.id || '');
       let ext = o.ext || item.ext || (kind === 'live' ? 'm3u8' : 'mp4');
       if (kind === 'live' && App.settings.streamFormat === 'ts') ext = 'ts';
-      this.item = { kind, id, name: o.name || item.name || '', subtitle: o.subtitle || '', epgId: o.epgId || item.epgId || '', series: o.series || '', subs: o.subs || item.subs || [] };
+      this.item = { kind, id, name: o.name || item.name || '', subtitle: o.subtitle || '', epgId: o.epgId || item.epgId || '', series: o.series || '', subs: o.subs || item.subs || [],
+        transient: !!o.transient, source: o.source || '',
+        startAt: o.startAt || 0, endAt: o.endAt || 0, titleCard: o.titleCard || '', cardSeconds: o.cardSeconds || 0 };
       this.next = o.next || null;
-      this.resume = o.resume || null;
+      /* A trailer is not a viewing: no resume point, and nothing written to
+         Recent. */
+      this.resume = o.transient ? null : (o.resume || null);
+      this.imdbRetried = false;
       this.open = true;
       if (window.Trailer) Trailer.stopAll();
       if (window.Billboard) Billboard.pause();
@@ -34,7 +39,9 @@
       host.classList.remove('hidden');
       document.body.style.overflow = 'hidden';
       try {
-        this.url = await API.streamUrl(kind, id, ext);
+        /* A caller that already holds a playable URL (a trailer) skips the
+           provider address builder entirely. */
+        this.url = o.url ? String(o.url) : await API.streamUrl(kind, id, ext);
       } catch (e) {
         this.fail('Could not build the stream address', e.message || '');
         return;
@@ -44,7 +51,7 @@
         const h = this.host();
         try { const p = h.requestFullscreen && h.requestFullscreen(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
       }
-      App.addRecent({ kind: kind === 'live' ? 'live' : kind, id, name: this.item.name, art: o.art || item.art || '', ext, epgId: this.item.epgId });
+      if (!o.transient) App.addRecent({ kind: kind === 'live' ? 'live' : kind, id, name: this.item.name, art: o.art || item.art || '', ext, epgId: this.item.epgId });
     },
 
     render() {
@@ -131,6 +138,18 @@
       video.addEventListener('timeupdate', () => this.syncTime());
       video.addEventListener('progress', () => this.syncBuffer());
       video.addEventListener('loadedmetadata', () => { this.syncTime(); if (this.resume && this.resume > 5) { video.currentTime = this.resume; this.resume = null; } });
+      /* A window on a stream: seek in, stop out. Used by the trailer chain's
+         last resort, the film's own thirty seconds. */
+      if (this.item && this.item.startAt) {
+        video.addEventListener('loadedmetadata', () => { try { video.currentTime = this.item.startAt; } catch (e) {} }, { once: true });
+      }
+      if (this.item && this.item.endAt) {
+        video.addEventListener('timeupdate', () => {
+          if (!this.item || !this.item.endAt) return;
+          if (video.currentTime >= this.item.endAt) { video.pause(); this.ended(); }
+        });
+      }
+      if (this.item && this.item.titleCard) this.card(video);
       video.addEventListener('ended', () => this.ended());
       video.addEventListener('error', () => {
         if (!this.recovering) this.fail('This stream would not play', 'The provider did not deliver a playable stream. It may be offline, at its connection limit, or in a format this player cannot decode.');
@@ -238,6 +257,14 @@
             return;
           }
           if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return; }
+          /* A signed trailer URL can run out or be refused. One re-read of the
+             page, then the same URL again; a second failure is final. */
+          if (this.item && this.item.transient && window.TrailerPlay && !this.imdbRetried
+              && data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+            this.imdbRetried = true;
+            window.TrailerPlay.replay(this.item).catch(() => {});
+            return;
+          }
           this.fail('This stream would not play', (data.details || '') + (data.response && data.response.code ? ' (HTTP ' + data.response.code + ')' : '') + ' [' + data.type + '] ' + (data.reason || ''));
         });
         hls.loadSource(url);
@@ -477,6 +504,23 @@
       return this.setAspect(this.ASPECTS[(i + (dir < 0 ? n - 1 : 1)) % n]);
     },
 
+    /* The title card over a clip: the app's own type, fading out after
+       cardSeconds. It is what keeps a window on the film from reading as a
+       broken trailer. */
+    card(video) {
+      const host = this.host();
+      if (!host || !this.item || !this.item.titleCard) return;
+      const old = host.querySelector('.pl-card');
+      if (old) old.remove();
+      const el = document.createElement('div');
+      el.className = 'pl-card';
+      el.innerHTML = '<b>' + esc(this.item.titleCard) + '</b>';
+      host.appendChild(el);
+      const secs = Math.max(800, (this.item.cardSeconds || 3.5) * 1000);
+      requestAnimationFrame(() => el.classList.add('on'));
+      this.cardTimer = setTimeout(() => { el.classList.remove('on'); setTimeout(() => { try { el.remove(); } catch (e) {} }, 700); }, secs);
+    },
+
     /* Fullscreen is the player element, not the window: the window keeps its
        own size, so leaving fullscreen puts the picture back on exactly the
        rectangle it had, without a resize in between. The mode is remembered
@@ -516,6 +560,7 @@
       if (!this.open) return;
       this.persist();
       clearInterval(this.saveTimer);
+      if (this.cardTimer) { clearTimeout(this.cardTimer); this.cardTimer = null; }
       document.removeEventListener('keydown', this._keys);
       if (this._fsChange) { document.removeEventListener('fullscreenchange', this._fsChange); this._fsChange = null; }
       this.destroyEngines();

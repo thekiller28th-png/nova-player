@@ -673,3 +673,12 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
 .v15 .pbtns .pl-ar{height:24px;padding:0 8px;border-radius:6px;background:none;border:1px solid transparent;
   color:rgba(251,242,220,.72);font:inherit;font-size:9px;letter-spacing:.14em;text-transform:uppercase;cursor:pointer}
 .v15 .pbtns .pl-ar:hover{color:var(--p-ink);border-color:var(--sec-line)}
+/* ---------- title card over a clip ----------
+   The trailer chain's last resort is a window on the film itself. The card is
+   the app's own type, centred over the picture, gone before the window ends. */
+.v15 .pl-card{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:4;
+  background:radial-gradient(ellipse at 50% 50%,rgba(0,0,0,.55),rgba(0,0,0,.25) 60%,rgba(0,0,0,0) 100%);
+  opacity:0;transition:opacity 600ms cubic-bezier(.22,.61,.36,1)}
+.v15 .pl-card.on{opacity:1}
+.v15 .pl-card b{font-family:'Playfair Display','Amiri',serif;font-weight:500;font-size:34px;letter-spacing:.01em;
+  color:var(--p-ink);text-shadow:0 2px 18px rgba(0,0,0,.65)}

@@ -232,6 +232,10 @@
     streamUrl: (kind, id, ext) => nova.streamUrl(kind, id, ext),
     trailerFind: (item) => cached('trailer:' + (item.kind || 'movie') + ':' + item.id, () => nova.trailerFind(item)),
     trailerTest: () => nova.trailerTest(),
+    /* Not cached in the renderer: a signed URL is short-lived and the main
+       process owns its own cache and its own Expires. */
+    trailerResolve: (item) => nova.trailerResolve(item),
+    trailerResolveRefresh: (item) => nova.trailerResolveRefresh(item),
     subtitles: (url) => nova.subs(url),
 
     // ---- library
