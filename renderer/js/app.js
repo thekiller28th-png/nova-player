@@ -542,9 +542,9 @@
           <button class="ph-btn ctl icon pri sm ph-play" data-ph="play" title="Play"><span class="ct">${ICONS.play}</span></button>
           <button class="ph-btn ctl icon ghost sm" data-ph="fav" title="Add to My list"><span class="ct">${ICONS.plus}</span></button>
           <button class="ph-btn ctl icon ghost sm" data-ph="mute" title="Mute the preview"><span class="ct">${ICONS.vol}</span></button>
+          <button class="ph-btn ph-more ctl icon ghost sm" data-ph="open" title="More info"><span class="ct">${ICONS.chevR}</span></button>
           <span class="ph-gap"></span>
           <span class="ph-badge"><span class="ph-badge-t">Still frame</span></span>
-          <button class="ph-btn ph-more ctl icon ghost sm" data-ph="open" title="More info"><span class="ct">${ICONS.chevR}</span></button>
         </div>
         <div class="ph-meta"></div>
         <div class="ph-genres"></div>
@@ -726,6 +726,11 @@
       if (top + ph > window.innerHeight - margin) { top = Math.round(r.bottom - ph); vSide = 'bottom'; }
       if (ceil < floor) { top = floor; vSide = 'top'; }      /* taller than the band: keep the header clear */
       top = Math.max(floor, Math.min(top, ceil));
+      /* Every control sits inside the poster's own column, and the panel's
+         bottom edge lands with the poster's: a strip of poster showing under a
+         panel 28px shorter read as an unfinished expansion. Content that needs
+         more room still grows past this. */
+      el.style.minHeight = Math.round(r.height) + 'px';
       el.style.left = left + 'px';
       el.style.top = top + 'px';
       /* The panel grows out of the corner it shares with the poster. */
