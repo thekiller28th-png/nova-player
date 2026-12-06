@@ -39,7 +39,8 @@
            on a remake's gallery, misses the page the chain already cached, and
            paints an empty strip. */
         tconst: r.tconst || item.tconst || item.imdbId || '',
-        year: Number(item.year || item.released || 0) || 0,
+        /* Raw: a provider year can be "2010-07-15", and main parses it. */
+        year: item.year || item.released || 0,
         kind: item.kind || 'movie',
         id: item.id,
         name: item.name || '',

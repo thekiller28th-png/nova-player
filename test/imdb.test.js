@@ -265,6 +265,19 @@ function node(id, type, urls) {
     assert.strictEqual(await imdb.findTconst('Dune', 0), 'tt0087182');
   });
 
+  await ok('a provider release date is a year, not no year at all', async () => {
+    stub({ fetchJson: async () => ({ d: [
+      { id: 'tt1375666', l: 'Inception', y: 2010, qid: 'movie' },
+      { id: 'tt5581256', l: 'Inception', y: undefined, qid: 'movie' }
+    ] }), now: () => 1000 });
+    /* "2010-07-15" read with Number() is NaN, which used to be handed on as no
+       year and made this ambiguous title unresolvable. */
+    assert.strictEqual(await imdb.findTconst('Inception', '2010-07-15'), 'tt1375666');
+    assert.strictEqual(imdb._yearOf('2010-07-15'), 2010);
+    assert.strictEqual(imdb._yearOf(''), 0);
+    assert.strictEqual(imdb._yearOf(1984.9), 1984);
+  });
+
   await ok('the year separates a remake pair', async () => {
     stub({ fetchJson: async () => ({ d: [
       { id: 'tt1160419', l: 'Dune', y: 2021, qid: 'movie' },

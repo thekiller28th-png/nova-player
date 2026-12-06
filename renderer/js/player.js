@@ -25,7 +25,7 @@
       if (kind === 'live' && App.settings.streamFormat === 'ts') ext = 'ts';
       this.item = { kind, id, name: o.name || item.name || '', subtitle: o.subtitle || '', epgId: o.epgId || item.epgId || '', series: o.series || '', subs: o.subs || item.subs || [],
         transient: !!o.transient, source: o.source || '',
-        tconst: o.tconst || item.tconst || '', year: Number(o.year || item.year || item.released || 0) || 0,
+        tconst: o.tconst || item.tconst || '', year: o.year || item.year || item.released || 0,
         startAt: o.startAt || 0, endAt: o.endAt || 0, titleCard: o.titleCard || '', cardSeconds: o.cardSeconds || 0 };
       this.next = o.next || null;
       /* What is playing, in the two words anything outside this file acts on:
@@ -73,7 +73,6 @@
         <div class="pl-top">
           <button class="pl-btn stroke ctl icon ghost" id="pl-back" title="Back (Esc)"><span class="ct">${ICONS.back}</span></button>
           <div class="pl-title"><b>${esc(it.name)}</b><span id="pl-sub2">${esc(it.subtitle || '')}</span></div>
-          ${it.source === 'clip' ? `<button class="pl-real" id="pl-real">Watch the real trailer</button>` : ''}
         </div>
         <div class="pl-bottom">
           <div class="pl-progress" id="pl-progress" ${isLive ? 'style="display:none"' : ''}>
@@ -89,6 +88,7 @@
             <span class="pl-time" id="pl-time">${isLive ? '' : '0:00 / 0:00'}</span>
             <span class="pl-live" id="pl-live" style="${isLive ? '' : 'display:none'}"><i></i>LIVE</span>
             <span class="spacer"></span>
+            ${it.source === 'clip' ? `<button class="pl-real" id="pl-real" title="Open the real trailer in your browser">Watch the real trailer</button>` : ''}
             ${isLive ? '' : `<button class="pl-btn stroke ctl icon ghost" id="pl-list" title="Trailers"><span class="ct">${ICONS.list}</span></button>`}
             <button class="pl-ar" id="pl-ar" title="Aspect ratio (R)"><span class="lbl" id="pl-ar-lbl">Auto</span></button>
             <span class="pl-time" id="pl-quality"></span>
@@ -755,7 +755,14 @@
       const it = this.item || {};
       let r = null;
       try { r = await API.trailerYoutube({ name: it.name || '', year: it.year || 0, tconst: it.tconst || '' }); } catch (e) { r = null; }
-      if (r && r.ok && r.url) API.openExternal(r.url);
+      /* The exact trailer's own page when the list could be read, and the
+         title's gallery page when it could not. Never a search, and never a
+         button that quietly does nothing. */
+      const tconst = String((r && r.tconst) || it.tconst || '');
+      const url = (r && r.ok && r.url) ? String(r.url)
+        : (/^tt\d+$/.test(tconst) ? 'https://www.imdb.com/title/' + tconst + '/videogallery/' : '');
+      if (url) API.openExternal(url);
+      return url;
     },
 
     close() {
@@ -793,7 +800,7 @@
         cannot be reached the card keeps its still frame.
      3. the badge names which of the two is running. */
   const Preview = {
-    active: null, timer: null, failed: new Set(), pending: null, hls: null, mpeg: null,
+    active: null, timer: null, failed: new Set(), tries: new Map(), pending: null, hls: null, mpeg: null,
 
     enabled() { return App.settings.preview !== false; },
 
@@ -896,11 +903,13 @@
       const key = item.kind + ':' + item.id;
       const seekTo = (dur) => {
         const want = Number(this.active && this.active.target) || 90;
-        /* No usable runtime, or the offset is past the end of the file: the
-           card keeps its still frame instead of playing from the top, which is
-           the one thing the clip must never do. */
-        if (!isFinite(dur) || dur < 8 || want >= dur - 5) { this.fail(key); return; }
-        const target = Math.round(want);
+        /* The offset comes from the runtime the provider stated, and the file
+           can be shorter than that. Landing past the end used to mean no clip
+           at all, which left the panel on a still; take the same fraction of
+           the file that is actually there instead. Never the top, and never a
+           file too short to hold a window. */
+        if (!isFinite(dur) || dur < 8) { this.fail(key); return; }
+        const target = Math.round(want < dur - 5 ? want : Math.max(8, Math.min(dur * 0.3, dur - 6)));
         try { v.currentTime = target; } catch (e) { this.fail(key); return; }
         this.checkDark(v, target, dur);
       };
@@ -959,8 +968,13 @@
       setTimeout(run, 900);
     },
 
+    /* A failure is remembered, but not forever: one bad read of the stream
+       address must not cost this title its preview for the whole session. Two
+       attempts, then it stops asking. */
     fail(key) {
-      this.failed.add(key);
+      const n = (this.tries.get(key) || 0) + 1;
+      this.tries.set(key, n);
+      if (n >= 2) this.failed.add(key);
       this.stop();
     },
 

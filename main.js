@@ -1200,14 +1200,20 @@ ipcMain.handle('trailer:youtube', async (_e, item) => {
     try { tconst = await imdb.findTconst(it.name || '', it.year || it.released || 0, 4000, 2); } catch (e) { tconst = ''; }
   }
   if (!/^tt\d+$/.test(tconst)) return { ok: false, reason: 'no-match' };
-  let page = null;
-  try { page = await galleryFetchPage(tconst, null); } catch (e) { page = null; }
-  if (!page) return { ok: false, reason: 'no-gallery', tconst: tconst };
-  const nodes = (page.edges || []).map((e) => e && e.node).filter(Boolean);
+  /* Page one comes from the videogallery page's own payload. The pagination
+     endpoint rejects a null cursor, which is why asking it for page one
+     answered no-gallery for every title and the offer did nothing. */
+  let pp = null;
+  try { pp = imdb.cachedGalleryProps(tconst) || await imdb.galleryPropsFor(tconst, { deadlineMs: 9000 }); } catch (e) { pp = null; }
+  const nodes = pp ? G.videoNodes(pp) : [];
+  if (!nodes.length) return { ok: false, reason: 'no-gallery', tconst: tconst };
   const trailers = nodes.filter((n) => G.kindOf(n) === 'trailer');
   const pick = trailers[0] || nodes.filter((n) => G.kindOf(n) === 'teaser')[0] || null;
   if (!pick || !pick.id) return { ok: false, reason: 'no-trailer', tconst: tconst };
-  return { ok: true, tconst: tconst, videoId: pick.id, url: 'https://www.youtube.com/watch?v=' + pick.id };
+  /* The video's own IMDb page. The id here is IMDb's (vi...), which is not a
+     YouTube id: a youtube.com/watch?v=vi... link opens a page that does not
+     exist, which is worse than no button at all. */
+  return { ok: true, tconst: tconst, videoId: pick.id, url: 'https://www.imdb.com/video/' + pick.id + '/' };
 });
 
 ipcMain.handle('trailer:test', async () => {
