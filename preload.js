@@ -21,6 +21,12 @@ contextBridge.exposeInMainWorld('nova', {
   setLibrary: (l) => ipcRenderer.invoke('lib:set', l),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (s) => ipcRenderer.invoke('settings:set', s),
+  ratings: {
+    status: () => ipcRenderer.invoke('ratings:status'),
+    lookup: (item) => ipcRenderer.invoke('ratings:lookup', item),
+    lookupMany: (items) => ipcRenderer.invoke('ratings:lookup-many', items),
+    onReady: (cb) => ipcRenderer.on('ratings:ready', (_e, s) => { try { cb(s); } catch (e) {} })
+  },
   trailerFind: (item) => ipcRenderer.invoke('trailer:find', item),
   trailerResolve: (item) => ipcRenderer.invoke('trailer:resolve', item),
   trailerResolveRefresh: (item) => ipcRenderer.invoke('trailer:resolve-refresh', item),

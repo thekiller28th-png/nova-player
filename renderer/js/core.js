@@ -257,11 +257,14 @@
   }
   function posterCard(item, opts) {
     const o = opts || {};
+    /* What the IMDb index needs to place this title: the provider's own
+       imdb_id when there is one, otherwise the name and the year. */
+    const rtYear = (String(item.released || item.year || '').match(/\d{4}/) || [''])[0];
     const fav = App.isFav(item);
     const prog = App.getProgress(item.kind + ':' + item.id);
     const pct = prog && prog.dur ? Math.min(100, (prog.pos / prog.dur) * 100) : 0;
     const sub = item.kind === 'movie' ? (item.rating ? `${dayLabel(item.added || 0)}` : 'Movie') : (item.genre || 'Series');
-    return `<article class="poster" data-open="${esc(item.kind)}" data-id="${esc(item.id)}">
+    return `<article class="poster" data-open="${esc(item.kind)}" data-id="${esc(item.id)}" data-rt-name="${esc(item.name || '')}" data-rt-year="${esc(rtYear)}" data-rt-tconst="${esc(item.imdbId || item.imdb_id || '')}">
       <div class="poster-art">${artInner(item)}
         ${pct ? `<div style="position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.2)"><div style="height:100%;width:${pct}%;background:var(--accent)"></div></div>` : ''}
         <button class="fav-btn ctl icon ghost xs ${fav ? 'on' : ''}" data-fav="${esc(item.kind)}" data-id="${esc(item.id)}" title="${fav ? 'Remove from My list' : 'Add to My list'}"><span class="ct">${ICONS.heart}</span></button>

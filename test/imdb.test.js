@@ -227,6 +227,29 @@ function node(id, type, urls) {
     assert(lines.some((l) => /tconst=tt1375666/.test(l)), 'did not name the title: ' + lines.join(' | '));
   });
 
+  console.log('ratings ride along');
+
+  /* The featured block's number is the page's own JSON-LD aggregateRating,
+     read from the same response that carries the trailer. */
+  const RATED = '<!doctype html><html><head><script type="application/ld+json">'
+    + JSON.stringify({ '@type': 'Movie', aggregateRating: { '@type': 'AggregateRating', ratingValue: 8.8, ratingCount: 2472341, bestRating: 10 } })
+    + '</script></head><body><script id="__NEXT_DATA__" type="application/json">' + JSON.stringify(payload) + '</script></body></html>';
+
+  await ok('the same page read that yields the trailer yields the rating', async () => {
+    stub({ fetchText: async () => RATED, now: () => 1000 });
+    const r = await imdb.resolve({ tconst: 'tt1375666' });
+    assert(r.ok, JSON.stringify(r));
+    assert.strictEqual(r.rating, 8.8);
+    assert.strictEqual(r.ratingVotes, 2472341);
+  });
+
+  await ok('a challenged page yields no trailer and no rating together', async () => {
+    stub({ fetchText: async () => { const e = new Error('http 202'); e.status = 202; throw e; }, now: () => 1000 });
+    const r = await imdb.resolve({ tconst: 'tt0944947' }, { attempts: 1 });
+    assert(!r.ok, JSON.stringify(r));
+    assert(r.rating == null && r.ratingVotes == null, 'a rating outlived the page');
+  });
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })();

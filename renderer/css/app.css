@@ -151,6 +151,9 @@ button{background:none;border:0;cursor:pointer}
 .poster-cap{display:flex;flex-direction:column;gap:2px;padding:8px 2px 0}
 .poster-cap b{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .poster-cap span{font-size:10px;color:var(--dim)}
+/* the IMDb chip keeps the brand's own case inside a caption that is tracked
+   uppercase, and adds nothing when the index cannot place the title */
+.poster-cap .imdb{font-style:normal;text-transform:none;letter-spacing:.16em}
 .fav-btn{position:absolute;top:6px;right:6px;z-index:3;width:26px;height:26px;border-radius:50%;background:rgba(0,0,0,.5);display:grid;place-items:center;opacity:0;transition:opacity .15s;backdrop-filter:blur(6px)}
 .poster:hover .fav-btn,.chan-card:hover .fav-btn{opacity:1}
 .fav-btn svg{width:13px;height:13px;fill:none;stroke:#fff;stroke-width:1.6}

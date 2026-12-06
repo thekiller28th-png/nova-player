@@ -16,6 +16,7 @@
 
   const Play = {
     last: null,
+    lastItem: null,
     lastSource: '',
 
     async start(item, opts) {
@@ -24,6 +25,7 @@
       let r = null;
       try { r = await API.trailerResolve(item); } catch (e) { r = null; }
       this.last = r;
+      this.lastItem = item;
       this.lastSource = (r && r.source) || '';
       if (!r || !r.ok || !r.url) return false;
 
@@ -68,6 +70,16 @@
         kind: item.kind || 'movie', id: item.id, name: item.name || '', art: item.art || item.cover || ''
       });
       return true;
+    },
+
+    /* The IMDb number that came with this title's page read, or null. It is
+       the same load that produced the trailer, so a rating can never outlive a
+       trailer that failed: a challenged page gives neither. */
+    ratingFor(item) {
+      const r = this.last;
+      if (!r || !item || !this.lastItem) return null;
+      if (String(this.lastItem.id) !== String(item.id)) return null;
+      return typeof r.rating === 'number' ? r.rating : null;
     },
 
     /* What the badge should say: a real trailer, a teaser, or the preview. */
