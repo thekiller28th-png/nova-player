@@ -395,11 +395,12 @@ const PROBE = `(() => {
     /* The first shelf's own header and the titles in it, so a populated
        snapshot can be told from a shelf that renders nothing. */
     shelfInfo: (() => {
-      const sec = document.querySelector('.shelf');
-      if (!sec) return { ok: false };
-      const head = String((sec.querySelector('.shelf-head h2') || {}).textContent || '').trim();
-      const caps = [...sec.querySelectorAll('.poster-cap b')].map((e) => String(e.textContent || '').trim()).filter(Boolean);
-      return { ok: true, header: head, count: caps.length, titles: caps.slice(0, 8) };
+      const secs = [...document.querySelectorAll('.shelf')];
+      const headers = secs.map((x) => String((x.querySelector('.shelf-head h2') || {}).textContent || '').trim());
+      const sec = secs.find((x) => /trending/i.test(String((x.querySelector('.shelf-head h2') || {}).textContent || '')));
+      if (!sec) return { ok: false, headers: headers };
+      const titles = [...sec.querySelectorAll('.poster-cap b')].map((e) => String(e.textContent || '').trim()).filter(Boolean);
+      return { ok: true, headers: headers, header: 'Trending now', count: titles.length, titles: titles.slice(0, 10) };
     })(),
     /* What the trailer picker is showing at the moment it is read. */
     picker: (() => {
@@ -423,8 +424,13 @@ const PROBE = `(() => {
        measured, whether the title was actually cut, and whether the cut is an
        ellipsis, so the verdict can be checked against the pixels. */
     caption: (() => {
-      const caps = [...document.querySelectorAll('#view-home .poster .poster-cap, .poster .poster-cap')];
-      if (!caps.length) return { ok: false };
+      const onScreen = (e) => {
+        const b = e.getBoundingClientRect();
+        return b.width >= 40 && b.height >= 10 && b.top >= 0 && b.left >= 0 &&
+               b.bottom <= window.innerHeight && b.right <= window.innerWidth;
+      };
+      const caps = [...document.querySelectorAll('.poster-cap')].filter(onScreen);
+      if (!caps.length) return { ok: false, why: 'no caption is drawn on screen' };
       let best = null, bestLen = -1;
       for (const c of caps) {
         const b = c.querySelector('b');
@@ -483,7 +489,9 @@ const PROBE = `(() => {
       castCard0: r('#cast-row .cast-card'), detailBack: r('[data-back-detail]'),
       searchInput: r('#search-input'), searchCard0: searchCard0,
       detailTrailer: r('#detail [data-trailer]'), tmClose: r('.trailer-modal .tm-close'),
-      plList: r('#pl-list')
+      plList: r('#pl-list'),
+      mltRow: r('#detail #more-row .shelf-wrap') || r('#detail #more-row .row'),
+      mltArrowNext: r('#detail #more-row .shelf-arrow-next')
     }
   };
 })()`;
@@ -596,6 +604,23 @@ app.whenReady().then(async () => {
       s.firstWindow = seen.window; s.firstPoster = seen.firstPoster; s.rowsReady = seen.rowsReady;
       write('latest.json', s);
     }
+    /* Screenshot on request. The window can be wider than the runner's desktop
+       (1920 on a 1024x768 screen), where a screen copy loses everything past
+       the edge and PrintWindow hands back a stale frame; the app's own surface
+       is complete and fresh either way. */
+    try {
+      const reqPath = path.join(OUT, 'shot.req');
+      if (fs.existsSync(reqPath)) {
+        const req = String(fs.readFileSync(reqPath, 'utf8') || '').replace(/[^\x21-\x7e]/g, '').trim();
+        if (req && /^[A-Za-z0-9_.-]{1,80}$/.test(req)) {
+          const img = await w.capturePage();
+          fs.writeFileSync(path.join(OUT, req + '.png'), img.toPNG());
+          const sz = img.getSize();
+          write(req + '.json', { name: req, w: sz.width, h: sz.height, at: Date.now() });
+        }
+        try { fs.unlinkSync(reqPath); } catch (e) { }
+      }
+    } catch (e) { line('timeline.log', 'shotFailed\t' + (e && e.message)); }
     await sleep(Number(process.env.PROBE_INTERVAL || 180));
   }
 }).catch((e) => line('timeline.log', 'driverFatal\t' + (e && e.message)));

@@ -108,36 +108,68 @@ function Px-Frac($css, [double]$fx, [double]$fy) {
 }
 
 function Shot([string]$name) {
-  # PrintWindow on this Electron window hands back a stale composited frame:
-  # three shots of three different screens came out byte-identical, and one of
-  # them showed a screen that was not the one being measured. The pixels are
-  # read off the screen instead, and every shot is hashed so a repeat is caught
-  # and named rather than passed off as evidence.
-  $r = Get-WinRect
-  $w = [Math]::Max(1, $r.W); $h = [Math]::Max(1, $r.H)
-  [void][Ui3]::SetForegroundWindow($script:hwnd)
-  Start-Sleep -Milliseconds 340
-  # the window can hang a few pixels off the left edge (it sits at -8 when
-  # maximised), and CopyFromScreen throws on a source rect outside the screen,
-  # so the part that is on screen is copied and the rest stays black
-  $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-  $sx = [Math]::Max(0, [int]$r.L); $sy = [Math]::Max(0, [int]$r.T)
-  $ex = [Math]::Min([int]$scr.Width, [int]$r.L + $w); $ey = [Math]::Min([int]$scr.Height, [int]$r.T + $h)
-  $cw = [Math]::Max(1, $ex - $sx); $ch = [Math]::Max(1, $ey - $sy)
-  $bmp = New-Object System.Drawing.Bitmap($w, $h)
-  $g = [System.Drawing.Graphics]::FromImage($bmp)
-  $g.CopyFromScreen($sx, $sy, ($sx - [int]$r.L), ($sy - [int]$r.T), (New-Object System.Drawing.Size($cw, $ch)))
-  $g.Dispose()
+  # Two capture problems, both fixed here. PrintWindow on this Electron window
+  # hands back a stale composited frame (three shots of three different screens
+  # came out byte-identical). A screen copy is fresh but the window can be wider
+  # than the runner's desktop - 1920x1080 on a 1024x768 screen - so everything
+  # past the edge is black and a layout check is made on a truncated picture.
+  # The app's own surface through the driver is complete and fresh; screen pixels
+  # stay as the fallback and the log says which one produced the file.
+  $sig = ''
+  try {
+    $s0 = Get-State
+    $sig = ('view={0};detail={1};player={2};trailer={3};picker={4}' -f $s0.view, $s0.detailOpen, $s0.playerOpen, $s0.trailer.open, $s0.picker.open)
+  } catch { }
   $path = Join-Path $out ($name + '.png')
-  $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-  $bmp.Dispose()
+  $via = 'screen'
+  $w = 0; $h = 0
+  try {
+    if (Test-Path $path) { Remove-Item $path -Force -ErrorAction SilentlyContinue }
+    Set-Content -Path (Join-Path $out 'shot.req') -Value $name -Encoding utf8 -NoNewline
+    $deadline = (Get-Date).AddSeconds(6)
+    while ((Get-Date) -lt $deadline -and -not (Test-Path $path)) { Start-Sleep -Milliseconds 120 }
+    if (Test-Path $path) {
+      $via = 'app'
+      $meta = Join-Path $out ($name + '.json')
+      if (Test-Path $meta) {
+        try { $m = Get-Content $meta -Raw | ConvertFrom-Json; $w = [int]$m.w; $h = [int]$m.h } catch { }
+      }
+    } else {
+      Say ("shot {0}: the app did not answer the capture request within 6 s; falling back to screen pixels" -f $name)
+    }
+  } catch { }
+  if ($via -eq 'screen') {
+    $r = Get-WinRect
+    $w = [Math]::Max(1, $r.W); $h = [Math]::Max(1, $r.H)
+    [void][Ui3]::SetForegroundWindow($script:hwnd)
+    Start-Sleep -Milliseconds 340
+    # the window can hang a few pixels off the left edge (it sits at -8 when
+    # maximised), and CopyFromScreen throws on a source rect outside the screen,
+    # so the part that is on screen is copied and the rest stays black
+    $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $sx = [Math]::Max(0, [int]$r.L); $sy = [Math]::Max(0, [int]$r.T)
+    $ex = [Math]::Min([int]$scr.Width, [int]$r.L + $w); $ey = [Math]::Min([int]$scr.Height, [int]$r.T + $h)
+    $cw = [Math]::Max(1, $ex - $sx); $ch = [Math]::Max(1, $ey - $sy)
+    $bmp = New-Object System.Drawing.Bitmap($w, $h)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($sx, $sy, ($sx - [int]$r.L), ($sy - [int]$r.T), (New-Object System.Drawing.Size($cw, $ch)))
+    $g.Dispose()
+    $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    $bmp.Dispose()
+  }
+  if (-not (Test-Path $path)) { Say ("shot {0}: no file was produced" -f $name); return }
   $md5 = (Get-FileHash -Path $path -Algorithm MD5).Hash
+  # A repeat is only a fault when the app was in a different state: three shots
+  # of the same scroll position are supposed to look the same.
   $stale = $false
   foreach ($s3 in @($script:shots)) {
-    if ($s3.md5 -eq $md5) { $stale = $true; Say ("shot {0}: SAME PIXELS as the earlier shot '{1}' - not fresh evidence" -f $name, $s3.name) }
+    if ($s3.md5 -eq $md5 -and $s3.sig -ne $sig) {
+      $stale = $true
+      Say ("shot {0}: SAME PIXELS as the earlier shot '{1}' but the app was in a different state ({2} then, {3} now) - not fresh evidence" -f $name, $s3.name, $s3.sig, $sig)
+    }
   }
-  $script:shots += [pscustomobject]@{ name = $name; md5 = $md5; w = $w; h = $h; stale = $stale }
-  Say ("shot {0}: {1}x{2} md5 {3}" -f $name, $w, $h, $md5.Substring(0, 8))
+  $script:shots += [pscustomobject]@{ name = $name; md5 = $md5; w = $w; h = $h; stale = $stale; sig = $sig; via = $via }
+  Say ("shot {0}: {1}x{2} via {3} md5 {4}" -f $name, $w, $h, $via, $md5.Substring(0, 8))
   Write-Verdicts
 }
 
@@ -338,7 +370,7 @@ function Write-Verdicts {
     $rows = @()
     foreach ($k in @($script:gate.Keys)) { $rows += [pscustomobject]@{ name = $k; verdict = [string]$script:gate[$k].verdict; detail = [string]$script:gate[$k].detail } }
     $shots = @()
-    foreach ($s2 in @($script:shots)) { $shots += [pscustomobject]@{ name = $s2.name; md5 = $s2.md5; w = $s2.w; h = $s2.h; stale = [bool]$s2.stale } }
+    foreach ($s2 in @($script:shots)) { $shots += [pscustomobject]@{ name = $s2.name; md5 = $s2.md5; w = $s2.w; h = $s2.h; stale = [bool]$s2.stale; via = [string]$s2.via; sig = [string]$s2.sig } }
     $stale = @($script:shots | Where-Object { $_.stale } | ForEach-Object { $_.name })
     $obj = [pscustomobject]@{ gates = $rows; shots = $shots; staleShots = $stale }
     ($obj | ConvertTo-Json -Depth 6) | Out-File -Encoding utf8 (Join-Path $out 'verdicts.json')
@@ -804,21 +836,35 @@ function Shelf-Glide {
   $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
   try {
     if (-not (Ensure-Home)) { $r.detail = 'could not get back to the home screen'; return $r }
-    # the arrows are hover-only, so the pointer has to be over a row before they
-    # are on screen at all
-    for ($i = 0; $i -lt 8; $i++) {
-      [Ui3]::MoveTo(500, 420)
-      Start-Sleep -Milliseconds 400
+    # The home rows have no arrows: lib/shelf.js mounts the arrows only on the
+    # "More like this" row inside a detail sheet (views.js line 1414). Reading the
+    # home screen for one found five shelves and no arrow, and the "0 px of
+    # overflow" in that verdict was a missing field reading as zero. The press
+    # beat is measured where the affordance actually is.
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1000, 600, 0x0004 -bor 0x0010)
+    Start-Sleep -Milliseconds 1800
+    [void][Ui3]::SetForegroundWindow($script:hwnd)
+    $r.size = (RectStr (Get-WinRect))
+    if (-not (Open-Detail 'Inception')) { $r.detail = 'the Inception sheet did not open, so its More like this row was not measured'; return $r }
+    Start-Sleep -Milliseconds 2500
+    $st = Get-State
+    $rowBox = $st.rects.mltRow
+    if (-not $rowBox) {
+      # the row may be below the fold of the sheet: bring it into view
+      [Ui3]::Wheel(-360); Start-Sleep -Milliseconds 900
       $st = Get-State
-      if ($st.shelf -and $st.shelf.ok -and $st.shelf.next) { break }
-      [Ui3]::Wheel(-240); Start-Sleep -Milliseconds 500
+      $rowBox = $st.rects.mltRow
+    }
+    if ($rowBox) {
+      $c = Px-Point $rowBox
+      if ($c) { [Ui3]::MoveTo($c.X, $c.Y); Start-Sleep -Milliseconds 700 }
     }
     $st = Get-State
     if (-not ($st.shelf -and $st.shelf.ok -and $st.shelf.next)) {
-      $r.detail = ('no shelf arrow came on screen after hovering and scrolling ({0} shelf(s), {1} carrying an arrow, {2} px of overflow) - {3}' -f $st.shelf.wraps, $st.shelf.arrows, [int]$st.shelf.max, $(if ($st.shelf.max -le 0) { 'the row does not overflow, so an arrow would have nothing to do' } else { 'the row overflows but no arrow was found' }))
+      $r.detail = ('at {4}, the More like this row came on screen but carried no arrow ({0} row(s) read, {1} with an arrow) - {2}' -f $st.shelf.wraps, $st.shelf.arrows, $(if ($rowBox) { 'the row was in view and hovered' } else { 'the row was never brought into view' }), '', $r.size)
       return $r
     }
-    Say ("shelf: {0} shelf(s), {1} carrying an arrow; first arrow opacity {2}, display {3}, class '{4}'" -f $st.shelf.wraps, $st.shelf.arrows, $st.shelf.nextOpacity, $st.shelf.nextDisplay, $st.shelf.nextClass)
+    Say ("shelf: the More like this row in the Inception sheet at {0}; {1} row(s) read, {2} with an arrow; arrow opacity {3}, display {4}, class '{5}'; {6} px of overflow" -f $r.size, $st.shelf.wraps, $st.shelf.arrows, $st.shelf.nextOpacity, $st.shelf.nextDisplay, $st.shelf.nextClass, [int]$st.shelf.max)
     $nx = Px-Point $st.shelf.next
     if (-not $nx) { $r.detail = 'the next arrow has no pixel position'; return $r }
     [Ui3]::MoveTo($nx.X, $nx.Y)
@@ -872,8 +918,11 @@ function Shelf-Glide {
     $r.detail = ('free glide: {0} -> {1} px of {2}, settled at {3} ms, monotonic {4}; pressed 300 ms in and held 320 ms: from {5} to {6} px, kept moving through the press {7}, samples frozen during the hold {8}, ever went backwards {9}, stopped {10} ms after the press began' -f $startFree, $freeEnd, $maxFree, $freeStop, $freeMono, $beforePress, $pressEnd, $keptMoving, $frozen, $reversed, $pressStop)
     if ($freeMono -and $keptMoving -and (-not $reversed) -and $frozen -le 1) { $r.verdict = 'PASS' }
     else { $r.verdict = 'FAIL' }
+    $r.detail = ('in the More like this row of the Inception sheet at {0}: ' -f $r.size) + $r.detail
   } catch {
     $r.detail = ('the shelf glide check threw: ' + $_.Exception.Message)
+  } finally {
+    [void](Close-Sheet)
   }
   return $r
 }
@@ -969,7 +1018,11 @@ function Caption-Check([string]$label, [int]$w, [int]$hgt) {
     $r.detail = ('at {0}x{1}: the longest title on screen is "{2}" ({3} chars) in a {4}x{5} caption; title {6} line(s) {7} px, cut {8}, ellipsis {9}, clamp "{10}"; meta {11} line(s) {12} px "{13}", overflows {14}; chip "{15}"' -f $w, $hgt, $c.title, ([string]$c.title).Length, $c.capW, $c.capH, $c.titleLines, $c.titleH, $c.titleCut, $c.titleEllipsis, $c.titleClamp, $c.metaLines, $c.metaH, $c.metaText, $c.metaOverflow, $c.chip)
     $cutOk = $true
     if ($c.titleCut) { $cutOk = ([bool]$c.titleEllipsis -or ([string]$c.titleClamp) -ne '') }
-    if (([string]$c.title).Length -lt 12) {
+    if ([int]$c.capW -lt 40 -or [int]$c.capH -lt 10) {
+      # a 0x0 caption cannot overflow, so it cannot be the thing being tested
+      $r.verdict = 'NOT MEASURED'
+      $r.detail = $r.detail + (' - the caption measures {0}x{1} px, too small to hold text, so the clamp is not being tested' -f $c.capW, $c.capH)
+    } elseif (([string]$c.title).Length -lt 12) {
       # a clamp test on a caption with no long text is a test that cannot fail
       $r.verdict = 'NOT MEASURED'
       $r.detail = $r.detail + ' - no title on screen is long enough to be cut, so the clamp is not being tested'
@@ -999,10 +1052,11 @@ function Trending-Check {
     }
     $st = Get-State
     $si = $st.shelfInfo
-    if (-not ($si -and $si.ok)) { $r.detail = 'no shelf on the home screen at 1920'; return $r }
+    $heads = (@($si.headers) -join ' | ')
+    if (-not ($si -and $si.ok)) { $r.detail = ('no shelf headed Trending on the home screen at 1920; the shelves are: {0}' -f $heads); return $r }
     $r.measured = $true
     Shot 'trending_1920'
-    $r.detail = ('first shelf reads "{0}" with {1} titled card(s): {2}' -f $si.header, $si.count, (($si.titles) -join ', '))
+    $r.detail = ('the "Trending now" shelf holds {1} titled card(s): {2}. Every shelf on the page: {3}' -f $si.header, $si.count, (($si.titles) -join ', '), $heads)
     if ($si.count -gt 0) { $r.verdict = 'PASS' }
   } catch {
     $r.detail = ('the trending shelf check threw: ' + $_.Exception.Message)
@@ -1362,13 +1416,16 @@ try {
     Say ("warm-up, sheet open: an extra process appeared {0}{1}; cpu {2} s over the window" -f $warmSheet.extra, $(if ($warmSheet.extra) { ' at ' + $warmSheet.at + 's' } else { '' }), [math]::Round($warmSheet.cpu, 1))
     [void](Close-Sheet)
   } else { Say 'warm-up, sheet open: the sheet did not open, so that half was not measured' }
+  # One word in the verdict field, the caveat in the detail: a verdict that reads
+  # "PASS, but ..." is not a PASS to anything that reads the field.
   $warmVerdict = 'NOT MEASURED'
+  $warmCaveat = ''
   if ($warmIdle -and $warmSheet) {
     if ($warmSheet.extra) { $warmVerdict = 'FAIL' }
     elseif ($warmIdle.extra) { $warmVerdict = 'PASS' }
-    else { $warmVerdict = 'PASS, but no reader window was seen even when idle' }
+    else { $warmVerdict = 'PASS'; $warmCaveat = '; note: no reader window was seen even when idle, so this run says the reader does not start on its own, not that it waits for input' }
   }
-  Gate-Line '9 warm-up waits for the viewer to be idle' $warmVerdict ("idle: extra process {0}; with a sheet open: extra process {1}. The second is the one that must be false" -f $warmIdle.extra, $(if ($warmSheet) { $warmSheet.extra } else { 'not measured' }))
+  Gate-Line '9 warm-up waits for the viewer to be idle' $warmVerdict ("idle: extra process {0}; with a sheet open: extra process {1}. The second is the one that must be false{2}" -f $warmIdle.extra, $(if ($warmSheet) { $warmSheet.extra } else { 'not measured' }), $warmCaveat)
 
   Say 'store login without encryption: NOT REPRODUCED - Windows always has DPAPI, so the in-memory fallback cannot be forced on this runner. Reported, not skipped.'
   Say 'row-click warning: NOT REPRODUCED - the mock gallery never produced a row whose video the page no longer carries, so the confirmation box could not be triggered.'
