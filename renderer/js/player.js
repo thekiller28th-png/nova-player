@@ -803,6 +803,11 @@
         inner = complete ? '<div class="pk-state">No trailers</div>'
           : (stopped ? '<div class="pk-state">The list could not be read</div>' : '<div class="pk-state looking">Still looking</div>');
       }
+      /* One honest line instead of a column of empty season rows: the source
+         gave no per-video season data, so there is nothing to put in them. */
+      if (g && g.seasonsUnavailable) {
+        inner += '<div class="pk-note">Per-season lists were not available for this title</div>';
+      }
       /* A partial or failed read keeps its rows and says underneath that it is
          not the whole list, with the two honest ways forward. */
       const foot = (stopped || !complete)

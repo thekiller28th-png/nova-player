@@ -413,20 +413,31 @@ const GOT_PAGE = page([
     assert.strictEqual(isBigger({ info: { total: 3 }, nodes: [1, 2, 3] }, null), false);
   });
 
-  await ok('a show with a stated season count and nothing under any season is not finished', () => {
+  await ok('a show with no per-video season data drops the season rows and says so once', () => {
     /* The shape Breaking Bad came back in: a stated season count, and a list
        whose names carry no season number at all, so every video sits at the
-       show level and every season row has nothing to put in it. */
+       show level. That is not five empty seasons, it is a source that gave no
+       per-season data. */
     const p = page([
       n('vi1', 'Trailer', 'Breaking Bad Season Four', { id: 'tt0903747', type: 'tvSeries', name: 'Breaking Bad' }),
       n('vi2', 'Trailer', 'Breaking Bad Season Four Teaser', { id: 'tt0903747', type: 'tvSeries' }),
       n('vi3', 'Trailer', 'Breaking Bad: Season Four Trailer', { id: 'tt0903747', type: 'tvSeries' })
     ], 3, null);
     const r = buildGallery({ pages: [p], showTconst: 'tt0903747', complete: true, seasonCount: 5 });
-    assert.strictEqual(r.totals.complete, false);
-    const seasonRows = r.order.slice(1);
-    assert.strictEqual(seasonRows.length, 5);
-    assert.ok(seasonRows.every((s) => s.state === 'unknown'), JSON.stringify(seasonRows.map((s) => s.state)));
+    assert.strictEqual(r.seasonsUnavailable, true);
+    assert.strictEqual(r.order.length, 1);
+    assert.strictEqual(r.order[0].group, 'series');
+    assert.strictEqual(r.order[0].items.length, 3);
+  });
+
+  await ok('a show with one season populated keeps its season rows', () => {
+    const p = page([
+      n('vi1', 'Trailer', 'Official Series Trailer', { id: 'tt0903747', type: 'tvSeries', name: 'Breaking Bad' }),
+      n('vi2', 'Trailer', 'Season 1 Trailer', { id: 'tt0903747', type: 'tvSeries' })
+    ], 2, null);
+    const r = buildGallery({ pages: [p], showTconst: 'tt0903747', complete: true, seasonCount: 5 });
+    assert.strictEqual(r.seasonsUnavailable, false);
+    assert.strictEqual(r.order.length, 6);
   });
 
   await ok('a show with a video under a season is finished when the read finished', () => {
@@ -443,6 +454,20 @@ const GOT_PAGE = page([
     const r = buildGallery({ pages: [p], showTconst: 'tt1375666', complete: true });
     assert.strictEqual(r.totals.complete, true);
     assert.strictEqual(r.order[0].state || 'has', 'has');
+  });
+
+  await ok('a page with nothing after it that stops short of its own total is not complete', async () => {
+    const res = await paginate({ maxPages: 4, budgetMs: 5000, minSpacingMs: 0, sleep: async () => {},
+      fetchPage: async () => ({ edges: Array.from({ length: 24 }, (_, i) => ({ node: { id: 'vi' + i } })), nextCursor: null, total: 74 }) });
+    assert.strictEqual(res.stop, 'short');
+    assert.strictEqual(res.complete, false);
+  });
+
+  await ok('a page with nothing after it that reached its own total is complete', async () => {
+    const res = await paginate({ maxPages: 4, budgetMs: 5000, minSpacingMs: 0, sleep: async () => {},
+      fetchPage: async () => ({ edges: [1, 2, 3].map((i) => ({ node: { id: 'vi' + i } })), nextCursor: null, total: 3 }) });
+    assert.strictEqual(res.stop, 'complete');
+    assert.strictEqual(res.complete, true);
   });
 
   console.log(passed + ' passed, ' + failed + ' failed');

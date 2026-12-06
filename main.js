@@ -964,16 +964,24 @@ async function galleryFetchPage(showTconst, cursor) {
 async function walkGallery(showTconst, start) {
   const s = start || {};
   const nodes = Array.isArray(s.nodes) ? s.nodes.slice() : [];
+  const seen = new Set(nodes.map((n) => n && n.id).filter(Boolean));
   /* Paging needs a cursor the title page carried; without one there is nothing
-     to walk from and the first-page request is rejected as bad input. */
+     to walk from and the first-page request is rejected as bad input. The page
+     read for that cursor is the first page of the list, so its videos go into
+     the answer too: reading fifty videos for a cursor and then throwing them
+     away is how a walk over a three-video strip returned twenty-four of
+     seventy-four and called it finished. */
   if (!s.cursor) {
     try {
       const page = await readGalleryPage(showTconst);
       if (page.info && page.info.endCursor) s.cursor = page.info.endCursor;
+      for (const n of page.nodes) {
+        const id = n && n.id;
+        if (id && !seen.has(id)) { seen.add(id); nodes.push(n); }
+      }
     } catch (e) {}
   }
   if (!s.cursor) return { nodes: nodes, cursor: null, total: null, complete: false, stop: 'no-cursor' };
-  const seen = new Set(nodes.map((n) => n && n.id).filter(Boolean));
   const walked = await G.paginate({
     startCursor: s.cursor || null,
     maxPages: 8,
@@ -1029,13 +1037,30 @@ function scheduleGalleryRetry(showTconst) {
    list that is already useful after one. */
 /* Page one of the picker: the videogallery page's own payload, fifty videos and
    the cursor to page from. See lib/imdb.js galleryPropsFor for why the title
-   page's twelve-item strip is not this. */
+   page's twelve-item strip is not this.
+
+   The deadline is fitted to the read: twelve cold reads, one per title, first
+   read of a session (four films and four series), took 0.66 s to 3.75 s, and
+   the slowest read taken while a 5.6 s title page read was in flight took
+   4.6 s. Fifteen seconds is a ceiling above that worst case, not a wait: the
+   panel paints from the title page's strip while it runs. It is a ceiling, not
+   a fix: the short list was never the clock, it was a walk that called twenty
+   four of seventy four videos finished. */
+const GALLERY_READ_MS = 15000;
 async function readGalleryProps(tconst) {
-  try {
-    const pp = await imdb.galleryPropsFor(tconst, { deadlineMs: 9000 });
-    if (pp) return pp;
-  } catch (e) {}
-  return null;
+  const t0 = Date.now();
+  let pp = null;
+  try { pp = await imdb.galleryPropsFor(tconst, { deadlineMs: GALLERY_READ_MS }); } catch (e) { pp = null; }
+  /* One counts-only line per read: what a cold gallery page costs is a fact the
+     next person to touch this deadline needs, and it is not visible from a
+     panel that paints from the title page while it waits. */
+  const info = pp ? G.pageInfo(pp) : null;
+  const nodes = pp ? G.videoNodes(pp) : [];
+  console.log('[imdb] gallery tconst=' + String(tconst) + ' ms=' + (Date.now() - t0) +
+    ' status=' + (pp ? 'ok' : 'none') + ' videos=' + nodes.length +
+    ' total=' + (info && info.total != null ? info.total : '-') +
+    ' cursor=' + (info && info.endCursor ? 'yes' : 'no'));
+  return pp;
 }
 
 /* One gallery page, and the check that a page claiming to be the whole list is
@@ -1188,7 +1213,10 @@ ipcMain.handle('trailer:gallery', async (_e, req) => {
     return Object.assign(galleryAnswer(show, start.nodes, wasComplete, wasComplete ? 'complete' : 'error', extra),
       { cached: hit.usable === true, walkFailed: true });
   }
-  const complete = wasComplete || w.complete;
+  /* A walk is complete only when it also reached the total the source stated:
+     a cached "complete" and a cursorless page cannot outvote the count. */
+  const reachedTotal = w.total == null || w.nodes.length >= w.total;
+  const complete = (wasComplete || w.complete) && reachedTotal;
   const total = w.total != null ? w.total : (hit.usable ? hit.entry.total : null);
   if (!wasComplete) saveGallery(show, w.nodes, w.cursor, w.total, complete, complete ? 'complete' : w.stop);
   if (!complete) scheduleGalleryRetry(show);

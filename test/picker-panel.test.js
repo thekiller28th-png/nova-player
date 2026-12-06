@@ -95,6 +95,18 @@ check('a series keeps its season headers', heads(seriesHtml)[1] === 'Season 1' &
 check('a series with no trailers in a season still says so', states(seriesHtml).indexOf('No trailers') !== -1,
   states(seriesHtml).join(' / '));
 
+/* A series the source gave no per-video season data for: no season rows, one
+   line saying why. */
+const noSeasons = paint({ item: series, gallery: gallery({
+  seasonsUnavailable: true,
+  order: [{ group: 'series', items: [vid('v1', 'Series Trailer')], extras: [], hidden: 0 }]
+}) });
+check('a series with no per-season data keeps its show-level rows', heads(noSeasons).join(' / ') === 'Series' && rows(noSeasons) === 1,
+  heads(noSeasons).join(' / '));
+check('and says once that per-season lists were not available',
+  count(noSeasons, 'Per-season lists were not available for this title') === 1);
+check('and shows no season header at all', count(noSeasons, 'Season ') === 0);
+
 /* ------------------------------------------- a read that has stopped ----- */
 
 /* The gallery walked once and will not walk again: no more pages, and the
