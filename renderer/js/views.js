@@ -662,13 +662,7 @@
        sideways scroll with no visible end. The list is his own categories, in
        his own order, with All first, and nothing is grouped or renamed. */
     const curName = cur ? ((cats.find(c => String(c.id) === String(cur)) || {}).name || 'All') : 'All';
-    const dd = cfg.dropdown ? `<div class="cat-dd" data-dd="${name}">
-        <button class="dd-btn" aria-haspopup="listbox" aria-expanded="false" title="Category"><span class="dd-label">${esc(curName)}</span>${ICONS.chevD || ICONS.chevR}</button>
-        <div class="dd-list" role="listbox" hidden>
-          <button class="dd-opt ${cur ? '' : 'on'}" role="option" data-cat="${name}:">All</button>
-          ${cats.map(c => `<button class="dd-opt ${String(cur) === String(c.id) ? 'on' : ''}" role="option" data-cat="${name}:${esc(c.id)}">${esc(c.name)}</button>`).join('')}
-        </div>
-      </div>` : '';
+    const dd = cfg.dropdown ? `<span class="dd cat-dd" data-dd-cat="${name}"></span>` : '';
     const chips = cfg.dropdown ? '' : `<div class="chips"><button class="chip-btn ${cur ? '' : 'on'}" data-cat="${name}:">All</button>${cats.map(c => `<button class="chip-btn ${String(cur) === String(c.id) ? 'on' : ''}" data-cat="${name}:${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>`;
     v.innerHTML = `
       <div class="page-head"><div><div class="title-row"><h1>${esc(cfg.title)}</h1>${dd}</div><div class="sub">${filtered.length.toLocaleString()} ${filtered.length === 1 ? cfg.unit.replace(/s$/, '') : cfg.unit}${cur ? ' in this category' : ' on your server'}</div></div>
@@ -676,6 +670,16 @@
       ${chips}
       <div id="${name}-body">${items.length ? '' : emptyState('Nothing here yet', 'Pick another category, or your provider has none in this one.')}</div>`;
     renderGrid(name, filtered, cfg);
+    /* the category list is his own, in his own order, All first, with the
+       8-row cap and the end fades the component already has */
+    const ddHost = v.querySelector('.cat-dd');
+    if (ddHost && window.DD) {
+      DD.mount(ddHost, {
+        value: cur || '',
+        options: [{ v: '', label: 'All' }].concat(cats.map((c) => ({ v: String(c.id), label: c.name }))),
+        onPick: (val) => { App.filters[name] = val; Views.listScreen(name, cfg); }
+      });
+    }
   }
   /* Grids and the channel wall are windowed: only the rows on screen exist.
      At 32,000 films that is ~30 cards in the document, not 32,000. */
@@ -1135,12 +1139,7 @@
             <div class="cast" id="cast-row"></div>
             <div class="episodes">
               <div class="ep-head"><h2>Episodes</h2>
-                <div class="cat-dd" data-dd="season">
-                  <button class="dd-btn" aria-haspopup="listbox" aria-expanded="false" title="Season"><span class="dd-label">Season ${esc(String(first.number || 1))}</span>${ICONS.chevD || ICONS.chevR}</button>
-                  <div class="dd-list" role="listbox" hidden>
-                    ${seasons.map((s2, i) => `<button class="dd-opt ${i === 0 ? 'on' : ''}" role="option" data-season="${esc(String(s2.number))}">Season ${esc(String(s2.number))}</button>`).join('')}
-                  </div>
-                </div>
+                <span class="dd cat-dd" data-dd-season></span>
               </div>
               <div id="ep-list">${episodesHtml(first, info.name, item.art)}</div>
             </div>
@@ -1151,15 +1150,17 @@
       drawLogo(host.querySelector('.detail-head h1'), item, 'sheet');
       loadCast(host, item, info);
       loadMore(host, item, info);
-      $$('.dd-opt[data-season]', host).forEach(b => b.addEventListener('click', () => {
-        const dd = b.closest('.cat-dd');
-        const s = seasons.find(x => String(x.number) === b.dataset.season);
-        const lab = dd.querySelector('.dd-label');
-        if (lab) lab.textContent = 'Season ' + b.dataset.season;
-        dd.querySelectorAll('.dd-opt').forEach((o) => o.classList.remove('on'));
-        b.classList.add('on');
-        $('#ep-list', host).innerHTML = episodesHtml(s || { episodes: [] }, info.name, item.art);
-      }));
+      const seasonDd = host.querySelector('[data-dd-season]');
+      if (seasonDd && window.DD && seasons.length) {
+        DD.mount(seasonDd, {
+          value: String(first.number || 1),
+          options: seasons.map((s2) => ({ v: String(s2.number), label: 'Season ' + String(s2.number) })),
+          onPick: (v) => {
+            const s2 = seasons.find((x) => String(x.number) === v);
+            $('#ep-list', host).innerHTML = episodesHtml(s2 || { episodes: [] }, info.name, item.art);
+          }
+        });
+      }
     }
   };
 

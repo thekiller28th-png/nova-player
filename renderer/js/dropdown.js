@@ -90,7 +90,12 @@
       /* only a control that is actually on screen flips: one below the fold is
          reached by scrolling, and growing downward there is correct */
       const inView = r.bottom <= window.innerHeight + 1 && r.top >= 0;
-      state.up = inView && (window.innerHeight - r.bottom) < (fullH() - CLOSED_H + 12) && r.top > (fullH() - CLOSED_H);
+      /* A container anchored to the bottom of the window already grows upward
+         as the element gets taller, so shifting it as well would move it twice.
+         Only a control in normal flow needs the shift. */
+      const par = host.offsetParent ? getComputedStyle(host.offsetParent) : null;
+      const bottomAnchored = !!(par && par.position === 'fixed' && par.bottom !== 'auto');
+      state.up = !bottomAnchored && inView && (window.innerHeight - r.bottom) < (fullH() - CLOSED_H + 12) && r.top > (fullH() - CLOSED_H);
       host.classList.toggle('up', state.up);
       host.classList.add('is-open');
       head.setAttribute('aria-expanded', 'true');

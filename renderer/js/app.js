@@ -394,24 +394,6 @@
       return;
     }
 
-    /* Category dropdown: the button toggles it, an option selects it, and any
-       click outside closes it. Selection itself runs through the same data-cat
-       path the chips used, so the grid filter is unchanged. */
-    const ddBtn = e.target.closest('.dd-btn');
-    if (ddBtn) {
-      const dd = ddBtn.parentNode;
-      const wasOpen = dd.classList.contains('open');
-      closeDropdowns();
-      if (!wasOpen) {
-        dd.classList.add('open');
-        ddBtn.setAttribute('aria-expanded', 'true');
-        dd.querySelector('.dd-list').hidden = false;
-        markActive(dd);
-      }
-      return;
-    }
-    if (!e.target.closest('.cat-dd')) closeDropdowns();
-
     const catBtn = e.target.closest('[data-cat]');
     if (catBtn) {
       const [name, id] = catBtn.dataset.cat.split(':');
@@ -802,63 +784,9 @@
     }).observe(document.body, { childList: true, subtree: true });
   });
 
-  /* ---------- category dropdown ---------- */
-  function closeDropdowns() {
-    $$('.cat-dd.open').forEach((dd) => {
-      dd.classList.remove('open');
-      const b = dd.querySelector('.dd-btn');
-      if (b) b.setAttribute('aria-expanded', 'false');
-      const l = dd.querySelector('.dd-list');
-      if (l) l.hidden = true;
-      dd.querySelectorAll('.dd-opt.act').forEach((x) => x.classList.remove('act'));
-    });
-  }
-  /* Keyboard: the option that Enter would take is the one visibly marked. */
-  function markActive(dd, dir) {
-    const opts = Array.from(dd.querySelectorAll('.dd-opt'));
-    if (!opts.length) return;
-    let i = opts.findIndex((o) => o.classList.contains('act'));
-    if (i < 0) i = Math.max(0, opts.findIndex((o) => o.classList.contains('on')));
-    else if (dir) i = Math.min(opts.length - 1, Math.max(0, i + dir));
-    opts.forEach((o) => o.classList.remove('act'));
-    opts[i].classList.add('act');
-    try { opts[i].scrollIntoView({ block: 'nearest' }); } catch (e) {}
-  }
-  document.addEventListener('keydown', (e) => {
-    const open = document.querySelector('.cat-dd.open');
-    const btn = e.target.closest && e.target.closest('.dd-btn');
-    /* Enter or Space on the closed button opens the list, as a menu button. */
-    if (btn && !open && (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown')) {
-      e.preventDefault();
-      closeDropdowns();
-      const dd = btn.parentNode;
-      dd.classList.add('open');
-      btn.setAttribute('aria-expanded', 'true');
-      dd.querySelector('.dd-list').hidden = false;
-      markActive(dd);
-      return;
-    }
-    if (!open) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      const b = open.querySelector('.dd-btn');
-      closeDropdowns();
-      if (b) b.focus();
-      return;
-    }
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      markActive(open, e.key === 'ArrowDown' ? 1 : -1);
-      return;
-    }
-    if (e.key === 'Enter' || e.key === ' ') {
-      const act = open.querySelector('.dd-opt.act');
-      if (!act) return;
-      e.preventDefault();
-      act.click();
-    }
-  });
-
+  /* The category and season pickers are the same dropdown component as the
+     Settings controls (js/dropdown.js): it owns its own open/close, its own
+     keyboard handling and its own traveller, so nothing here has to. */
   let hoverTimer = null, hoverEl = null;
   document.addEventListener('mouseover', (e) => {
     const card = e.target.closest && e.target.closest('.poster, .chan-card, .t10-card');
