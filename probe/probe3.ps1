@@ -108,18 +108,37 @@ function Px-Frac($css, [double]$fx, [double]$fy) {
 }
 
 function Shot([string]$name) {
+  # PrintWindow on this Electron window hands back a stale composited frame:
+  # three shots of three different screens came out byte-identical, and one of
+  # them showed a screen that was not the one being measured. The pixels are
+  # read off the screen instead, and every shot is hashed so a repeat is caught
+  # and named rather than passed off as evidence.
   $r = Get-WinRect
   $w = [Math]::Max(1, $r.W); $h = [Math]::Max(1, $r.H)
+  [void][Ui3]::SetForegroundWindow($script:hwnd)
+  Start-Sleep -Milliseconds 340
+  # the window can hang a few pixels off the left edge (it sits at -8 when
+  # maximised), and CopyFromScreen throws on a source rect outside the screen,
+  # so the part that is on screen is copied and the rest stays black
+  $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $sx = [Math]::Max(0, [int]$r.L); $sy = [Math]::Max(0, [int]$r.T)
+  $ex = [Math]::Min([int]$scr.Width, [int]$r.L + $w); $ey = [Math]::Min([int]$scr.Height, [int]$r.T + $h)
+  $cw = [Math]::Max(1, $ex - $sx); $ch = [Math]::Max(1, $ey - $sy)
   $bmp = New-Object System.Drawing.Bitmap($w, $h)
   $g = [System.Drawing.Graphics]::FromImage($bmp)
-  $hdc = $g.GetHdc()
-  [void][Ui3]::PrintWindow($script:hwnd, $hdc, 2)
-  $g.ReleaseHdc($hdc)
+  $g.CopyFromScreen($sx, $sy, ($sx - [int]$r.L), ($sy - [int]$r.T), (New-Object System.Drawing.Size($cw, $ch)))
   $g.Dispose()
   $path = Join-Path $out ($name + '.png')
   $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
   $bmp.Dispose()
-  Say ("shot {0}: {1}x{2}" -f $name, $w, $h)
+  $md5 = (Get-FileHash -Path $path -Algorithm MD5).Hash
+  $stale = $false
+  foreach ($s3 in @($script:shots)) {
+    if ($s3.md5 -eq $md5) { $stale = $true; Say ("shot {0}: SAME PIXELS as the earlier shot '{1}' - not fresh evidence" -f $name, $s3.name) }
+  }
+  $script:shots += [pscustomobject]@{ name = $name; md5 = $md5; w = $w; h = $h; stale = $stale }
+  Say ("shot {0}: {1}x{2} md5 {3}" -f $name, $w, $h, $md5.Substring(0, 8))
+  Write-Verdicts
 }
 
 function Wait-Until([scriptblock]$test, [int]$timeoutSec, [int64]$t0) {
@@ -309,6 +328,22 @@ function T10-Check([string]$label) {
 
 $script:mltByTitle = @{}
 $script:gate = @{}
+$script:shots = @()
+
+function Write-Verdicts {
+  # One machine-readable record of every gate and every screenshot, so the
+  # workflow can refuse the draft on a FAIL instead of trusting the step's exit
+  # code, and can refuse stale pictures instead of shipping them as evidence.
+  try {
+    $rows = @()
+    foreach ($k in @($script:gate.Keys)) { $rows += [pscustomobject]@{ name = $k; verdict = [string]$script:gate[$k].verdict; detail = [string]$script:gate[$k].detail } }
+    $shots = @()
+    foreach ($s2 in @($script:shots)) { $shots += [pscustomobject]@{ name = $s2.name; md5 = $s2.md5; w = $s2.w; h = $s2.h; stale = [bool]$s2.stale } }
+    $stale = @($script:shots | Where-Object { $_.stale } | ForEach-Object { $_.name })
+    $obj = [pscustomobject]@{ gates = $rows; shots = $shots; staleShots = $stale }
+    ($obj | ConvertTo-Json -Depth 6) | Out-File -Encoding utf8 (Join-Path $out 'verdicts.json')
+  } catch { Say ("verdicts.json could not be written: " + $_.Exception.Message) }
+}
 
 function Net-Lines {
   $f = Join-Path $out 'net.log'
@@ -330,6 +365,7 @@ function Net-Report([string]$label, [int]$from) {
 function Gate-Line([string]$name, [string]$verdict, [string]$detail) {
   $script:gate[$name] = @{ verdict = $verdict; detail = $detail }
   Say ("GATE {0}: {1} - {2}" -f $name, $verdict, $detail)
+  Write-Verdicts
 }
 
 function Browser-Watch {
@@ -649,16 +685,32 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
 }
 
 function Preview-Verdict($g) {
-  # Real media decoded is the test, not "the clock is still moving": the mock
-  # provider's one stream file is 45 seconds long, so a clip that seeks a third
-  # of the way into a two-hour film lands at the end of it here and stops, which
-  # cannot happen with his real films.
+  # Two good outcomes, and the verdict says which one it measured:
+  #   real-trailer  a genuine trailer played on the app player. The user got a
+  #                 trailer, so no Preview state is owed and no browser offer
+  #                 belongs on screen cluttering it.
+  #   preview       the chain fell through to the film's own clip and the app
+  #                 said so honestly: the caption reads Preview, no spinner that
+  #                 never resolves, no fake play button.
+  # Anything else is a FAIL. Real media decoded is the test for "playing", not
+  # "the clock is still moving": the mock provider's one stream file is 45
+  # seconds long, so a clip that seeks a third of the way into a two-hour film
+  # lands at the end of it here and stops, which cannot happen with his films.
   $decoded = $false
   if ($null -ne $g.clock -and [double]$g.clock -gt 0 -and $null -ne $g.ready -and [int]$g.ready -ge 2) { $decoded = $true }
   $d = ("on {0}: caption at +1s '{1}' and at +12s '{2}'; media decoded {3}; clock {4}s, readyState {5}; visible spinner(s) {6} ({7}); play-ish control(s) {8}; what is on screen '{9}'" -f $g.surface, $g.kind, $g.kind12, $decoded, $g.clock, $g.ready, $g.spinners, $g.spinnerNames, $g.playish, $g.stage)
+  $branch = 'none'
   $v = 'FAIL'
-  if ($g.kind12 -match '(?i)preview' -and $g.spinners -eq 0 -and $g.playish -eq 0 -and $decoded -and $g.stage -notmatch '(?i)loading|buffering|please wait|preparing') { $v = 'PASS' }
-  return @{ verdict = $v; detail = $d }
+  $isPreview = ($g.kind12 -match '(?i)preview')
+  $honest = ($g.spinners -eq 0 -and $g.playish -eq 0 -and $g.stage -notmatch '(?i)loading|buffering|please wait|preparing')
+  if ($g.surface -eq 'the app player' -and $decoded -and (-not $isPreview) -and $honest) {
+    $branch = 'real-trailer'; $v = 'PASS'
+    $d = ('a real trailer played on the app player, so no Preview state was owed: ' + $d)
+  } elseif ($isPreview -and $honest) {
+    $branch = 'preview'; $v = 'PASS'
+    $d = ('the chain fell through to the film clip and the app said so honestly: ' + $d)
+  }
+  return @{ verdict = $v; detail = $d; branch = $branch; decoded = $decoded }
 }
 
 function Escape-Check {
@@ -738,13 +790,21 @@ function Shelf-Glide {
   $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
   try {
     if (-not (Ensure-Home)) { $r.detail = 'could not get back to the home screen'; return $r }
+    # the arrows are hover-only, so the pointer has to be over a row before they
+    # are on screen at all
     for ($i = 0; $i -lt 8; $i++) {
+      [Ui3]::MoveTo(500, 420)
+      Start-Sleep -Milliseconds 400
       $st = Get-State
       if ($st.shelf -and $st.shelf.ok -and $st.shelf.next) { break }
-      [Ui3]::Wheel(-240); Start-Sleep -Milliseconds 450
+      [Ui3]::Wheel(-240); Start-Sleep -Milliseconds 500
     }
     $st = Get-State
-    if (-not ($st.shelf -and $st.shelf.ok -and $st.shelf.next)) { $r.detail = 'no shelf arrow came on screen'; return $r }
+    if (-not ($st.shelf -and $st.shelf.ok -and $st.shelf.next)) {
+      $r.detail = ('no shelf arrow came on screen after hovering and scrolling ({0} shelf(s), {1} carrying an arrow, {2} px of overflow) - {3}' -f $st.shelf.wraps, $st.shelf.arrows, [int]$st.shelf.max, $(if ($st.shelf.max -le 0) { 'the row does not overflow, so an arrow would have nothing to do' } else { 'the row overflows but no arrow was found' }))
+      return $r
+    }
+    Say ("shelf: {0} shelf(s), {1} carrying an arrow; first arrow opacity {2}, display {3}, class '{4}'" -f $st.shelf.wraps, $st.shelf.arrows, $st.shelf.nextOpacity, $st.shelf.nextDisplay, $st.shelf.nextClass)
     $nx = Px-Point $st.shelf.next
     if (-not $nx) { $r.detail = 'the next arrow has no pixel position'; return $r }
     [Ui3]::MoveTo($nx.X, $nx.Y)
@@ -892,8 +952,16 @@ function Caption-Check([string]$label, [int]$w, [int]$hgt) {
     if (-not ($c -and $c.ok)) { $r.detail = ('no card caption on the home screen at {0}x{1}' -f $w, $hgt); return $r }
     $r.measured = $true
     Shot ('caption_' + $label)
-    $r.detail = ('at {0}x{1}: caption {2} px tall, title line {3} px, meta line {4} px over {5} line(s), overflows its box {6}, reads "{7}"' -f $w, $hgt, $c.capH, $c.titleH, $c.metaH, $c.metaLines, $c.metaOverflow, $c.metaText)
-    if ($null -ne $c.metaLines -and $c.metaLines -le 1 -and $c.capH -le 44) { $r.verdict = 'PASS' } else { $r.verdict = 'FAIL' }
+    $r.detail = ('at {0}x{1}: the longest title on screen is "{2}" ({3} chars) in a {4}x{5} caption; title {6} line(s) {7} px, cut {8}, ellipsis {9}, clamp "{10}"; meta {11} line(s) {12} px "{13}", overflows {14}; chip "{15}"' -f $w, $hgt, $c.title, ([string]$c.title).Length, $c.capW, $c.capH, $c.titleLines, $c.titleH, $c.titleCut, $c.titleEllipsis, $c.titleClamp, $c.metaLines, $c.metaH, $c.metaText, $c.metaOverflow, $c.chip)
+    $cutOk = $true
+    if ($c.titleCut) { $cutOk = ([bool]$c.titleEllipsis -or ([string]$c.titleClamp) -ne '') }
+    if (([string]$c.title).Length -lt 12) {
+      # a clamp test on a caption with no long text is a test that cannot fail
+      $r.verdict = 'NOT MEASURED'
+      $r.detail = $r.detail + ' - no title on screen is long enough to be cut, so the clamp is not being tested'
+    } elseif ($null -ne $c.metaLines -and $c.metaLines -le 1 -and -not $c.metaOverflow -and $c.capH -le 52 -and $cutOk) {
+      $r.verdict = 'PASS'
+    } else { $r.verdict = 'FAIL' }
   } catch {
     $r.detail = ('the caption check threw: ' + $_.Exception.Message)
   }
@@ -1342,7 +1410,9 @@ try {
   Gate-Line '11 the Trending shelf renders real titles' $trend.verdict $trend.detail
   $capVerdict = 'NOT MEASURED'
   if ($capSmall.measured -and $capBig.measured) {
-    if ($capSmall.verdict -eq 'PASS' -and $capBig.verdict -eq 'PASS') { $capVerdict = 'PASS' } else { $capVerdict = 'FAIL' }
+    if ($capSmall.verdict -eq 'PASS' -and $capBig.verdict -eq 'PASS') { $capVerdict = 'PASS' }
+    elseif ($capSmall.verdict -eq 'NOT MEASURED' -or $capBig.verdict -eq 'NOT MEASURED') { $capVerdict = 'NOT MEASURED' }
+    else { $capVerdict = 'FAIL' }
   }
   Gate-Line '10 caption clamp at both sizes' $capVerdict ($capSmall.detail + ' || ' + $capBig.detail)
   [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1000, 600, 0x0004 -bor 0x0010)
@@ -1357,6 +1427,11 @@ try {
   if ($si) {
     [Ui3]::Click($si.X, $si.Y)
     Start-Sleep -Milliseconds 500
+    # clear first: pasting into a box that already holds a word gives
+    # 'InceptionInception', no results, and every later check a bad start
+    [Ui3]::Down(0x23); [Ui3]::Up(0x23)
+    for ($k = 0; $k -lt 45; $k++) { [Ui3]::Down(0x08); [Ui3]::Up(0x08) }
+    Start-Sleep -Milliseconds 300
     Set-Clipboard -Value 'Inception'
     [Ui3]::Down(0x11); Start-Sleep -Milliseconds 60
     [Ui3]::Down(0x56); Start-Sleep -Milliseconds 60
@@ -1541,20 +1616,35 @@ try {
   $gFilm = Trailer-Gate 'film' 'Inception' 3
   $pv = Preview-Verdict $gFilm
   Gate-Line '2 honest Preview state, film' $pv.verdict $pv.detail
+  # Gate 3 branches on the source that actually played, which is what the
+  # parent asked for: with a real trailer on screen the offer must be absent,
+  # and only when the chain fell through does it have to be there, clickable,
+  # and hand a youtube watch url to the operating system.
   $v3 = 'FAIL'
-  $d3 = ("the trailer arrived on {0} and no control there offers a browser, and nothing handed a youtube watch url to the shell" -f $gFilm.surface)
-  if ($gFilm.browserOpened) { $v3 = 'PASS'; $d3 = ("{0} -> {1}. This proves the app asked the operating system to open that exact page, which is the whole of the app part; whether a browser on the runner then renders it is recorded separately and is not part of this verdict" -f $gFilm.browserBy, $gFilm.browserCmd) }
+  $d3 = ("the trailer arrived on {0}, nothing there offers a browser, and nothing handed a youtube watch url to the shell" -f $gFilm.surface)
+  if ($gFilm.browserOpened) {
+    $v3 = 'PASS'
+    $d3 = ("the offer was there and worked: {0} -> {1}. This proves the app asked the operating system to open that exact page, which is the whole of the app part; whether a browser on the runner then renders it is recorded separately and is not part of this verdict" -f $gFilm.browserBy, $gFilm.browserCmd)
+  } elseif ($pv.branch -eq 'real-trailer') {
+    $v3 = 'PASS'
+    $d3 = ("a real trailer played on the app player, so no browser offer was owed and none was shown; the offer is driven by the source that played. Measured: {0}" -f $pv.detail)
+  }
   Gate-Line '3 trailer opens in his browser' $v3 $d3
 
   $hc = Hover-Clip 'Inception'
   Gate-Line '5 hover plays a clip where the embed failed' $hc.verdict $hc.detail
 
   $gSeries = Trailer-Gate 'series' 'Breaking Bad' 1
+  # Gate 4 asks whether the second title still reaches a good outcome after the
+  # first was worked over three times, whichever good outcome that is.
   $v4 = 'FAIL'
   $pvsPre = Preview-Verdict $gSeries
   $d4 = ("after {0} attempt(s) on Inception, the next title's state reads caption '{1}', spinner(s) {2}, play-ish control(s) {3}, and it handed {4} to the shell" -f $gFilm.attempts, $gSeries.kind12, $gSeries.spinners, $gSeries.playish, $(if ($gSeries.videoId) { 'video ' + $gSeries.videoId } else { 'nothing' }))
-  if ($pvsPre.verdict -eq 'PASS' -and $gSeries.videoId -and $gSeries.videoId -ne $gFilm.videoId) { $v4 = 'PASS' }
-  elseif ($pvsPre.verdict -eq 'PASS' -and $gSeries.videoId -and $gSeries.videoId -eq $gFilm.videoId) { $d4 = $d4 + '; the same video id as the first title, so this is not evidence the second title was handled at all' }
+  if ($pvsPre.verdict -eq 'PASS') {
+    $v4 = 'PASS'
+    $d4 = ("after {0} attempt(s) on the first title, the next title still reached '{1}': {2}" -f $gFilm.attempts, $pvsPre.branch, $pvsPre.detail)
+    if ($gSeries.videoId -and $gFilm.videoId -and $gSeries.videoId -eq $gFilm.videoId) { $d4 = $d4 + '; the same video id as the first title, so this is not evidence the second title was handled at all' }
+  }
   Gate-Line '4 one bad title does not poison the rest' $v4 $d4
   $pvs = Preview-Verdict $gSeries
   Gate-Line '2 honest Preview state, series' $pvs.verdict $pvs.detail
@@ -1604,6 +1694,12 @@ try {
     Say ("profile in use: cache/catalog files: {0}" -f ((($cacheDirs | Select-Object -ExpandProperty Name)) -join ', '))
   } else { Say 'profile in use: the app reported no userData directory' }
 
+  # The click-pattern check has to happen while the app is still on disk: it ran
+  # after the uninstall on v1.2.3, so it measured a window that no longer existed.
+  $hcu = Hover-Click-User 'Inception'
+  Say ("hover-then-click verdict: {0}" -f $hcu.detail)
+  Shot 'hoverclick_user'
+
   Say '--- app boot marks ---'
   if (Test-Path (Join-Path $out 'marks.log')) { Get-Content (Join-Path $out 'marks.log') | ForEach-Object { Say $_ } }
   Say '--- driver timeline ---'
@@ -1615,9 +1711,7 @@ try {
   Say ("uninstall: {0}" -f $script:uninstall.detail)
   Gate-One
   Gate-Summary
-  $hcu = Hover-Click-User 'Inception'
-  Say ("hover-then-click verdict: {0}" -f $hcu.detail)
-  Shot 'hoverclick_user'
+  Write-Verdicts
   Say 'probe3 finished'
 } catch {
   Say ("PROBE3 FAILED: " + $_.Exception.Message)

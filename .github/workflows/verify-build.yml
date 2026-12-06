@@ -198,6 +198,46 @@ jobs:
             "installed key file: MISSING at $res" | Out-File -Append -Encoding utf8 (Join-Path $dst 'results.txt')
           }
 
+      # Evidence only. The installer itself never travels as an artifact: on a
+      # public repo an artifact is reachable by anyone with read access, and this
+      # one carries the TMDB key. It goes to a draft release instead. The upload
+      # happens before the gate check so the screenshots survive a refused run.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          retention-days: 1
+          name: verify-build
+          path: |
+            out3/**
+          if-no-files-found: warn
+
+      # The gate is the verdicts, not the exit code of the probe. A run that
+      # finished without throwing is not a run that passed: on v1.2.3 the probe
+      # exited 0 with six FAIL lines in it and the draft was attached anyway.
+      # Nothing reaches a release unless every gate reads PASS.
+      - name: Refuse unless every gate passed
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = Join-Path $env:GITHUB_WORKSPACE 'out3\verdicts.json'
+          if (-not (Test-Path $v)) { throw "there is no verdicts.json, so nothing was measured and nothing may be attached" }
+          $o = Get-Content $v -Raw | ConvertFrom-Json
+          $gates = @($o.gates)
+          Write-Output "gate verdicts recorded: $($gates.Count)"
+          foreach ($g in $gates) { Write-Output ("  {0}: {1}" -f $g.name, $g.verdict) }
+          $bad = @($gates | Where-Object { [string]$_.verdict -ne 'PASS' })
+          $missing = @()
+          for ($n = 1; $n -le 11; $n++) {
+            if (@($gates | Where-Object { [string]$_.name -match ('^' + $n + '\s') }).Count -eq 0) { $missing += $n }
+          }
+          $stale = @($o.staleShots)
+          Write-Output ("not passing: {0}; gates never measured: {1}; stale screenshots: {2}" -f $bad.Count, ($missing -join ', '), ($stale -join ', '))
+          if ($bad.Count -gt 0) { throw ("the gate did not pass: " + (($bad | ForEach-Object { $_.name + ' = ' + $_.verdict }) -join '; ')) }
+          if ($missing.Count -gt 0) { throw ("these gates were never measured: " + ($missing -join ', ') + ", and an unmeasured gate is not a passed gate") }
+          if ($stale.Count -gt 0) { throw ("these screenshots repeat an earlier shot's pixels: " + ($stale -join ', ') + ", so the pictures in this run are not evidence") }
+          Write-Output 'every gate passed and every screenshot is fresh; the draft may be written'
+
       # The build reaches us through a DRAFT release, never a published one and
       # never an artifact. Drafts are invisible to everyone without write access,
       # so the key-bearing installer stays inside our own house.
@@ -239,14 +279,3 @@ jobs:
           "draft release $tag holds: $($names -join ', '); page $($rel2.html_url); drafts are visible only to people with write access" | Out-File -Append -Encoding utf8 (Join-Path $env:GITHUB_WORKSPACE 'out3\results.txt')
           Write-Output "draft release: $($rel2.html_url) holding $($names -join ', ')"
 
-      # Evidence only. The installer itself never travels as an artifact: on a
-      # public repo an artifact is reachable by anyone with read access, and this
-      # one carries the TMDB key. It goes to a draft release instead.
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          retention-days: 1
-          name: verify-build
-          path: |
-            out3/**
-          if-no-files-found: warn

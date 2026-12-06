@@ -138,8 +138,14 @@ const PROBE = `(() => {
         ctrls.push({ text: lab(e), cls: String(e.className || '').slice(0, 50), rect: box(e) });
       }
       const spins = [];
-      for (const e of w.querySelectorAll('[class*=spin], [class*=load], [class*=skel], [class*=buf], [class*=wait], progress')) {
+      for (const e of w.querySelectorAll('[class*=spin], [class*=load], [class*=skel], [class*=wait], [class*=buffer], [role=progressbar], progress')) {
         if (!vis(e)) continue;
+        const b2 = e.getBoundingClientRect();
+        const cs3 = getComputedStyle(e);
+        const round = (parseFloat(cs3.borderTopLeftRadius) || 0) >= Math.min(b2.width, b2.height) * 0.4;
+        const anim = cs3.animationName && cs3.animationName !== 'none';
+        if (!round && !anim) continue;
+        if (b2.width > Math.max(120, (stage ? stage.getBoundingClientRect().width : 900) * 0.2)) continue;
         spins.push({ cls: String(e.className || '').slice(0, 50), text: lab(e) });
       }
       const plays = [];
@@ -266,9 +272,21 @@ const PROBE = `(() => {
       for (const e of host.querySelectorAll('button, [role=button], [class*=btn]')) {
         if (vis(e)) ctrls.push({ text: lab(e), cls: String(e.className || '').slice(0, 50) });
       }
+      /* A buffering ring, not a buffered-range bar. [class*=buf] on its own
+         matches the thin bar that shows how much is buffered, which is on
+         screen the whole time a film plays; counting that as a spinner is how a
+         playing trailer got called a hang. A spinner is round or animated and
+         small next to the picture. */
       const spins = [];
-      for (const e of host.querySelectorAll('[class*=spin], [class*=load], [class*=buf], [class*=wait], progress')) {
-        if (vis(e)) spins.push({ cls: String(e.className || '').slice(0, 50), text: lab(e) });
+      for (const e of host.querySelectorAll('[class*=spin], [class*=load], [class*=skel], [class*=wait], [class*=buffer], [role=progressbar], progress')) {
+        if (!vis(e)) continue;
+        const b = e.getBoundingClientRect();
+        const cs2 = getComputedStyle(e);
+        const round = (parseFloat(cs2.borderTopLeftRadius) || 0) >= Math.min(b.width, b.height) * 0.4;
+        const anim = cs2.animationName && cs2.animationName !== 'none';
+        if (!round && !anim) continue;
+        if (b.width > Math.max(120, host.getBoundingClientRect().width * 0.2)) continue;
+        spins.push({ cls: String(e.className || '').slice(0, 50), text: lab(e) });
       }
       const sub = document.querySelector('#pl-sub2');
       const ttl = document.querySelector('.pl-title b');
@@ -332,21 +350,33 @@ const PROBE = `(() => {
     })(),
     /* The shelf's own scroll position, so the probe can measure a glide's
        curve and whether a press on the arrow interrupts it. */
+    /* Every shelf, not only the first one: the arrow lives on whichever row is
+       long enough to overflow, and reading only the first wrap reported "no
+       arrow on screen" while later rows had one. Opacity comes back too, so a
+       hover-only arrow can be told from a missing one. */
     shelf: (() => {
-      const wrap = document.querySelector('.shelf-wrap') || document.querySelector('.shelf');
-      if (!wrap) return { ok: false };
-      const row = wrap.querySelector('.row');
-      const nx = wrap.querySelector('.shelf-arrow-next');
-      const pv = wrap.querySelector('.shelf-arrow-prev');
       const rr = (e) => { if (!e) return null; const b = e.getBoundingClientRect();
         if (!b.width || !b.height) return null; return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; };
+      const wraps = [...document.querySelectorAll('.shelf-wrap, .shelf')];
+      const withArrow = [];
+      for (const w of wraps) {
+        const nx = w.querySelector('.shelf-arrow-next');
+        if (!nx) continue;
+        withArrow.push({ w: w, nx: nx, pv: w.querySelector('.shelf-arrow-prev') });
+      }
+      const pick = withArrow.find((x) => !x.nx.classList.contains('is-off') && rr(x.nx)) || withArrow[0] || null;
+      if (!pick) return { ok: false, wraps: wraps.length, arrows: withArrow.length };
+      const row = pick.w.querySelector('.row');
+      const cs = getComputedStyle(pick.nx);
       return { ok: true,
+        wraps: wraps.length, arrows: withArrow.length,
         left: row ? Math.round(row.scrollLeft) : -1,
         max: row ? Math.round(row.scrollWidth - row.clientWidth) : -1,
-        next: rr(nx), prev: rr(pv),
-        nextOff: !!(nx && nx.classList.contains('is-off')),
-        prevOff: !!(pv && pv.classList.contains('is-off')),
-        nextClass: nx ? String(nx.className).slice(0, 60) : '' };
+        next: rr(pick.nx), prev: rr(pick.pv),
+        nextOff: pick.nx.classList.contains('is-off'),
+        prevOff: !!(pick.pv && pick.pv.classList.contains('is-off')),
+        nextOpacity: Number(cs.opacity), nextDisplay: cs.display,
+        nextClass: String(pick.nx.className).slice(0, 60) };
     })(),
     /* The first shelf's own header and the titles in it, so a populated
        snapshot can be told from a shelf that renders nothing. */
@@ -374,21 +404,41 @@ const PROBE = `(() => {
     })(),
     /* The card caption: how tall it is, how many lines the meta line takes and
        whether it overflows its own box, which is what the clamp is for. */
+    /* The caption on the card with the longest title on screen, because a clamp
+       test on a caption with no text cannot fail. It reports the words it
+       measured, whether the title was actually cut, and whether the cut is an
+       ellipsis, so the verdict can be checked against the pixels. */
     caption: (() => {
-      const cap = document.querySelector('#view-home .poster .poster-cap') || document.querySelector('.poster .poster-cap');
-      if (!cap) return { ok: false };
+      const caps = [...document.querySelectorAll('#view-home .poster .poster-cap, .poster .poster-cap')];
+      if (!caps.length) return { ok: false };
+      let best = null, bestLen = -1;
+      for (const c of caps) {
+        const b = c.querySelector('b');
+        const t = b ? String(b.textContent || '').trim() : '';
+        if (t.length > bestLen) { bestLen = t.length; best = c; }
+      }
+      const cap = best;
       const meta = cap.querySelector('span');
       const ttl = cap.querySelector('b');
+      const chipEl = [...cap.querySelectorAll('*')].find((e) => e !== ttl && e !== meta && String(e.textContent || '').trim());
       const cb = cap.getBoundingClientRect();
       const mb = meta ? meta.getBoundingClientRect() : null;
+      const tb = ttl ? ttl.getBoundingClientRect() : null;
       const cs = meta ? getComputedStyle(meta) : null;
-      return { ok: true,
-        capH: Math.round(cb.height),
+      const ct = ttl ? getComputedStyle(ttl) : null;
+      return { ok: true, count: caps.length,
+        capW: Math.round(cb.width), capH: Math.round(cb.height),
+        title: ttl ? String(ttl.textContent || '').trim().slice(0, 80) : '',
+        titleH: tb ? Math.round(tb.height) : null,
+        titleLines: (tb && ct) ? Math.round(tb.height / (parseFloat(ct.lineHeight) || 1)) : null,
+        titleCut: ttl ? (ttl.scrollWidth > ttl.clientWidth + 1) : null,
+        titleEllipsis: ct ? (String(ct.textOverflow || '') === 'ellipsis') : null,
+        titleClamp: ct ? String(ct.webkitLineClamp || ct.lineClamp || '') : '',
         metaH: mb ? Math.round(mb.height) : null,
         metaLines: mb ? Math.round(mb.height / (parseFloat(cs.lineHeight) || 1)) : null,
         metaOverflow: meta ? (meta.scrollWidth > meta.clientWidth + 1) : null,
         metaText: meta ? String(meta.textContent || '').trim().slice(0, 60) : '',
-        titleH: ttl ? Math.round(ttl.getBoundingClientRect().height) : null };
+        chip: chipEl ? String(chipEl.textContent || '').trim().slice(0, 24) : '' };
     })(),
     searchVal: (document.getElementById('search-input') || {}).value || '',
     phOn: !!(ph && ph.classList.contains('on')),
