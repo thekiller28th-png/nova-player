@@ -50,13 +50,35 @@ async function renderPageHtml(url, timeoutMs) {
   } finally { try { win.destroy(); } catch (e) {} }
 }
 
+/* One page load per launch clears IMDb's challenge for the whole session, after
+   which any title's page comes back as a plain fetch in about a second instead
+   of a render's five and a half. It runs once, well after the home view has
+   painted, off the critical path, and silently: a warm-up that fails changes
+   nothing a viewer can see, and it is never retried later in the session. */
+let imdbWarmStarted = false;
+async function warmImdbSession() {
+  if (imdbWarmStarted) return;
+  imdbWarmStarted = true;
+  const url = 'https://www.imdb.com/title/tt0111161/videogallery/';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const html = await renderPageHtml(url, attempt === 0 ? 20000 : 25000);
+      if (html && html.indexOf('id="__NEXT_DATA__"') !== -1) return;
+    } catch (e) { /* silent by design */ }
+    if (attempt === 0) await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+
 /* The same stack the browser uses. A bare node TLS client is what gets the
    challenge in the first place, so the fast path rides Chromium's. */
 function electronFetch(url, timeoutMs) {
-  const { net } = require('electron');
+  /* The same session the page reader uses. net.fetch would ride the default
+     session, which no page load ever warms, so every IMDb fetch would pay the
+     challenge even when a render had just cleared it in the reader's session. */
+  const ses = require('electron').session.fromPartition(RENDER_PARTITION);
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), timeoutMs || 8000);
-  return net.fetch(url, {
+  return ses.fetch(url, {
     signal: ctl.signal,
     headers: { 'accept-language': 'en-US,en;q=0.9' }
   }).then(async (res) => {
@@ -249,6 +271,14 @@ function createWindow() {
   });
   setTimeout(() => { if (!win.webContents.getURL()) win.loadFile(path.join(__dirname, 'renderer', 'index.html')); }, 4000);
   }
+  /* Warm IMDb once the home view has had time to paint. Ten seconds past the
+     document load is comfortably after the shelves, the hero and the ratings
+     calls; nothing the viewer is looking at waits on this, and a failure here
+     is never surfaced. */
+  win.webContents.once('did-finish-load', () => {
+    setTimeout(() => { warmImdbSession(); }, 10000);
+  });
+
   /* Show on first paint of the document, not on the first painted frame: the
      shell is a solid near-black and the sync screen fills it immediately, so
      waiting for a full frame just delays the window appearing. */
