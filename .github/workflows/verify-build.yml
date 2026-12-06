@@ -26,6 +26,21 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
+      # The dispatch carries the tag twice: once as the ref the run is on, and
+      # once as the tag input the build reads. They disagreed once - a run was
+      # dispatched on v1.2.4-gate-bba4767 with the input left at its default of
+      # v1.0.1 - and the whole gate then measured a build from months earlier
+      # while every line said it had passed. A run may only build the tree it is
+      # on.
+      - name: The tag this run is on is the tag it builds
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force C:\probe\out3 | Out-Null
+          $want = "${{ inputs.tag }}"
+          $ref = "${{ github.ref_name }}"
+          "run on '$ref'; told to build '$want'" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+          if ($want -ne $ref) { throw "this run is on '$ref' but was told to build '$want', so it would gate a tree nobody asked for" }
+
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag }}
