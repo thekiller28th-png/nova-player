@@ -468,7 +468,7 @@ function Hover-Clip([string]$query) {
 function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
   $r = @{ label = $label; query = $query; kind = ''; kind12 = ''; spinners = 0; playish = 0; stage = '';
           iframe = $false; video = $false; controls = @(); browserBy = ''; browserCmd = ''; browserOpened = $false;
-          embeds = 0; attempts = $attempts; handed = ''; videoId = '' }
+          embeds = 0; attempts = $attempts; handed = ''; videoId = ''; btnClicks = 0; byTrailerButton = $false }
   try {
     if (-not (Open-Detail $query)) { Say ("gate({0}): the sheet for '{1}' did not open" -f $label, $query); return $r }
     $pre = @(Browser-Watch | ForEach-Object { [int]$_.ProcessId })
@@ -513,6 +513,7 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
         if ($fresh.Count -gt 0 -and -not $r.browserOpened) {
           $r.browserOpened = $true
           $r.browserBy = 'the trailer button itself'
+          $r.byTrailerButton = $true
           $r.browserCmd = ("handed to the shell: " + [string]$fresh[0])
           $r.handed = [string]$fresh[0]
           if ([string]$fresh[0] -match 'watch\?v=([A-Za-z0-9_-]{6,})') { $r.videoId = $Matches[1] }
@@ -562,6 +563,14 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
             $after = Wait-BrowserWatch $pre 20
             $newPids = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $pidsBefore -notcontains $_.Id })
             $nowState = Get-State
+            $r.btnClicks = ClickCount $nowState 'tmBrowser'
+            Say ("gate({0}): clicks that reached the browser control so far: {1}" -f $label, $r.btnClicks)
+            if ($r.btnClicks -lt 1 -and -not $after) {
+              Say ("gate({0}): the click never reached the browser control, so the shell result below proves nothing" -f $label)
+              $r.browserOpened = $false
+              $r.handed = ''
+              $r.videoId = ''
+            }
             Say ("gate({0}): after the click, {1} new process(es) started: {2}; renderer asked the shell to open: {3}; clicks that reached the browser control: {4}" -f $label, $newPids.Count, (($newPids | ForEach-Object { $_.Name + '(' + $_.Id + ')' }) -join ' '), (($nowState.opens) -join ' | '), (ClickCount $nowState 'tmBrowser'))
             if ($after) {
               $r.browserOpened = $true
@@ -618,6 +627,60 @@ function Gate-One {
   if ($inst -ge 1 -and $folders -ge 1 -and $one.ok) { $v = 'PASS' }
   if (-not (Test-Path $f)) { $d = ("no results.txt in this run; " + $one.detail) }
   Gate-Line '1 build, install, uninstall' $v $d
+}
+
+# A person does not park the pointer before clicking a card: they move onto the
+# card, the panel opens over it, and they click what they are looking at. This
+# records where the panel actually sits over that card, then clicks it there and
+# says whether the sheet or the player opens. Nothing here changes the app.
+function Hover-Click-User([string]$query) {
+  $r = @{ sheet = $false; player = $false; map = @(); clickReached = 0; detail = '' }
+  try {
+    if (-not (Search-Only $query)) { $r.detail = 'no card to hover'; return $r }
+    $st = Get-State
+    $c = Px-Point $st.rects.searchCard0
+    if (-not $c) { $r.detail = 'no card rect'; return $r }
+    [Ui3]::MoveTo($c.X, $c.Y)
+    Start-Sleep -Milliseconds 2600
+    $h = Get-State
+    Say ("hover-then-click: panel open {0} with the pointer resting on the card" -f $h.phOn)
+    foreach ($p in @($h.cardHitMap.points)) {
+      Say ("hover-then-click: on the card at {0} of its height the topmost element is {1}" -f $p[0], $p[1])
+      $r.map += ("{0}:{1}" -f $p[0], $p[1])
+    }
+    $before = Get-State
+    $c2 = Px-Point $before.rects.searchCard0
+    [Ui3]::Click($c2.X, $c2.Y)
+    Start-Sleep -Milliseconds 2200
+    $after = Get-State
+    $r.sheet = [bool]$after.detailOpen
+    $r.player = [bool]$after.playerOpen
+    Say ("hover-then-click: clicked the card centre without leaving it; detail sheet {0}; player {1}" -f $after.detailOpen, $after.playerOpen)
+    if ($after.detailOpen) { [void](Close-Sheet) }
+    elseif ($after.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1200 }
+    Start-Sleep -Milliseconds 900
+
+    # and the exact point that failed on 1.2.2, a fifth of the way down the card
+    $c3 = Px-Point (Get-State).rects.searchCard0
+    if ($c3) {
+      [Ui3]::MoveTo($c3.X, $c3.Y)
+      Start-Sleep -Milliseconds 2600
+      $up = Px-Frac (Get-State).rects.searchCard0 0.5 0.18
+      [Ui3]::Click($up.X, $up.Y)
+      Start-Sleep -Milliseconds 2200
+      $after2 = Get-State
+      Say ("hover-then-click: clicking a fifth of the way down the hovered card gave detail sheet {0}, player {1}" -f $after2.detailOpen, $after2.playerOpen)
+      if ($after2.detailOpen) { [void](Close-Sheet) }
+      elseif ($after2.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1200 }
+      $r.detail = ("centre: sheet {0}, player {1}; fifth down: sheet {2}, player {3}" -f $after.detailOpen, $after.playerOpen, $after2.detailOpen, $after2.playerOpen)
+    }
+  } catch {
+    $r.detail = ("the hover-then-click check threw: " + $_.Exception.Message)
+  } finally {
+    [Ui3]::MoveTo(1010, 500)
+    Start-Sleep -Milliseconds 700
+  }
+  return $r
 }
 
 function Gate-Summary {
@@ -1176,6 +1239,9 @@ try {
   Say ("uninstall: {0}" -f $script:uninstall.detail)
   Gate-One
   Gate-Summary
+  $hcu = Hover-Click-User 'Inception'
+  Say ("hover-then-click verdict: {0}" -f $hcu.detail)
+  Shot 'hoverclick_user'
   Say 'probe3 finished'
 } catch {
   Say ("PROBE3 FAILED: " + $_.Exception.Message)

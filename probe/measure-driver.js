@@ -250,6 +250,26 @@ const PROBE = `(() => {
         lastError: (window.Trailer && window.Trailer.lastError) || ''
       };
     })(),
+    /* Where the hover panel sits over the card it belongs to: for a few points
+       down that card, which element is on top. This answers "does the panel
+       swallow the click a person makes on the card they are hovering", which a
+       screenshot cannot answer and a click result alone can mislead about. */
+    cardHitMap: (() => {
+      const panel = document.querySelector('.ph');
+      const on = !!(panel && panel.classList.contains('on'));
+      const card = searchCard0 || card0;
+      if (!card) return { on: on, card: null, points: [] };
+      const at = (fx, fy) => {
+        const e = document.elementFromPoint(card[0] + card[2] * fx, card[1] + card[3] * fy);
+        if (!e) return 'none';
+        const inPanel = !!(panel && panel.contains(e));
+        const inCard = !!(e.closest && e.closest('.poster, .t10-card, .chan-card'));
+        return e.tagName.toLowerCase() + '.' + String(e.className || '').split(' ')[0] +
+               (inPanel ? ' [hoverpanel]' : '') + (inCard ? ' [card]' : '');
+      };
+      return { on: on, card: card,
+               points: [[0.18, at(0.5, 0.18)], [0.3, at(0.5, 0.3)], [0.5, at(0.5, 0.5)], [0.7, at(0.5, 0.7)]] };
+    })(),
     mlt: { present: !!moreBox, count: moreCards.length, names: moreNames.slice(0, 14), ids: moreIds.slice(0, 14) },
     mltTrace: mt,
     plTopOpacity: (() => { const t = document.querySelector('.pl-top'); return t ? getComputedStyle(t).opacity : ''; })(),
