@@ -357,37 +357,37 @@ function Open-Detail([string]$query) {
 
 function Trailer-Test([string]$label, [string]$query) {
   $netMark = @(Net-Lines).Count
-  if (-not (Open-Detail $query)) {
-    Say ("trailer ({0}): could not open the detail sheet for '{1}'" -f $label, $query)
+  try {
+    if (-not (Open-Detail $query)) {
+      Say ("trailer ({0}): could not open the detail sheet for '{1}'" -f $label, $query)
+      return
+    }
+    $st = Get-State
+    $tb = Px-Point $st.rects.detailTrailer
+    if (-not $tb) {
+      Say ("trailer ({0}): the sheet is open but there is no Trailer button on it; the sheet's buttons read '{1}'" -f $label, $st.detailCta)
+      return
+    }
+    [Ui3]::Click($tb.X, $tb.Y)
+    Start-Sleep -Milliseconds 3000
+    [Ui3]::MoveTo(1010, 500)
+    $tr = (Get-State).trailer
+    Say ("trailer ({0}) at +3s: sheet open {1}; caption '{2}'; iframe '{3}'; youtube messages {4}; player state {5}; time {6}; error {7}; stage '{8}'" -f $label, $tr.open, $tr.kind, $tr.iframe, $tr.ytMsgs, $tr.state, $tr.time, $tr.err, $tr.stageText)
+    Start-Sleep -Milliseconds 5000
+    $tr2 = (Get-State).trailer
+    Say ("trailer ({0}) at +8s: caption '{1}'; youtube messages {2}; player state {3}; time {4}; error {5}" -f $label, $tr2.kind, $tr2.ytMsgs, $tr2.state, $tr2.time, $tr2.err)
+    Start-Sleep -Milliseconds 5000
+    $tr3 = (Get-State).trailer
+    Say ("trailer ({0}) at +13s: caption '{1}'; youtube messages {2}; player state {3}; time {4}; error {5}; iframe box {6}; states seen {7}" -f $label, $tr3.kind, $tr3.ytMsgs, $tr3.state, $tr3.time, $tr3.err, ($tr3.iframeBox -join 'x'), (($tr3.states) -join ','))
+    Shot ("trailer_" + $label)
+  } catch {
+    Say ("trailer ({0}): the check threw: {1}" -f $label, $_.Exception.Message)
+  } finally {
     Net-Report $label $netMark
-    Say-Loopback
-    return
-  }
-  $st = Get-State
-  $tb = Px-Point $st.rects.detailTrailer
-  if (-not $tb) {
-    Say ("trailer ({0}): the sheet is open but there is no Trailer button on it; the sheet's buttons read '{1}'" -f $label, $st.detailCta)
-    Net-Report $label $netMark
+    Say-Net
     Say-Loopback
     [void](Close-Sheet)
-    return
   }
-  [Ui3]::Click($tb.X, $tb.Y)
-  Start-Sleep -Milliseconds 3000
-  [Ui3]::MoveTo(1010, 500)
-  $tr = (Get-State).trailer
-  Say ("trailer ({0}) at +3s: sheet open {1}; caption '{2}'; iframe '{3}'; youtube messages {4}; player state {5}; time {6}; error {7}; stage '{8}'" -f $label, $tr.open, $tr.kind, $tr.iframe, $tr.ytMsgs, $tr.state, $tr.time, $tr.err, $tr.stageText)
-  Start-Sleep -Milliseconds 5000
-  $tr2 = (Get-State).trailer
-  Say ("trailer ({0}) at +8s: caption '{1}'; youtube messages {2}; player state {3}; time {4}; error {5}" -f $label, $tr2.kind, $tr2.ytMsgs, $tr2.state, $tr2.time, $tr2.err)
-  Start-Sleep -Milliseconds 5000
-  $tr3 = (Get-State).trailer
-  Say ("trailer ({0}) at +13s: caption '{1}'; youtube messages {2}; player state {3}; time {4}; error {5}; iframe box {6}; states seen {7}" -f $label, $tr3.kind, $tr3.ytMsgs, $tr3.state, $tr3.time, $tr3.err, ($tr3.iframeBox -join 'x'), (($tr3.states) -join ','))
-  Shot ("trailer_" + $label)
-  Net-Report $label $netMark
-  Say-Net
-  Say-Loopback
-  [void](Close-Sheet)
 }
 
 try {
