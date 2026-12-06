@@ -16,8 +16,14 @@
 
 :root{
   --bg:#06070a; --panel:#0f1116; --panel2:#15181e; --line:rgba(255,255,255,.075);
-  --text:#eef0f3; --muted:#969ca5; --dim:#6b717a;
-  --accent:#e0ad63; --accent-ink:#120d05;
+  /* Item 10: every text colour is the accent gold itself. Hierarchy is size,
+     weight and opacity, not a paler gold: there is no second gold. The three
+     steps below are the whole scale, and each one is measured against the
+     ground: 1.0 = 8.78:1, .86 = 6.6:1, .74 = 5.1:1. Nothing readable sits
+     below .74. Artwork, video and the red LIVE pill are not text and keep
+     their own colours. */
+  --text:#D2A62B; --muted:rgba(210,166,43,.86); --dim:rgba(210,166,43,.74);
+  --accent:#D2A62B; --accent-ink:#120d05;
   --poster-w:172px; --poster-h:258px; --rail:88px; --gap:16px; --radius:8px;
   --font:'Inter',-apple-system,'Segoe UI',system-ui,sans-serif;
   --display:'Playfair Display',Georgia,serif;
@@ -50,7 +56,7 @@
 .lb-live{display:flex;align-items:center;gap:7px;font-size:10px;letter-spacing:.2em;color:#ff7b85;font-weight:600}
 .lb-live i{width:6px;height:6px;border-radius:50%;background:#ff4d5a;animation:pulse 1.6s infinite}
 .lb-body h1{font-family:var(--display);font-size:46px;line-height:1.02;font-weight:600;letter-spacing:-.02em;max-width:70%}
-.lb-meta{display:flex;align-items:center;gap:10px;font-size:12px;color:#b9bec6}
+.lb-meta{display:flex;align-items:center;gap:10px;font-size:12px;color:rgba(210,166,43,.86)}
 .lb-meta i{width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.6}
 .lb-bar{width:340px;height:3px;background:rgba(255,255,255,.2);border-radius:2px;margin:2px 0 6px}
 .lb-bar i{display:block;height:100%;background:var(--accent);border-radius:2px}
@@ -71,7 +77,7 @@
 .hero-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.95}
 .hero .hero-scrim{background:linear-gradient(to top,#07080b 1%,rgba(7,8,11,.55) 34%,transparent 72%),linear-gradient(96deg,#07080b 4%,rgba(7,8,11,.72) 38%,rgba(7,8,11,.12) 82%)}
 .hero-body{justify-content:flex-end;padding:34px 44px}
-.hero-score{color:#7fe0a2;font-weight:600}
+.hero-score{color:#D2A62B;font-weight:600}
 .cw-tile{width:250px;flex:0 0 auto;cursor:pointer}
 .cw-art{position:relative;height:140px;border-radius:7px;overflow:hidden;background:linear-gradient(158deg,#1a2230,#0b0e14);border:1px solid rgba(255,255,255,.07)}
 .cw-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}

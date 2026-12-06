@@ -89,7 +89,7 @@ button{background:none;border:0;cursor:pointer}
 .hero h1{font-size:clamp(30px,4.4vw,52px);line-height:1.04;font-weight:600;letter-spacing:-.038em;max-width:70%;text-shadow:0 3px 34px rgba(0,0,0,.55)}
 .meta{display:flex;align-items:center;gap:9px;font-size:11.5px;color:#a2a8b1;flex-wrap:wrap}
 .meta i{width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.6;display:block}
-.chip{padding:2px 6px;font-size:9.5px;letter-spacing:.07em;background:rgba(255,255,255,.09);border-radius:3px;color:#d9dde3}
+.chip{padding:2px 6px;font-size:9.5px;letter-spacing:.07em;background:rgba(255,255,255,.09);border-radius:3px;color:rgba(210,166,43,.86)}
 .syn{font-size:12.5px;line-height:1.6;max-width:520px;color:#969ca5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .cta{display:flex;align-items:center;gap:10px;margin-top:8px}
 
@@ -761,39 +761,39 @@ button{background:none;border:0;cursor:pointer}
 /* The one action in the picker that leaves the app says so before it happens. */
 .pk-confirm{display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid rgba(233,206,126,.18);
   background:rgba(233,206,126,.06)}
-.pk-confirm-t{flex:1;font-size:11px;line-height:1.4;color:rgba(251,242,220,.78)}
+.pk-confirm-t{flex:1;font-size:11px;line-height:1.4;color:rgba(210,166,43,.86)}
 .pk-confirm .btn{padding:5px 10px;font-size:11px;white-space:nowrap}
 .pk-top{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid rgba(233,206,126,.14)}
 .pk-title{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#E9CE7E}
 .pk-toggle{margin-left:auto;padding:5px 10px;border:1px solid rgba(233,206,126,.3);border-radius:999px;
-  background:none;color:rgba(251,242,220,.85);font-size:11px;letter-spacing:.06em;cursor:pointer}
+  background:none;color:rgba(210,166,43,1);font-size:11px;letter-spacing:.06em;cursor:pointer}
 .pk-toggle:hover,.pk-toggle.on{background:rgba(233,206,126,.14);border-color:rgba(233,206,126,.5)}
 .pk-x{width:26px;height:26px;display:grid;place-items:center;background:none;border:0;border-radius:6px;
-  color:rgba(251,242,220,.6);cursor:pointer}
+  color:rgba(210,166,43,.86);cursor:pointer}
 .pk-x:hover{background:rgba(255,255,255,.09);color:#FBF2DC}
 .pk-x svg{width:14px;height:14px;stroke:currentColor;fill:none}
 .pk-body{overflow-y:auto;padding:4px 0 10px}
 .pk-group{padding:4px 0}
 .pk-head{display:flex;align-items:baseline;justify-content:space-between;padding:7px 14px 3px;
-  color:rgba(251,242,220,.5);font-size:10px;letter-spacing:.12em;text-transform:uppercase}
-.pk-head b{font-weight:600;color:rgba(251,242,220,.72)}
+  color:rgba(210,166,43,.74);font-size:10px;letter-spacing:.12em;text-transform:uppercase}
+.pk-head b{font-weight:600;color:rgba(210,166,43,.86)}
 .pk-row{display:flex;align-items:center;gap:10px;width:100%;padding:8px 14px;background:none;border:0;
-  text-align:left;color:rgba(251,242,220,.92);cursor:pointer}
+  text-align:left;color:rgba(210,166,43,1);cursor:pointer}
 .pk-row:hover{background:rgba(233,206,126,.1)}
 .pk-row:focus-visible{outline:2px solid rgba(226,162,90,.7);outline-offset:-2px}
 .pk-k{flex:0 0 64px;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:rgba(233,206,126,.8)}
 .pk-n{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
-.pk-d{flex:0 0 auto;font-variant-numeric:tabular-nums;color:rgba(251,242,220,.45);font-size:11px}
-.pk-state{padding:9px 14px;color:rgba(251,242,220,.42);font-size:12px}
+.pk-d{flex:0 0 auto;font-variant-numeric:tabular-nums;color:rgba(210,166,43,.74);font-size:11px}
+.pk-state{padding:9px 14px;color:rgba(210,166,43,.74);font-size:12px}
 .pk-state.looking{color:rgba(233,206,126,.6)}
 /* A partial or failed list says so under the rows it does have, with the two
    ways forward: read it again, or take it to the browser. */
 .pk-foot{display:flex;align-items:center;gap:8px;padding:9px 14px 11px;border-top:1px solid rgba(233,206,126,.14)}
 .pk-foot .pk-state{flex:1;padding:0}
 .pk-again{padding:5px 10px;border:1px solid rgba(233,206,126,.3);border-radius:999px;
-  background:none;color:rgba(251,242,220,.85);font-size:11px;letter-spacing:.06em;cursor:pointer;white-space:nowrap}
+  background:none;color:rgba(210,166,43,1);font-size:11px;letter-spacing:.06em;cursor:pointer;white-space:nowrap}
 .pk-again:hover{background:rgba(233,206,126,.14);border-color:rgba(233,206,126,.5)}
-.pk-note{padding:4px 14px 6px;color:rgba(251,242,220,.38);font-size:11px}
+.pk-note{padding:4px 14px 6px;color:rgba(210,166,43,.74);font-size:11px}
 /* the browser offer, only while the film's own clip is what played */
 .pl-real{padding:7px 12px;border:1px solid rgba(233,206,126,.34);border-radius:999px;background:rgba(10,7,4,.55);
   color:#E9CE7E;font-size:12px;letter-spacing:.02em;cursor:pointer;-webkit-app-region:no-drag}
