@@ -29,6 +29,7 @@
     const wrap = host.firstElementChild;
 
     let cols = 1, cardW = minW, rowH = fixedH ? fixedH + gapY : 0, rows = 0;
+    let lastW = -1;              // host width the current column count was measured at
     let firstRow = -1, lastRow = -1, raf = 0;
     const live = new Map();      // row index -> element currently in the DOM
     const pool = new Map();      // row index -> element detached, kept warm
@@ -111,7 +112,22 @@
     function schedule() { if (!raf) raf = requestAnimationFrame(paint); }
 
     function relayout() {
+      const before = cols;
       measure();
+      lastW = host.clientWidth;
+      /* A new column count changes how many cells a row holds, and a row's cells
+         are written once when it is built. So when the count moves, the built
+         rows are dropped and rebuilt at the new count; a height-only change just
+         repositions them. Without this a grid grown from a small window keeps
+         the small window's columns and leaves the rest of the line empty. */
+      if (cols !== before) {
+        for (const [, el] of live) { Img.release(el); el.remove(); }
+        for (const [, el] of pool) { Img.release(el); el.remove(); }
+        live.clear(); pool.clear();
+        firstRow = lastRow = -1;
+        paint();
+        return;
+      }
       for (const [r, el] of live) { el.style.height = (rowH - gapY) + 'px'; el.style.transform = 'translate3d(0,' + (r * rowH) + 'px,0)'; }
       for (const [r, el] of pool) { el.style.height = (rowH - gapY) + 'px'; el.style.transform = 'translate3d(0,' + (r * rowH) + 'px,0)'; }
       firstRow = lastRow = -1;
@@ -119,12 +135,29 @@
     }
 
     measure();
+    lastW = host.clientWidth;
     paint();
 
     view.addEventListener('scroll', schedule, { passive: true });
     let rt = 0;
     const onResize = () => { clearTimeout(rt); rt = setTimeout(relayout, 120); };
     window.addEventListener('resize', onResize);
+
+    /* A grid built while its view is still hidden measures 0 and falls back to
+       1200, which draws too few columns and leaves the row short. A window
+       resize fixes it, but nothing resizes when a view is simply shown. So the
+       host's own width is watched: the first time it has real width, and every
+       time that width changes, the rows are rebuilt at the right count. */
+    let ro = null;
+    if (typeof ResizeObserver === 'function') {
+      ro = new ResizeObserver(() => {
+        const wNow = host.clientWidth;
+        if (!wNow || wNow === lastW) return;
+        lastW = wNow;
+        clearTimeout(rt); rt = setTimeout(relayout, 60);
+      });
+      ro.observe(host);
+    }
 
     return {
       refresh: relayout,
@@ -134,6 +167,7 @@
       destroy() {
         view.removeEventListener('scroll', schedule);
         window.removeEventListener('resize', onResize);
+        if (ro) ro.disconnect();
         for (const [, el] of live) Img.release(el);
         live.clear(); pool.clear();
       }
