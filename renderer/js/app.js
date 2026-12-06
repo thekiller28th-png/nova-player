@@ -440,6 +440,10 @@
     const backBtn = e.target.closest('[data-back-detail]');
     if (backBtn) { App.back(); return; }
 
+    /* A click on the sheet's own backdrop, the empty part of the overlay rather
+       than its content, dismisses it the way the close button does. */
+    if (e.target && e.target.id === 'detail' && !e.target.classList.contains('hidden')) { App.back(); return; }
+
     /* Every cast name opens the actor page. */
     const actorBtn = e.target.closest('[data-actor]');
     if (actorBtn) { Views.Actor.open(actorBtn.dataset.actor); return; }

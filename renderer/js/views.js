@@ -1211,33 +1211,41 @@
 
   const Detail = {
     async open(kind, id) {
+      /* Only a film and a series have a sheet. A card that passes anything else
+         has nothing for the sheet to show: an episode tile in Continue watching
+         used to open a spinner with no title and no close button, and the only
+         way out of it was Escape. A sheet with no title must not open at all. */
+      if (!window.Sheet || !Sheet.openable(kind)) return false;
       if (window.UI && UI.App && UI.App.record) UI.App.record({ type: 'detail', key: kind + ':' + id, kind: kind, id: id });
       const host = $('#detail');
       host.classList.remove('hidden');
       host.innerHTML = `<div class="detail-inner"><div class="spinner-sm"></div></div>`;
-      host._mSeq = (host._mSeq || 0) + 1;
+      const seq = Sheet.take(host);
       if (window.Motion) Motion.sheetOpen(host, window.__mOrigin || null);
+      let name = '';
       try {
-        if (kind === 'movie') await this.movie(host, id);
-        else if (kind === 'series') await this.series(host, id);
+        name = kind === 'movie' ? await this.movie(host, id) : await this.series(host, id);
       } catch (e) {
+        if (host._mSeq !== seq) return false;
         host.innerHTML = `<button class="detail-back ctl icon ghost" data-back-detail title="Back (Esc)"><span class="ct">${ICONS.back}</span></button><div class="detail-inner">${emptyState('Could not load this title', e.message || '')}</div>`;
+        return false;
       }
+      /* A missing name is a bug in what the card passed, not something to put on
+         screen: the sheet goes instead of standing there blank. A title that has
+         artwork reads as an image inside the heading, so the name it carries is
+         the one that counts, not the heading's text. */
+      if (!Sheet.named(name)) {
+        if (host._mSeq === seq) Sheet.vanish(host);
+        return false;
+      }
+      return true;
     },
-    close() {
-      const h = $('#detail');
-      if (!h || h.classList.contains('hidden')) return;
-      /* 240ms in, then the sheet is emptied. A second close while it is already
-         closing is a no-op rather than a second animation. */
-      const seq = h._mSeq = (h._mSeq || 0) + 1;
-      /* a sheet opened again while this close is in flight keeps its content:
-         only the close that is still the latest one is allowed to empty it */
-      const done = () => {
-        if (h._mSeq !== seq) return;
-        h.classList.add('hidden'); h.innerHTML = ''; h.style.transformOrigin = '';
-      };
-      if (window.Motion) Motion.sheetClose(h).then(done); else done();
-    },
+    /* 240ms in, then the sheet is emptied, and it is emptied whether or not the
+       motion reports back. A second close while it is already closing is a
+       no-op rather than a second animation. */
+    close() { return window.Sheet ? Sheet.close($('#detail'), window.Motion) : false; },
+    /* Immediate, for a sheet that must not be on screen at all. */
+    closeNow() { if (window.Sheet) Sheet.vanish($('#detail')); },
     isOpen() { const h = $('#detail'); return !!(h && !h.classList.contains('hidden')); },
     async movie(host, id) {
       const info = await API.vodInfo(id);
@@ -1271,6 +1279,7 @@
       loadCast(host, item, info);
       loadMore(host, item, info);
       prefetchTrailerGallery(item, info);
+      return info.name;
     },
 
     async series(host, id) {
@@ -1328,6 +1337,7 @@
           }
         });
       }
+      return info.name;
     }
   };
 
