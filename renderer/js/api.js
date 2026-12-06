@@ -123,39 +123,14 @@
     }),
     vodStreams: (catId) => cached('vod:' + (catId || 'all'), async () => {
       const r = await nova.call('get_vod_streams', catId ? { category_id: catId } : undefined);
-      return (Array.isArray(r) ? r : []).map(s => ({
-        kind: 'movie',
-        id: String(s.stream_id),
-        name: s.name || 'Untitled',
-        catId: String(s.category_id || ''),
-        art: absArt(pick(s, ['stream_icon', 'movie_image', 'cover', 'cover_big', 'backdrop_path'], '')),
-        rating: num(s.rating, 0),
-        added: num(s.added, 0),
-        youtube: String(s.youtube_trailer || s.youtube || '').trim(),
-        ext: s.container_extension || 'mp4'
-      }));
+      return (Array.isArray(r) ? r : []).map(s => ItemShape.movie(s, absArt(pick(s, ['stream_icon', 'movie_image', 'cover', 'cover_big', 'backdrop_path'], ''))));
     }),
     vodInfo: (id) => cached('vodinfo:' + id, async () => {
       const r = await nova.vodInfo(id);
-      const info = (r && r.info) || {};
       const md = (r && r.movie_data) || {};
-      return {
-        id: String(id),
-        name: pick(info, ['name'], md.name) || 'Untitled',
-        art: absArt(pick(info, ['movie_image', 'cover_big'], md.stream_icon)),
-        backdrop: absArt(pick(info, ['backdrop_path', 'movie_image'], '')),
-        plot: pick(info, ['plot', 'description'], ''),
-        cast: pick(info, ['cast', 'actors'], ''),
-        director: pick(info, ['director'], ''),
-        genre: pick(info, ['genre'], ''),
-        released: pick(info, ['releasedate', 'release_date'], ''),
-        duration: pick(info, ['duration'], ''),
-        rating: num(pick(info, ['rating'], 0), 0),
-        ext: md.container_extension || 'mp4',
-        subs: Array.isArray(info.subtitles) ? info.subtitles.map(x => ({ label: x.language || x.lang || 'Subtitle', lang: x.language || x.lang || '', url: x.url || x.src || '' })).filter(x => x.url) : [],
-        tmdb: pick(info, ['tmdb_id'], ''),
-        youtube: String(pick(info, ['youtube_trailer', 'youtube'], '') || '').trim()
-      };
+      const info = (r && r.info) || {};
+      const art = absArt(pick(info, ['movie_image', 'cover_big'], md.stream_icon));
+      return ItemShape.title(id, r, art, absArt(pick(info, ['backdrop_path', 'movie_image'], '')));
     }),
 
     // ---- series
@@ -165,19 +140,7 @@
     }),
     seriesList: (catId) => cached('series:' + (catId || 'all'), async () => {
       const r = await nova.call('get_series', catId ? { category_id: catId } : undefined);
-      return (Array.isArray(r) ? r : []).map(s => ({
-        kind: 'series',
-        id: String(s.series_id),
-        name: s.name || 'Untitled',
-        catId: String(s.category_id || ''),
-        art: absArt(pick(s, ['cover', 'stream_icon', 'movie_image', 'cover_big', 'backdrop_path'], '')),
-        backdrop: absArt(pick(s, ['backdrop_path'], '')),
-        plot: pick(s, ['plot'], ''),
-        rating: num(pick(s, ['rating'], 0), 0),
-        released: pick(s, ['releaseDate'], ''),
-        genre: pick(s, ['genre'], ''),
-        youtube: String(s.youtube_trailer || s.youtube || '').trim()
-      }));
+      return (Array.isArray(r) ? r : []).map(s => ItemShape.series(s, absArt(pick(s, ['cover', 'stream_icon', 'movie_image', 'cover_big', 'backdrop_path'], ''))));
     }),
     seriesInfo: (id) => cached('seriesinfo:' + id, async () => {
       const r = await nova.seriesInfo(id);
