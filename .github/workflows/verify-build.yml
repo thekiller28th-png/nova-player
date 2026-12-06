@@ -252,6 +252,8 @@ jobs:
           Write-Output ("not passing: {0}; gates never measured: {1}; stale screenshots: {2}" -f $bad.Count, ($missing -join ', '), ($stale -join ', '))
           if ($bad.Count -gt 0) { throw ("the gate did not pass: " + (($bad | ForEach-Object { $_.name + ' = ' + $_.verdict }) -join '; ')) }
           if ($missing.Count -gt 0) { throw ("these gates were never measured: " + ($missing -join ', ') + ", and an unmeasured gate is not a passed gate") }
+          $noShot = @($o.missingShots)
+          if ($noShot.Count -gt 0) { throw ("these shots were never captured: " + ($noShot -join ', ') + ", so this run has no pictures and its evidence is gone") }
           if ($stale.Count -gt 0) { throw ("these screenshots repeat an earlier shot's pixels: " + ($stale -join ', ') + ", so the pictures in this run are not evidence") }
           Write-Output 'every gate passed and every screenshot is fresh; the draft may be written'
 

@@ -425,10 +425,16 @@ const PROBE = `(() => {
         nextOpacity: Number(cs.opacity), nextDisplay: cs.display,
         nextClass: String(pick.nx.className).slice(0, 60) };
     })(),
+    /* The row's scroll position, sampled inside the page every 40 ms, so a
+       glide's curve does not depend on how often this state file can be read.
+       Every sample carries a sequence number, so a reader can ask for the ones
+       after a point it marked. */
+    now: Math.round(performance.now()),
+    shelfSeq: (window.__shelfSampler ? window.__shelfSampler.seq : 0),
+    shelfTrace: (window.__shelfSampler ? window.__shelfSampler.buf.slice(-160) : []),
     /* The first shelf's own header and the titles in it, so a populated
        snapshot can be told from a shelf that renders nothing. */
-    shelfInfo: (() => {
-      const secs = [...document.querySelectorAll('.shelf')];
+    shelfInfo: (() => {      const secs = [...document.querySelectorAll('.shelf')];
       const headers = secs.map((x) => String((x.querySelector('.shelf-head h2') || {}).textContent || '').trim());
       const sec = secs.find((x) => /trending/i.test(String((x.querySelector('.shelf-head h2') || {}).textContent || '')));
       if (!sec) return { ok: false, headers: headers };
@@ -550,6 +556,19 @@ const HOOK = `(() => { try {
     window.__probePlays = 0;
     const origPlay = window.Player.play;
     window.Player.play = function () { window.__probePlays++; return origPlay.apply(this, arguments); };
+  }
+  if (!window.__shelfSampler) {
+    window.__shelfSampler = { seq: 0, buf: [] };
+    setInterval(() => {
+      try {
+        const rows = [...document.querySelectorAll('#detail #more-row .row, .shelf-wrap .row, .shelf .row')];
+        const row = rows.find((r) => r.scrollWidth > r.clientWidth + 2);
+        if (!row) return;
+        const s = window.__shelfSampler;
+        s.buf.push({ s: s.seq++, t: Math.round(performance.now()), l: Math.round(row.scrollLeft) });
+        if (s.buf.length > 240) s.buf.shift();
+      } catch (e) { }
+    }, 40);
   }
   if (!window.__probeDocHooked) {
     window.__probeDocHooked = 1;

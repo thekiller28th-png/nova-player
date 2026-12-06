@@ -108,56 +108,45 @@ function Px-Frac($css, [double]$fx, [double]$fy) {
 }
 
 function Shot([string]$name) {
-  # Two capture problems, both fixed here. PrintWindow on this Electron window
-  # hands back a stale composited frame (three shots of three different screens
-  # came out byte-identical). A screen copy is fresh but the window can be wider
-  # than the runner's desktop - 1920x1080 on a 1024x768 screen - so everything
-  # past the edge is black and a layout check is made on a truncated picture.
-  # The app's own surface through the driver is complete and fresh; screen pixels
-  # stay as the fallback and the log says which one produced the file.
+  # The app's own surface through the driver is the only capture this run
+  # accepts. PrintWindow hands back stale frames and a screen copy of a window
+  # wider than the desktop is truncated, but the failure that ended this path was
+  # worse than either: when the surface stopped answering, the screen fallback
+  # wrote a 1x1 file and the run carried on as if it had a picture. A shot that
+  # could not be taken is recorded as missing, and a run with a missing shot
+  # refuses, because its pictures are not evidence.
   $sig = ''
   try {
     $s0 = Get-State
     $sig = ('view={0};detail={1};player={2};trailer={3};picker={4}' -f $s0.view, $s0.detailOpen, $s0.playerOpen, $s0.trailer.open, $s0.picker.open)
   } catch { }
   $path = Join-Path $out ($name + '.png')
-  $via = 'screen'
   $w = 0; $h = 0
-  try {
+  $via = 'missing'
+  for ($try = 1; $try -le 2; $try++) {
     if (Test-Path $path) { Remove-Item $path -Force -ErrorAction SilentlyContinue }
-    Set-Content -Path (Join-Path $out 'shot.req') -Value $name -Encoding utf8 -NoNewline
+    try { Set-Content -Path (Join-Path $out 'shot.req') -Value $name -Encoding utf8 -NoNewline } catch { }
     $deadline = (Get-Date).AddSeconds(6)
     while ((Get-Date) -lt $deadline -and -not (Test-Path $path)) { Start-Sleep -Milliseconds 120 }
     if (Test-Path $path) {
-      $via = 'app'
       $meta = Join-Path $out ($name + '.json')
       if (Test-Path $meta) {
         try { $m = Get-Content $meta -Raw | ConvertFrom-Json; $w = [int]$m.w; $h = [int]$m.h } catch { }
       }
+      if ($w -ge 2 -and $h -ge 2) { $via = 'app'; break }
+      Say ("shot {0}: the app answered with {1}x{2}, which is not a picture of anything" -f $name, $w, $h)
+      Remove-Item $path -Force -ErrorAction SilentlyContinue
     } else {
-      Say ("shot {0}: the app did not answer the capture request within 6 s; falling back to screen pixels" -f $name)
+      Say ("shot {0}: the app surface did not answer the capture request within 6 s (attempt {1} of 2)" -f $name, $try)
     }
-  } catch { }
-  if ($via -eq 'screen') {
-    $r = Get-WinRect
-    $w = [Math]::Max(1, $r.W); $h = [Math]::Max(1, $r.H)
-    [void][Ui3]::SetForegroundWindow($script:hwnd)
-    Start-Sleep -Milliseconds 340
-    # the window can hang a few pixels off the left edge (it sits at -8 when
-    # maximised), and CopyFromScreen throws on a source rect outside the screen,
-    # so the part that is on screen is copied and the rest stays black
-    $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $sx = [Math]::Max(0, [int]$r.L); $sy = [Math]::Max(0, [int]$r.T)
-    $ex = [Math]::Min([int]$scr.Width, [int]$r.L + $w); $ey = [Math]::Min([int]$scr.Height, [int]$r.T + $h)
-    $cw = [Math]::Max(1, $ex - $sx); $ch = [Math]::Max(1, $ey - $sy)
-    $bmp = New-Object System.Drawing.Bitmap($w, $h)
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.CopyFromScreen($sx, $sy, ($sx - [int]$r.L), ($sy - [int]$r.T), (New-Object System.Drawing.Size($cw, $ch)))
-    $g.Dispose()
-    $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-    $bmp.Dispose()
+    Start-Sleep -Milliseconds 700
   }
-  if (-not (Test-Path $path)) { Say ("shot {0}: no file was produced" -f $name); return }
+  if ($via -ne 'app') {
+    Say ("shot {0}: MISSING - no capture of the app's surface, so this run has lost the picture for this shot" -f $name)
+    $script:shots += [pscustomobject]@{ name = $name; md5 = ''; w = 0; h = 0; stale = $false; sig = $sig; via = 'missing'; missing = $true }
+    Write-Verdicts
+    return
+  }
   $md5 = (Get-FileHash -Path $path -Algorithm MD5).Hash
   # A repeat is only a fault when the app was in a different state: three shots
   # of the same scroll position are supposed to look the same.
@@ -168,7 +157,7 @@ function Shot([string]$name) {
       Say ("shot {0}: SAME PIXELS as the earlier shot '{1}' but the app was in a different state ({2} then, {3} now) - not fresh evidence" -f $name, $s3.name, $s3.sig, $sig)
     }
   }
-  $script:shots += [pscustomobject]@{ name = $name; md5 = $md5; w = $w; h = $h; stale = $stale; sig = $sig; via = $via }
+  $script:shots += [pscustomobject]@{ name = $name; md5 = $md5; w = $w; h = $h; stale = $stale; sig = $sig; via = $via; missing = $false }
   Say ("shot {0}: {1}x{2} via {3} md5 {4}" -f $name, $w, $h, $via, $md5.Substring(0, 8))
   Write-Verdicts
 }
@@ -320,19 +309,7 @@ function Hero-Check([string]$label, [int]$w, [int]$hgt) {
   elseif ($wash -gt 0 -and $orig.Count -gt 0) { $verdict = 'PASS: TMDB had no wide frame for this title, so the demoted wash is the intended fallback' }
   elseif ($wash -gt 0) { $verdict = 'FAIL: only a wash, and nothing shows TMDB was asked' }
   Say ("hero {0} verdict: sharp {1} of {2} drawn samples, soft {3}, ambient wash {4}; {5}" -f $label, $sharp, $real.Count, $soft, $wash, $verdict)
-  # The billboard froze after nine seconds on every launch in the build before
-  # this one, and a still picture is the whole symptom. Two captures a few
-  # seconds apart are compared. This is a line, not a gate: an identical pair is
-  # reported as what it is (nothing on the billboard moved in that window) and
-  # left to the parent to weigh.
-  Shot ("hero_" + $label + "_a")
-  Start-Sleep -Milliseconds 4000
-  Shot ("hero_" + $label + "_b")
-  $ha = @($script:shots | Where-Object { $_.name -eq ('hero_' + $label + '_a') })
-  $hb = @($script:shots | Where-Object { $_.name -eq ('hero_' + $label + '_b') })
-  if ($ha.Count -gt 0 -and $hb.Count -gt 0) {
-    Say ("hero {0} motion: two captures 4 s apart, md5 {1} and {2}; identical {3}; on this screen a still billboard is what a frozen hero looks like, so an identical pair is a fault here and not a legitimate repeat" -f $label, $ha[0].md5.Substring(0, 8), $hb[0].md5.Substring(0, 8), ($ha[0].md5 -eq $hb[0].md5))
-  }
+  Shot ("hero_" + $label)
 }
 
 function Hover-Preview {
@@ -420,7 +397,8 @@ function Write-Verdicts {
     $shots = @()
     foreach ($s2 in @($script:shots)) { $shots += [pscustomobject]@{ name = $s2.name; md5 = $s2.md5; w = $s2.w; h = $s2.h; stale = [bool]$s2.stale; via = [string]$s2.via; sig = [string]$s2.sig } }
     $stale = @($script:shots | Where-Object { $_.stale } | ForEach-Object { $_.name })
-    $obj = [pscustomobject]@{ gates = $rows; shots = $shots; staleShots = $stale }
+    $missingShots = @($script:shots | Where-Object { $_.missing } | ForEach-Object { $_.name })
+    $obj = [pscustomobject]@{ gates = $rows; shots = $shots; staleShots = $stale; missingShots = $missingShots }
     ($obj | ConvertTo-Json -Depth 6) | Out-File -Encoding utf8 (Join-Path $out 'verdicts.json')
   } catch { Say ("verdicts.json could not be written: " + $_.Exception.Message) }
 }
@@ -891,6 +869,13 @@ function Escape-Check {
 }
 
 
+# The row samples itself in the page; this reads back the samples taken after
+# a sequence number the caller marked before it pressed something.
+function Trace-After($state, [int]$seq) {
+  if ($null -eq $state -or $null -eq $state.shelfTrace) { return @() }
+  return @(@($state.shelfTrace) | Where-Object { [int]$_.s -ge $seq } | ForEach-Object { [pscustomobject]@{ t = [int]$_.t; left = [int]$_.l } })
+}
+
 function Sample-Shelf([int]$ms) {
   # The row's own scroll position, sampled fast, so a glide's curve is a curve
   # and not one number read after the fact.
@@ -950,12 +935,19 @@ function Shelf-Glide {
     $r.measured = $true
     $startFree = [int]$st.shelf.left
     $maxFree = [int]$st.shelf.max
+    # The page samples the row's scroll position every 40 ms and numbers the
+    # samples, so the curve is read from there rather than from however often
+    # this script could open the state file: three reads of a 600 ms glide was
+    # a measurement that could not see the glide.
+    $seq0 = [int]$st.shelfSeq
     [Ui3]::Click($nx.X, $nx.Y)
-    $free = @(Sample-Shelf 1800)
-    if ($free.Count -lt 3) { $r.detail = 'the shelf produced fewer than three samples, so nothing can be said about the glide'; return $r }
+    Start-Sleep -Milliseconds 2200
+    $free = @(Trace-After (Get-State) $seq0)
+    if ($free.Count -lt 5) { $r.detail = ('the page sampled the row only {0} time(s) across the glide, so nothing can be said about it' -f $free.Count); return $r }
+    $tFree = [int]$free[0].t
     $freeEnd = [int]$free[$free.Count - 1].left
     $freeStop = 0
-    foreach ($sm in $free) { if ($sm.left -eq $freeEnd) { $freeStop = [int]$sm.t; break } }
+    foreach ($sm in $free) { if ($sm.left -eq $freeEnd) { $freeStop = [int]$sm.t - $tFree; break } }
     $freeMono = $true
     for ($i = 1; $i -lt $free.Count; $i++) { if ($free[$i].left -lt $free[$i - 1].left) { $freeMono = $false } }
     for ($i = 0; $i -lt 8; $i++) {
@@ -973,19 +965,22 @@ function Shelf-Glide {
       $r.detail = ('free glide: {0} -> {1} px of {2}, settled at {3} ms, monotonic {4}. The row would not go back, so the press half was not measured.' -f $startFree, $freeEnd, $maxFree, $freeStop, $freeMono)
       return $r
     }
+    $seq1 = [int]$st2.shelfSeq
     [Ui3]::Click($nx2.X, $nx2.Y)
     Start-Sleep -Milliseconds 300
     $mid = Get-State
     $beforePress = [int]$mid.shelf.left
     [Ui3]::Press($nx2.X, $nx2.Y)
-    $held = @(Sample-Shelf 320)
+    Start-Sleep -Milliseconds 320
     [Ui3]::Release($nx2.X, $nx2.Y)
-    $after = @(Sample-Shelf 1700)
-    $all = @($held) + @($after)
-    if ($all.Count -lt 4) { $r.detail = ('free glide: {0} -> {1} px; the pressed glide produced too few samples' -f $startFree, $freeEnd); return $r }
+    Start-Sleep -Milliseconds 1900
+    $all = @(Trace-After (Get-State) $seq1)
+    if ($all.Count -lt 5) { $r.detail = ('free glide: {0} -> {1} px; the pressed glide produced only {2} sample(s)' -f $startFree, $freeEnd, $all.Count); return $r }
+    $tPress = [int]$all[0].t
+    $held = @($all | Where-Object { [int]$_.t -le ($tPress + 320) })
     $pressEnd = [int]$all[$all.Count - 1].left
     $pressStop = 0
-    foreach ($sm in $all) { if ($sm.left -eq $pressEnd) { $pressStop = [int]$sm.t; break } }
+    foreach ($sm in $all) { if ($sm.left -eq $pressEnd) { $pressStop = [int]$sm.t - $tPress; break } }
     $frozen = 0
     for ($i = 1; $i -lt $held.Count; $i++) { if ($held[$i].left -eq $held[$i - 1].left) { $frozen++ } }
     $reversed = $false
@@ -1472,6 +1467,18 @@ try {
   $script:by = [int](($r0.H - $st.ih) / 2)
   Say ("window {0}; page {1}x{2}; border {3},{4}" -f (RectStr $r0), $st.iw, $st.ih, $script:bx, $script:by)
   Shot 'home'
+  # The billboard froze nine seconds after launch in the build before this one,
+  # and a still picture is the whole symptom. Two captures four seconds apart,
+  # taken here while the home screen is certainly the thing on screen. A line,
+  # not a gate: an identical pair is reported as what it is.
+  Shot 'hero_motion_a'
+  Start-Sleep -Milliseconds 4000
+  Shot 'hero_motion_b'
+  $hmA = @($script:shots | Where-Object { $_.name -eq 'hero_motion_a' })
+  $hmB = @($script:shots | Where-Object { $_.name -eq 'hero_motion_b' })
+  if ($hmA.Count -gt 0 -and $hmB.Count -gt 0 -and $hmA[0].md5 -and $hmB[0].md5) {
+    Say ("hero motion: two captures 4 s apart, md5 {0} and {1}; identical {2}; on the home screen a still billboard is what a frozen hero looks like, so an identical pair here is a fault and not a legitimate repeat" -f $hmA[0].md5.Substring(0, 8), $hmB[0].md5.Substring(0, 8), ($hmA[0].md5 -eq $hmB[0].md5))
+  }
 
   # ---- nothing may be playing before he asks for anything -------------------
   # The billboard's own background attempt used to reach the full-screen player,
