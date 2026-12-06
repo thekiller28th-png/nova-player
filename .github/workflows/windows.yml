@@ -53,12 +53,14 @@ jobs:
       - name: Guard the names the user's install depends on
         shell: pwsh
         run: |
+          $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if (-not $ver) { throw 'package.json has no version' }
           $setup = Get-ChildItem dist\*-Setup-*.exe | Select-Object -First 1
           $portable = Get-ChildItem dist\*-Portable-*.exe | Select-Object -First 1
           if (-not $setup) { throw 'no Setup.exe produced' }
           if (-not $portable) { throw 'no Portable.exe produced' }
-          if ($setup.Name -ne 'Cinema-Setup-1.0.0.exe') { throw "installer name changed: $($setup.Name)" }
-          if ($portable.Name -ne 'Cinema-Portable-1.0.0.exe') { throw "portable name changed: $($portable.Name)" }
+          if ($setup.Name -ne "Cinema-Setup-$ver.exe") { throw "installer name changed: $($setup.Name), expected Cinema-Setup-$ver.exe" }
+          if ($portable.Name -ne "Cinema-Portable-$ver.exe") { throw "portable name changed: $($portable.Name), expected Cinema-Portable-$ver.exe" }
           "artifact names ok: $($setup.Name) $($portable.Name)" | Out-File -Append -Encoding utf8 verify.txt
           Get-FileHash $setup.FullName -Algorithm SHA256 | ForEach-Object { "sha256 $($setup.Name): $($_.Hash)" } | Out-File -Append -Encoding utf8 verify.txt
           Get-FileHash $portable.FullName -Algorithm SHA256 | ForEach-Object { "sha256 $($portable.Name): $($_.Hash)" } | Out-File -Append -Encoding utf8 verify.txt
