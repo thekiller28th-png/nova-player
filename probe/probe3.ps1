@@ -2635,6 +2635,67 @@ try {
 
   Stop-Process -Id $warm.Proc.Id -Force -ErrorAction SilentlyContinue
   Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
+function Cache-Across-Launch {
+  # The headline of this build: a title resolved once must not have its page read
+  # again on a later launch. The only way to measure that is a fresh process, so
+  # the app is launched a third time on the same profile and the same title is
+  # asked for again. What it answers with is the whole gate: status=cached means
+  # the disk index answered, status=ok means the page was read a second time for
+  # a title this machine had already resolved minutes earlier.
+  $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    $tc = 'tt1375666'
+    $name = 'Inception'
+    $warmLines = @(App-Log-Lines)
+    $first = @($warmLines | Where-Object { $_ -match '^\[imdb\]' -and $_ -match ('tconst=' + $tc) -and $_ -match 'status=ok' })
+    if ($first.Count -eq 0) {
+      $all = @($warmLines | Where-Object { $_ -match '^\[imdb\]' })
+      $r.detail = ('no page read for ' + $name + ' (' + $tc + ') was logged in the first launch, so there is nothing that could come back cached; ' + $all.Count + ' [imdb] line(s) were logged, first: ' + $(if ($all.Count -gt 0) { [string]$all[0] } else { 'none' }))
+      return $r
+    }
+    $firstLine = [string]$first[$first.Count - 1]
+    $firstMs = 'unknown'
+    if ($firstLine -match 'ms=(\d+)') { $firstMs = $Matches[1] }
+    Say ('cache: in the first launch ' + $name + ' was resolved from the page - ' + $firstLine)
+    $n0 = @(Get-Content (Join-Path $out 'boot-cache.out') -ErrorAction SilentlyContinue).Count
+    $third = Launch-App $exe 'cache'
+    Say ('cache: launched the app a third time, window visible {0} ms, rows {1} ms' -f $third.tWin, $third.tRows)
+    [void](Set-PinnedSize 'before the second-launch resolve')
+    [void][Ui3]::SetForegroundWindow($script:hwnd)
+    Start-Sleep -Milliseconds 1500
+    if (-not (Open-Detail $name)) { $r.detail = ('the ' + $name + ' sheet did not open in the third launch, so nothing was asked of the cache'); return $r }
+    Start-Sleep -Milliseconds 700
+    $tb = Sel-Point '#detail [data-trailer]'
+    if (-not $tb) { $r.detail = 'the sheet offered no Trailer button in the third launch, so nothing was asked of the cache'; return $r }
+    $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    Invoke-Click($tb.X, $tb.Y)
+    $up = Wait-Until { param($s) ($s.playerOpen -or $s.trailerPlayer.open -or $s.trailer.open) } 25 $t0
+    $msUp = if ([int]$up.ms -ge 0) { [int]$up.ms } else { -1 }
+    Start-Sleep -Milliseconds 1500
+    $lines = @(Get-Content (Join-Path $out 'boot-cache.out') -ErrorAction SilentlyContinue | Select-Object -Skip $n0)
+    $mine = @($lines | Where-Object { $_ -match '^\[imdb\]' -and $_ -match ('tconst=' + $tc) })
+    $cached = @($mine | Where-Object { $_ -match 'status=cached' })
+    $again = @($mine | Where-Object { $_ -match 'status=ok' })
+    $mineTxt = if ($mine.Count -gt 0) { ($mine -join ' / ') } else { 'no [imdb] line for ' + $tc }
+    $r.detail = ('{0} ({1}) was resolved from the page in the first launch in {2} ms; the app was launched a third time on the same profile and {0} was asked for again: the player came up {3} ({4} ms after the press); this launch logged: {5}; cached lines {6}, page-read lines {7}' -f $name, $tc, $firstMs, ([int]$up.ms -ge 0), $msUp, $mineTxt, $cached.Count, $again.Count)
+    if ($again.Count -gt 0) {
+      $r.verdict = 'FAIL'
+      $r.detail = ('the page was read again for a title this machine had already resolved, so nothing was persisted || ' + $r.detail)
+    } elseif ($cached.Count -gt 0) {
+      $r.verdict = 'PASS'
+    } else {
+      $r.detail = ('this launch logged no [imdb] line for ' + $tc + ', so which path answered cannot be said || ' + $r.detail)
+    }
+  } catch {
+    $r.detail = ('the second-launch cache check threw: ' + $_.Exception.Message)
+  }
+  return $r
+}
+
+  # ---- the cache across a launch: is a resolved title resolved again? --------
+  $cac = Cache-Across-Launch
+  Gate-Line '13 a resolved title is not read again on the next launch' $cac.verdict $cac.detail
+
   $script:uninstall = Uninstall-Check
   Say ("uninstall: {0}" -f $script:uninstall.detail)
   Gate-One
