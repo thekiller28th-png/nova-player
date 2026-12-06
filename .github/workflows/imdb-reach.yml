@@ -1,0 +1,48 @@
+name: imdb-reach
+
+# Answers one question and nothing else: can the Windows runner this gate uses
+# reach the IMDb endpoints the app's trailer chain depends on? Dispatch only.
+on:
+  workflow_dispatch:
+
+jobs:
+  reach:
+    runs-on: windows-2022
+    steps:
+      - name: Probe the IMDb endpoints the app uses
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $targets = @(
+            'https://v3.sg.media-imdb.com/suggestion/x/Inception.json',
+            'https://www.imdb.com/title/tt1375666/videogallery/',
+            'https://api.graphql.imdb.com/'
+          )
+          foreach ($u in $targets) {
+            $code = 'none'; $ms = 0; $bytes = 0; $note = ''
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            try {
+              $r = Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec 20 -Headers @{ 'User-Agent' = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
+              $code = [int]$r.StatusCode
+              $bytes = ([string]$r.Content).Length
+            } catch {
+              if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } else { $note = $_.Exception.Message }
+            }
+            $sw.Stop(); $ms = $sw.ElapsedMilliseconds
+            Write-Output ("REACH {0} | status {1} | {2} ms | {3} bytes | {4}" -f $u, $code, $ms, $bytes, $note)
+          }
+          Write-Output '--- the same suggestion call the app makes, parsed ---'
+          try {
+            $j = Invoke-RestMethod -Uri 'https://v3.sg.media-imdb.com/suggestion/x/Inception.json' -TimeoutSec 20 -Headers @{ 'User-Agent' = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
+            $n = @($j.d).Count
+            Write-Output ("SUGGEST entries {0}; first id {1}; first label {2}; first qid {3}" -f $n, $j.d[0].id, $j.d[0].l, $j.d[0].qid)
+            $hit = @($j.d | Where-Object { $_.l -eq 'Inception' })
+            Write-Output ("SUGGEST exact 'Inception' hits {0}: {1}" -f $hit.Count, (($hit | ForEach-Object { $_.id + '/' + $_.y + '/' + $_.qid }) -join ', '))
+          } catch {
+            Write-Output ("SUGGEST failed: " + $_.Exception.Message)
+          }
+          Write-Output '--- dns ---'
+          foreach ($h in @('v3.sg.media-imdb.com', 'www.imdb.com', 'api.graphql.imdb.com')) {
+            try { $a = [System.Net.Dns]::GetHostAddresses($h) | Select-Object -First 2 | ForEach-Object { $_.IPAddressToString }; Write-Output ("DNS {0} -> {1}" -f $h, ($a -join ', ')) }
+            catch { Write-Output ("DNS {0} -> FAILED {1}" -f $h, $_.Exception.Message) }
+          }
