@@ -468,7 +468,7 @@ function Hover-Clip([string]$query) {
 function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
   $r = @{ label = $label; query = $query; kind = ''; kind12 = ''; spinners = 0; playish = 0; stage = '';
           iframe = $false; video = $false; controls = @(); browserBy = ''; browserCmd = ''; browserOpened = $false;
-          embeds = 0; attempts = $attempts }
+          embeds = 0; attempts = $attempts; handed = ''; videoId = '' }
   try {
     if (-not (Open-Detail $query)) { Say ("gate({0}): the sheet for '{1}' did not open" -f $label, $query); return $r }
     $pre = @(Browser-Watch | ForEach-Object { [int]$_.ProcessId })
@@ -500,6 +500,7 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
         $r.iframe = [bool]$u12.hasIframe
         $r.video = [bool]$u12.hasVideo
         $r.controls = @($u12.controls)
+        if (-not $r.handed -and $r.browserCmd -match 'watch\?v=([A-Za-z0-9_-]{6,})') { $r.handed = $r.browserCmd; $r.videoId = $Matches[1] }
         if (@($u12.controls).Count -gt 0) {
           Say ("gate({0}): the trailer state offers these controls: {1}" -f $label, ((@($u12.controls) | ForEach-Object { "'" + $_.text + "'" }) -join ' '))
         } else { Say ("gate({0}): the trailer state offers no visible control at all" -f $label) }
@@ -513,6 +514,8 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
           $r.browserOpened = $true
           $r.browserBy = 'the trailer button itself'
           $r.browserCmd = ("handed to the shell: " + [string]$fresh[0])
+          $r.handed = [string]$fresh[0]
+          if ([string]$fresh[0] -match 'watch\?v=([A-Za-z0-9_-]{6,})') { $r.videoId = $Matches[1] }
           Say ("gate({0}) attempt {1}: the trailer button handed this url to the shell: {2}" -f $label, $i, [string]$fresh[0])
         }
       }
@@ -550,13 +553,16 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
               $r.browserOpened = $true
               $r.browserBy = ("a control reading '" + $btn.text + "'")
               $r.browserCmd = ("handed to the shell: " + $handed)
+              $r.handed = $handed
+              if ($handed -match 'watch\?v=([A-Za-z0-9_-]{6,})') { $r.videoId = $Matches[1] }
               Say ("gate({0}): the app handed this url to the shell: {1}" -f $label, $handed)
             } else {
               Say ("gate({0}): the app handed nothing to the shell within 10s of the click (opens.log lines before {1}, after {2})" -f $label, $opensBefore, @(Open-Lines).Count)
             }
             $after = Wait-BrowserWatch $pre 20
             $newPids = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $pidsBefore -notcontains $_.Id })
-            Say ("gate({0}): after the click, {1} new process(es) started: {2}; renderer asked the shell to open: {3}" -f $label, $newPids.Count, (($newPids | ForEach-Object { $_.Name + '(' + $_.Id + ')' }) -join ' '), (((Get-State).opens) -join ' | '))
+            $nowState = Get-State
+            Say ("gate({0}): after the click, {1} new process(es) started: {2}; renderer asked the shell to open: {3}; clicks that reached the browser control: {4}" -f $label, $newPids.Count, (($newPids | ForEach-Object { $_.Name + '(' + $_.Id + ')' }) -join ' '), (($nowState.opens) -join ' | '), (ClickCount $nowState 'tmBrowser'))
             if ($after) {
               $r.browserOpened = $true
               $r.browserBy = ("a control reading '" + $btn.text + "'")
@@ -738,11 +744,34 @@ function Open-Detail([string]$query) {
     $card = $hs.rects.card0
   }
   if (-not $card) { Say ("open '{0}': there is no card to click anywhere" -f $query); return $false }
-  $sc = Px-Frac $card 0.5 0.18
-  [Ui3]::Click($sc.X, $sc.Y)
+  # The hover panel can sit over the card and take the click for its own play
+  # button, which is what happened on 1.2.2: the sheet never opened and the
+  # player did. So the pointer is parked first, the panel is given time to
+  # close, and the click is one move-and-click that lands before it reopens.
   [Ui3]::MoveTo(1010, 500)
-  [void](Wait-Until { param($s) $s.detailOpen } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
-  Start-Sleep -Milliseconds 4500
+  Start-Sleep -Milliseconds 900
+  $calm = Get-State
+  if ($calm.phOn) { Start-Sleep -Milliseconds 1600; $calm = Get-State }
+  Say ("open '{0}': hover panel open before the click {1}" -f $query, $calm.phOn)
+  if ($calm.rects.searchCard0) { $card = $calm.rects.searchCard0 }
+  $sc = Px-Frac $card 0.5 0.5
+  [Ui3]::Click($sc.X, $sc.Y)
+  [void](Wait-Until { param($s) ($s.detailOpen -or $s.playerOpen) } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+  Start-Sleep -Milliseconds 1600
+  $landed = Get-State
+  if (-not $landed.detailOpen -and $landed.playerOpen) {
+    Say ("open '{0}': the click opened the PLAYER instead of the sheet; Escape and one more click" -f $query)
+    [Ui3]::Down(0x1B); [Ui3]::Up(0x1B)
+    Start-Sleep -Milliseconds 1400
+    $again = Get-State
+    $c2 = $again.rects.searchCard0
+    if ($c2) { $sc = Px-Frac $c2 0.5 0.25 }
+    [Ui3]::Click($sc.X, $sc.Y)
+    [void](Wait-Until { param($s) $s.detailOpen } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+    Start-Sleep -Milliseconds 1600
+  }
+  [Ui3]::MoveTo(1010, 500)
+  Start-Sleep -Milliseconds 3600
   $st = Get-State
   Say ("opened '{0}': detail sheet {1} is showing '{2}'; trailer caption now '{3}'; its buttons read '{4}'" -f $query, $st.detailOpen, $st.detailTitle, $st.trailer.kind, $st.detailCta)
   $script:mltByTitle[$query] = @{ count = $st.mlt.count; names = @($st.mlt.names); ids = @($st.mlt.ids) }
@@ -1089,8 +1118,10 @@ try {
 
   $gSeries = Trailer-Gate 'series' 'Breaking Bad' 1
   $v4 = 'FAIL'
-  $d4 = ("after {0} failed attempt(s) on Inception, the next title asked youtube for an embed {1} time(s), so it was still willing to try" -f $gFilm.attempts, $gSeries.embeds)
-  if ($gSeries.embeds -gt 0) { $v4 = 'PASS' }
+  $pvsPre = Preview-Verdict $gSeries
+  $d4 = ("after {0} attempt(s) on Inception, the next title's state reads caption '{1}', spinner(s) {2}, play-ish control(s) {3}, and it handed {4} to the shell" -f $gFilm.attempts, $gSeries.kind12, $gSeries.spinners, $gSeries.playish, $(if ($gSeries.videoId) { 'video ' + $gSeries.videoId } else { 'nothing' }))
+  if ($pvsPre.verdict -eq 'PASS' -and $gSeries.videoId -and $gSeries.videoId -ne $gFilm.videoId) { $v4 = 'PASS' }
+  elseif ($pvsPre.verdict -eq 'PASS' -and $gSeries.videoId -and $gSeries.videoId -eq $gFilm.videoId) { $d4 = $d4 + '; the same video id as the first title, so this is not evidence the second title was handled at all' }
   Gate-Line '4 one bad title does not poison the rest' $v4 $d4
   $pvs = Preview-Verdict $gSeries
   Gate-Line '2 honest Preview state, series' $pvs.verdict $pvs.detail
