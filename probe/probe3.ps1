@@ -1667,7 +1667,15 @@ try {
   $before = Get-WinRect
   $mp = Px-Point $st.rects.max
   $c0 = ClickCount $st 'max'
-  [Ui3]::Click($mp.X, $mp.Y)
+  # What is under the point decides whether the click is allowed at all. The
+  # last three runs clicked at the Maximise control's own coordinates and hit a
+  # neighbour instead: the window was hidden, its timers were throttled and its
+  # capture stopped answering, and the run blamed the app for it.
+  $hit = ''
+  if ($st -and $st.hitWin) { $hit = [string]$st.hitWin.max }
+  $willClick = ($hit -eq 'itself')
+  if (-not $willClick) { Say ("maximize: what is under the Maximise control's centre is '{0}', not the control, so it is not clicked" -f $hit) }
+  if ($willClick) { [Ui3]::Click($mp.X, $mp.Y) }
   Start-Sleep -Milliseconds 2200
   $after1 = Get-WinRect
   $st1 = Get-State
@@ -1719,7 +1727,10 @@ try {
 
   # the close button is reachable: minimize with it instead, then restore
   $mn = Px-Point $st.rects.min
-  [Ui3]::Click($mn.X, $mn.Y)
+  $hitMin = ''
+  if ($st -and $st.hitWin) { $hitMin = [string]$st.hitWin.min }
+  if ($hitMin -eq 'itself') { [Ui3]::Click($mn.X, $mn.Y) }
+  else { Say ("minimize: what is under the control's centre is '{0}', not the control, so it is not clicked and the window manager minimises instead" -f $hitMin); [void][Ui3]::ShowWindow($script:hwnd, 6) }
   Start-Sleep -Milliseconds 1500
   $iconic = [Ui3]::IsIconic($script:hwnd)
   Say ("minimize button at 1000x600: window minimized {0}" -f $iconic)

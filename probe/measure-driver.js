@@ -565,6 +565,17 @@ const PROBE = `(() => {
     docClicks: window.__probeDocClicks || 0,
     lastClick: window.__probeLastClick || '',
     lastCard: window.__probeLastCard || null,
+    hitWin: (() => {
+      const out = {};
+      for (const k of ['min', 'max', 'close']) {
+        const el = document.querySelector('[data-win=' + k + ']');
+        if (!el) { out[k] = 'absent'; continue; }
+        const b = el.getBoundingClientRect();
+        const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        out[k] = at ? (at.closest('[data-win]') === el ? 'itself' : 'other:' + at.tagName.toLowerCase() + '.' + String(at.className || '').replace(/\s+/g, '.').slice(0, 30)) : 'none';
+      }
+      return out;
+    })(),
     hitSearchCard: (() => { if (!searchCard0) return ''; const e = document.elementFromPoint(searchCard0[0] + searchCard0[2] / 2, searchCard0[1] + searchCard0[3] / 2); return e ? (e.tagName.toLowerCase() + '.' + String(e.className || '').replace(/\s+/g, '.') + (e.closest('.poster') ? ' [poster]' : e.closest('.ph') ? ' [hoverpanel]' : '')) : 'none'; })(),
     winStates: window.__probeWinStates || 0,
     winSeq: window.__probeWinSeq || [],
@@ -741,6 +752,16 @@ app.whenReady().then(async () => {
   let beats = 0;
   for (;;) {
     if (++beats % 25 === 0) { try { line('timeline.log', 'beat\t' + beats + '\t' + Date.now()); } catch (e) { } }
+    /* A hidden or minimised window throttles its own timers and its capture
+       never answers, which is how a run loses ten shots and reads a page that
+       is not moving. Nothing in this gate wants the window hidden, so it is
+       brought back and the timeline says it happened. */
+    try {
+      if (w && !w.isDestroyed()) {
+        if (w.isMinimized()) { w.restore(); line('timeline.log', 'winRestored\t' + Date.now()); }
+        if (!w.isVisible()) { w.show(); w.focus(); line('timeline.log', 'winReshown\t' + Date.now()); }
+      }
+    } catch (e) { }
     try { await w.webContents.executeJavaScript(HOOK, true); } catch (e) {}
     let s = null;
     try { s = await w.webContents.executeJavaScript(PROBE, true); } catch (e) { s = null; }
