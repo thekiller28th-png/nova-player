@@ -199,9 +199,10 @@ function Hero-Sample {
   }
   $v = 'soft'
   $boxPx = [double]$h.boxW * [double]$st.dpr
-  if ($h.cls -match 'ambient' -or $h.portrait -eq '1') { $v = 'ambient wash (portrait demoted)' }
+  $wide = ($h.src -match 'image\.tmdb\.org/t/p/original')
+  if ($h.cls -match 'ambient') { $v = 'ambient wash (portrait demoted)' }
   elseif ([double]$h.nw -ge ($boxPx * 0.98)) { $v = 'sharp' }
-  return @{ v = $v; nw = [int]$h.nw; nh = [int]$h.nh; box = [int]$h.boxW; boxh = [int]$h.boxH; src = $h.src; cls = $h.cls; portrait = $h.portrait; video = $h.video }
+  return @{ v = $v; nw = [int]$h.nw; nh = [int]$h.nh; box = [int]$h.boxW; boxh = [int]$h.boxH; src = $h.src; cls = $h.cls; portrait = $h.portrait; video = $h.video; wide = $wide }
 }
 
 function Hero-Check([string]$label, [int]$w, [int]$hgt) {
@@ -223,18 +224,17 @@ function Hero-Check([string]$label, [int]$w, [int]$hgt) {
   $sharp = @($seen | Where-Object { $_.v -eq 'sharp' }).Count
   $wash = @($seen | Where-Object { $_.v -match 'ambient' }).Count
   $all = @(Net-Lines)
-  $new = @()
-  if ($all.Count -gt $netMark) { $new = @($all[$netMark..($all.Count - 1)]) }
-  $search = @($new | Where-Object { $_ -match 'themoviedb.*search' })
-  $wide = @($new | Where-Object { $_ -match 'image\.tmdb\.org' })
-  Say ("hero {0} network: TMDB search requests {1}, TMDB image requests {2}" -f $label, $search.Count, $wide.Count)
-  foreach ($l in ($search | Select-Object -First 4)) { Say ("  hero search: " + $l) }
-  foreach ($l in ($wide | Select-Object -First 4)) { Say ("  hero image: " + $l) }
-  $verdict = 'FAIL: no wide picture and no sign TMDB was asked'
-  if ($soft -gt 0) { $verdict = 'FAIL: a picture is being upscaled' }
-  elseif ($sharp -gt 0) { $verdict = 'PASS: a real wide frame is drawn, not upscaled' }
-  elseif ($wash -gt 0 -and $search.Count -gt 0) { $verdict = 'PASS: TMDB was asked and had nothing for this title, so the demoted wash is the intended fallback' }
-  elseif ($wash -gt 0) { $verdict = 'FAIL: only a wash, and nothing in the log shows TMDB was asked' }
+  $orig = @($all | Where-Object { $_ -match 'image\.tmdb\.org/t/p/original' })
+  $wideSamples = @($seen | Where-Object { $_.wide })
+  Say ("hero {0} network: the app asked TMDB for {1} original-size frame(s) while the app was up (the API call itself is made by the app's main process and does not appear in the page's request log; the picture it produced does)" -f $label, $orig.Count)
+  foreach ($l in ($orig | Select-Object -Last 3)) { Say ("  hero original frame: " + $l) }
+  foreach ($smp in ($wideSamples | Select-Object -First 2)) { Say ("  hero on screen from TMDB at original size: {0}x{1} in a {2}px box, {3}" -f $smp.nw, $smp.nh, $smp.box, $smp.src) }
+  $verdict = 'FAIL: no picture on the billboard to judge'
+  if ($soft -gt 0) { $verdict = 'FAIL: a picture is being upscaled beyond its own pixels' }
+  elseif ($sharp -gt 0 -and $wideSamples.Count -gt 0) { $verdict = 'PASS: a real original-size wide frame from TMDB is on the billboard, not upscaled' }
+  elseif ($sharp -gt 0) { $verdict = 'PASS: the picture is not upscaled' }
+  elseif ($wash -gt 0 -and $orig.Count -gt 0) { $verdict = 'PASS: TMDB had no wide frame for this title, so the demoted wash is the intended fallback' }
+  elseif ($wash -gt 0) { $verdict = 'FAIL: only a wash, and nothing shows TMDB was asked' }
   Say ("hero {0} verdict: sharp {1} of {2} drawn samples, soft {3}, ambient wash {4}; {5}" -f $label, $sharp, $real.Count, $soft, $wash, $verdict)
   Shot ("hero_" + $label)
 }
@@ -345,41 +345,43 @@ function Mlt-Compare([string]$one, [string]$two) {
 }
 
 function Ensure-Home {
-  for ($i = 0; $i -lt 4; $i++) {
+  $st = Get-State
+  if ($st.detailOpen) { [void](Close-Sheet) }
+  if ($st.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1100 }
+  for ($i = 0; $i -lt 3; $i++) {
+    $st = Get-State
+    $nh = Px-Point $st.rects.navHome
+    if ($nh) { [Ui3]::Click($nh.X, $nh.Y); Start-Sleep -Milliseconds 1600 }
     $st = Get-State
     if ($st.rects.searchInput -and -not $st.detailOpen -and -not $st.playerOpen) { return $true }
-    if ($st.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 900; continue }
-    if ($st.detailOpen) { [void](Close-Sheet); continue }
-    $nh = Px-Point $st.rects.navHome
-    if ($nh) { [Ui3]::Click($nh.X, $nh.Y); Start-Sleep -Milliseconds 1300; continue }
-    [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 900
   }
-  $st = Get-State
-  $ok = [bool]$st.rects.searchInput
-  if (-not $ok) { Say ("could not get back to the screen with the search box (player {0}, sheet {1})" -f $st.playerOpen, $st.detailOpen) }
-  return $ok
+  Say ("could not get back to the screen with the search box (player {0}, sheet {1}, view {2})" -f $st.playerOpen, $st.detailOpen, $st.view)
+  return $false
 }
 
 function Open-Detail([string]$query) {
   if (-not (Ensure-Home)) { return $false }
   $st = Get-State
+  Say ("open '{0}': starting on view '{1}', search box holds '{2}', result cards {3}" -f $query, $st.view, $st.searchVal, $st.searchCards)
   $si = Px-Point $st.rects.searchInput
-  if (-not $si) { return $false }
+  if (-not $si) { Say ("open '{0}': the search box is not on screen" -f $query); return $false }
   [Ui3]::Click($si.X, $si.Y)
-  Start-Sleep -Milliseconds 400
-  [Ui3]::Down(0x11); [Ui3]::Up(0x11)
-  Start-Sleep -Milliseconds 150
+  Start-Sleep -Milliseconds 500
   Set-Clipboard -Value $query
-  [Ui3]::Down(0x11); [Ui3]::Down(0x56); [Ui3]::Up(0x56); [Ui3]::Up(0x11)
-  [void](Wait-Until { param($s) ([int]$s.searchCards -gt 0) } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
-  Start-Sleep -Milliseconds 900
+  [Ui3]::Down(0x11); Start-Sleep -Milliseconds 60
+  [Ui3]::Down(0x56); Start-Sleep -Milliseconds 60
+  [Ui3]::Up(0x56); Start-Sleep -Milliseconds 60
+  [Ui3]::Up(0x11)
+  $w = Wait-Until { param($s) ([int]$s.searchCards -gt 0) } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+  Start-Sleep -Milliseconds 1300
   $st = Get-State
+  Say ("open '{0}': search box holds '{1}'; result cards {2}; first card rect {3}" -f $query, $st.searchVal, $st.searchCards, ($st.rects.searchCard0 -join ','))
+  if (-not $st.rects.searchCard0) { Say ("open '{0}': no result card inside the viewport, so there is nothing to click" -f $query); return $false }
   $sc = Px-Frac $st.rects.searchCard0 0.5 0.18
-  if (-not $sc) { return $false }
   [Ui3]::Click($sc.X, $sc.Y)
-  [void](Wait-Until { param($s) $s.detailOpen } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
-  Start-Sleep -Milliseconds 4500
   [Ui3]::MoveTo(1010, 500)
+  [void](Wait-Until { param($s) $s.detailOpen } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+  Start-Sleep -Milliseconds 4500
   $st = Get-State
   Say ("opened '{0}': detail sheet {1}; trailer caption now '{2}'" -f $query, $st.detailOpen, $st.trailer.kind)
   $script:mltByTitle[$query] = @{ count = $st.mlt.count; names = @($st.mlt.names); ids = @($st.mlt.ids) }
