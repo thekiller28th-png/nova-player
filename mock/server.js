@@ -133,6 +133,23 @@ function serveFile(req, res, file, type) {
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, `http://127.0.0.1:${PORT}`);
   const p = u.pathname;
+  /* TMDB-shaped answers, so the cast path can be measured without a real key:
+     one person with a photo, one without, and a name the provider spells
+     differently from TMDB. */
+  if (p.startsWith('/3/')) {
+    const CAST = [
+      { id: 1, name: 'M. Okafor', character: 'Ada', profile_path: '/face-okafor.jpg', order: 0 },
+      { id: 2, name: 'L. Brandt', character: 'Rune', profile_path: null, order: 1 }
+    ];
+    if (p === '/3/search/movie') {
+      const q = String(u.searchParams.get('query') || '').toLowerCase();
+      return json(res, { results: q === 'nightfall' ? [{ id: 9001, title: 'Nightfall', release_date: '2024-05-01' }] : [] });
+    }
+    if (p === '/3/movie/9001') {
+      return json(res, { id: 9001, credits: { cast: CAST, crew: [{ job: 'Director', name: 'Ana Vidal' }] } });
+    }
+    return json(res, {});
+  }
   const q = u.searchParams;
 
   if (p === '/player_api.php') {
