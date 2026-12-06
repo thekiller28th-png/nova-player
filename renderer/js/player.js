@@ -88,7 +88,7 @@
             <span class="pl-time" id="pl-time">${isLive ? '' : '0:00 / 0:00'}</span>
             <span class="pl-live" id="pl-live" style="${isLive ? '' : 'display:none'}"><i></i>LIVE</span>
             <span class="spacer"></span>
-            ${it.source === 'clip' ? `<button class="pl-real" id="pl-real" title="Open the real trailer in your browser">Real trailer</button>` : ''}
+            ${it.source === 'clip' && (window.TrailerOffer ? TrailerOffer.canOffer(it) : !!it.name) ? `<button class="pl-real" id="pl-real" title="Open the real trailer in your browser">Real trailer</button>` : ''}
             ${isLive ? '' : `<button class="pl-btn stroke ctl icon ghost" id="pl-list" title="Trailers"><span class="ct">${ICONS.list}</span></button>`}
             <button class="pl-ar" id="pl-ar" title="Aspect ratio (R)"><span class="lbl" id="pl-ar-lbl">Auto</span></button>
             <span class="pl-time" id="pl-quality"></span>
@@ -755,17 +755,16 @@
       const it = this.item || {};
       let r = null;
       try { r = await API.trailerYoutube({ name: it.name || '', year: it.year || 0, tconst: it.tconst || '' }); } catch (e) { r = null; }
-      /* The exact trailer's own page when the list could be read, and the
-         title's gallery page when it could not. Never a search, and never a
-         button that quietly does nothing. */
-      const tconst = String((r && r.tconst) || it.tconst || '');
-      /* The trailer's own page, then the title's gallery page, and only when
-         there is no title at all, a search for the name. A button that does
-         nothing is the one outcome this must never have. */
-      const url = (r && r.ok && r.url) ? String(r.url)
-        : (/^tt\d+$/.test(tconst) ? 'https://www.imdb.com/title/' + tconst + '/videogallery/'
-          : (it.name ? 'https://www.imdb.com/find/?q=' + encodeURIComponent(it.name) : ''));
+      /* The trailer's own page when the list could be read, the title's gallery
+         page when only its IMDb number is known, and a search only for a name
+         that is a title. A row named after its broadcast date gets no button at
+         all rather than a search for the date, and a button that has nothing to
+         open is taken away instead of quietly doing nothing. */
+      const url = (window.TrailerOffer && TrailerOffer.offerTarget)
+        ? TrailerOffer.offerTarget(it, r)
+        : ((r && r.ok && r.url) ? String(r.url) : '');
       if (url) API.openExternal(url);
+      else { const b = $('#pl-real', this.host()); if (b) b.remove(); }
       return url;
     },
 
