@@ -129,3 +129,31 @@ Keep the screenshot, and report the site outcome for the lease.
 
 Upload shape: one file per page, no `folderId`, then check the host's own md5 of
 what it received against the local md5, and the byte size against the gate run.
+
+## Open probe gaps, written down at the 1.2.6 gate
+
+The 1.2.6 gate (run 47651803491, tag `v1.2.6-gate-65c51bd`) refused on two FAILs
+and left four NOT MEASURED lines. What each of them means for the next run:
+
+1. **Gate 2 (series) and gate 4 FAIL on "Trailer unavailable".** Both were
+   written against the old behaviour, where a Trailer press played the film's own
+   opening seconds. That stand-in is gone: when the embed is refused the sheet now
+   says the trailer cannot play in the app. Read the sheet's own controls at that
+   moment before calling it an app defect. If the modal carries a browser control
+   and the probe never pressed it, this is a probe fix; if there is no browser
+   control, it is a real defect.
+2. **Gate 15 needs to scroll the poster into view.** At 1280x960 and 1000x600 the
+   recorded poster rect was from a scrolled page, so the pointer landed outside
+   the viewport and no panel opened. The 1920x1080 measurement is valid.
+3. **Gate 16 needs the sheet to open at 1000x600.** At that size the sheet for
+   Inception did not open, so the player bar was never reached. 1920 and 1280 both
+   measured and held.
+4. **Gate 14 is capped by the ids, not the app.** Both default self-test ids
+   (`aqz-KE-bpKQ`, `M7lc1UVf-VE`) answer YouTube error 150 - the owner does not
+   allow embedding. The embed answered (7 and 9 messages, player state 3), so the
+   app's handshake works. Point `NOVA_SELFTEST_VIDEO` at ids that allow embedding
+   if this question must be answered on real hardware.
+
+The tag is not the problem: `v1.2.6-gate-65c51bd` still points at 65c51bd and may
+be re-dispatched once the criteria are right. Do not move it, and do not move the
+plain `v1.2.6` tag, which was never created because the attach step never ran.
