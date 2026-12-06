@@ -157,7 +157,7 @@
   async function home() {
     const v = view('home');
     v.innerHTML = `<div class="hero" id="hero"><div class="hero-body"><div class="eyebrow">Loading your library</div></div></div>
-      <div id="h-shelves" style="margin-top:8px">${skelRow(6)}</div>`;
+      <div id="h-shelves">${skelRow(6)}</div>`;
     /* Draw from the catalogue on disk the moment there is one; only wait on
        the provider when this is the very first run. */
     const cached = App.home && (App.home.trending || App.home.live || App.home.series);

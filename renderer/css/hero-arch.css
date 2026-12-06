@@ -75,7 +75,7 @@
 .hero .cta .ctl{height:80px;padding:0 36px;font-size:17px;letter-spacing:.2em;--ctl-fs:17px}
 .hero .cta .ctl svg{width:17px;height:17px}
 
-.hero .hero-art{position:absolute;left:807px;top:6px;width:1173px;height:688px;flex:none;
+.hero .hero-art{position:absolute;left:807px;top:6px;bottom:auto;width:1173px;height:688px;flex:none;
   clip-path:path('M0.0,688.8 L0.0,344.4 C0.0,117.1 340.2,0.0 586.5,0.0 C832.8,0.0 1173.0,117.1 1173.0,344.4 L1173.0,688.8 Z');z-index:1;filter:drop-shadow(0 30px 60px rgba(0,0,0,.72))}
 .hero .hero-art .matte{clip-path:path('M0.0,681.2 L0.0,340.6 C0.0,115.7 338.3,0.0 583.5,0.0 C828.7,0.0 1167.0,115.7 1167.0,340.6 L1167.0,681.2 Z')}
 
@@ -96,7 +96,7 @@
 .hero .cta{margin:0;gap:16px}
 .hero .cta .ctl{height:46px;padding:0 20px;font-size:10.5px;letter-spacing:.2em;--ctl-fs:10.5px}
 .hero .cta .ctl svg{width:11px;height:11px}
-.hero .hero-art{position:absolute;left:460px;top:6px;width:580px;height:340.6px;flex:none;
+.hero .hero-art{position:absolute;left:460px;top:6px;bottom:auto;width:580px;height:340.6px;flex:none;
   clip-path:path('M0.0,340.6 L0.0,170.3 C0.0,57.9 168.2,0.0 290.0,0.0 C411.8,0.0 580.0,57.9 580.0,170.3 L580.0,340.6 Z');z-index:1;filter:drop-shadow(0 18px 36px rgba(0,0,0,.72))}
 .hero .hero-art .matte{clip-path:path('M0.0,335.0 L0.0,167.5 C0.0,56.9 166.4,0.0 287.0,0.0 C407.6,0.0 574.0,56.9 574.0,167.5 L574.0,335.0 Z')}
 
@@ -113,3 +113,16 @@
 
 /* the label's rule takes the render's colour, not the base sheet's warmer one */
 .hero .eyebrow::after{background:rgba(233,206,126,.38)}
+
+/* ---- air between the band and the shelf row ----
+   The approved pair puts the arch's base on the shelf line: 798 in the mock,
+   which is 754 here (band 60-752, shelf 2 below it, --hero-air 32 under the
+   button row at 722). At 1000 the same pair starts the shelf at 418, 8 below
+   the band's bottom, --hero-air 17 under the button row at 401. This used to be
+   an inline margin-top:8px on #h-shelves, which no media query could reach. */
+#h-shelves{margin-top:2px}
+/* The wrapper's margin collapses with the first row's own head margin, so the
+   head's 8 is what actually lands above it. Zeroed here only, so the air between
+   rows is untouched: the gap that survives is the wrapper's 2. */
+#view-home #h-shelves > .shelf:first-child > .shelf-head{margin-top:0}
+@media (max-width:1120px){ #h-shelves{margin-top:8px} }
