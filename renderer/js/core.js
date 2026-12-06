@@ -65,6 +65,17 @@
     return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   }
 
+  /* The gold palette and the rail-haze background only paint when <html>
+     carries both t10 and v15: every one of those rules is written .v15 … and a
+     missing class is a silent recolour, not an error. Say it out loud instead. */
+  (function assertTheme() {
+    try {
+      const c = ' ' + (document.documentElement.className || '') + ' ';
+      const missing = ['t10', 'v15'].filter((k) => c.indexOf(' ' + k + ' ') === -1);
+      if (missing.length) console.error('[theme] <html> is missing ' + missing.join(', ') + ': the gold palette and the rail-haze background will not paint');
+    } catch (e) {}
+  })();
+
   const ICONS = {
     play: '<svg class="ic-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>',
     pause: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.5v14H7zm6.5 0H17v14h-3.5z"/></svg>',

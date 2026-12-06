@@ -808,6 +808,206 @@ ipcMain.handle('tmdb:related', async (_e, item) => {
     return { ok: false, found: false, entries: [], error: e.message };
   }
 });
+/* ---------------- the trailer picker ----------------
+   Every video IMDb states for a title, grouped: the show itself first, then
+   each season ascending, and inside a group the source's own order. Page one
+   and the pages after it are the same pagination request the site makes, sent
+   with the site's own headers on this session so its cookies ride along;
+   nothing here reads a page in a browser.
+
+   Pacing, retries and stop reasons live in lib/trailer-gallery.js, whose
+   budget (12 s, 8 pages) is deliberately separate from the play chain's 4 s:
+   the picker opens on the first page and the rows fill in behind it.
+
+   The answer is cached per show for a week, and a walk that stopped early
+   resumes from its cursor instead of starting again. A capped or errored walk
+   gets one background retry, twenty seconds after the sheet is up, merged into
+   the cache: the list the viewer is looking at is never rebuilt under their
+   cursor. */
+const G = require('./lib/trailer-gallery.js');
+const galleryDir = path.join(app.getPath('userData'), 'gallery');
+const galleryRetry = new Set();
+
+function pageOfNodes(nodes, total) {
+  return { contentData: { data: { title: { videoStrip: {
+    edges: nodes.map((n) => ({ node: n })),
+    total: total == null ? null : total,
+    pageInfo: null
+  } } } } };
+}
+
+async function galleryFetchPage(showTconst, cursor) {
+  /* The renderer partition by name: `session` in this file is the provider
+     session, not Electron's module. */
+  const ses = require('electron').session.fromPartition(RENDER_PARTITION);
+  const res = await ses.fetch(G.galleryUrl(showTconst, { cursor: cursor, first: 50 }), { headers: G.GALLERY_HEADERS });
+  if (!res.ok) { const e = new Error('http ' + res.status); e.status = res.status; throw e; }
+  return G.galleryPage(await res.json());
+}
+
+async function walkGallery(showTconst, start) {
+  const s = start || {};
+  const nodes = Array.isArray(s.nodes) ? s.nodes.slice() : [];
+  const seen = new Set(nodes.map((n) => n && n.id).filter(Boolean));
+  const walked = await G.paginate({
+    startCursor: s.cursor || null,
+    maxPages: 8,
+    budgetMs: 12000,
+    fetchPage: (cursor) => galleryFetchPage(showTconst, cursor)
+  });
+  for (const n of walked.nodes) {
+    const id = n && n.id;
+    if (id && !seen.has(id)) { seen.add(id); nodes.push(n); }
+  }
+  return { nodes: nodes, cursor: walked.cursor, total: walked.total, complete: walked.complete, stop: walked.stop };
+}
+
+function nodesFromCache(entry) {
+  const out = [];
+  for (const page of (entry && entry.pages) || []) for (const n of G.videoNodes(page)) out.push(n);
+  return out;
+}
+
+/* One retry per show, well after the sheet is on screen. It only ever writes
+   the cache; nothing is pushed into a picker that is already open. */
+function scheduleGalleryRetry(showTconst) {
+  if (galleryRetry.has(showTconst)) return;
+  galleryRetry.add(showTconst);
+  const t = setTimeout(async () => {
+    try {
+      const hit = G.loadCache({ dir: galleryDir, tconst: showTconst });
+      if (!hit.usable || hit.entry.complete) return;
+      const w = await walkGallery(showTconst, { nodes: nodesFromCache(hit.entry), cursor: hit.cursor });
+      G.saveCache({ dir: galleryDir, tconst: showTconst, entry: {
+        pages: [pageOfNodes(w.nodes, w.total)], cursor: w.cursor, total: w.total,
+        complete: w.complete, stop: w.stop, pagesFetched: 1
+      } });
+    } catch (e) { /* a retry that fails is not an error the viewer sees */ }
+    finally { galleryRetry.delete(showTconst); }
+  }, 20000);
+  if (t.unref) t.unref();
+}
+
+/* Phase one: the title's own page, which carries the newest videos and plants
+   the session cookies the paging needs. Phase two: the rest of the pages, at
+   the pacing lib/trailer-gallery.js sets. The picker asks for phase one, paints,
+   then asks for phase two and fills in: nothing waits fifteen seconds for a
+   list that is already useful after one. */
+async function readTitlePageProps(tconst) {
+  const html = await renderPageHtml('https://www.imdb.com/title/' + tconst + '/', 6000);
+  const m = /<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(html || '');
+  if (!m) return null;
+  try { const nd = JSON.parse(m[1]); return (nd && nd.props && nd.props.pageProps) || null; } catch (e) { return null; }
+}
+
+function galleryAnswer(showTconst, nodes, complete, stop, extra) {
+  const gallery = G.buildGallery(Object.assign({
+    pages: [pageOfNodes(nodes, null)],
+    showTconst: showTconst,
+    complete: complete
+  }, extra || {}));
+  return Object.assign({ ok: true, tconst: showTconst, complete: complete, stop: stop || null, more: !complete }, gallery);
+}
+
+ipcMain.handle('trailer:gallery', async (_e, req) => {
+  const r = req || {};
+  let show = String(r.showTconst || r.tconst || '');
+  if (!/^tt\d+$/.test(show)) {
+    try { show = await imdb.findTconst(r.name || '', r.year || 0, 4000, 2); } catch (e) { show = ''; }
+  }
+  if (!/^tt\d+$/.test(show)) return { ok: false, reason: 'no-match' };
+  const extra = { seasonCount: r.seasonCount, seasonTconsts: r.seasonTconsts };
+
+  if (r.continue !== true) {
+    /* Phase one: what the cache already has, or the title page's own strip. */
+    const hit = G.loadCache({ dir: galleryDir, tconst: show });
+    if (hit.usable) {
+      return Object.assign(galleryAnswer(show, nodesFromCache(hit.entry), hit.entry.complete === true, hit.entry.stop, extra), { cached: true });
+    }
+    const pp = await readTitlePageProps(show);
+    const nodes = pp ? G.videoNodes(pp) : [];
+    const info = pp ? G.pageInfo(pp) : { total: null, endCursor: null };
+    /* The same page states how many seasons the show has, which is what lets a
+       season row say "none" instead of "still looking". No second read. */
+    if (extra.seasonCount == null && pp) extra.seasonCount = G.seasonCount(pp);
+    G.saveCache({ dir: galleryDir, tconst: show, entry: {
+      pages: [pageOfNodes(nodes, info.total)], cursor: info.endCursor || null, total: info.total,
+      complete: false, stop: 'partial', pagesFetched: 1
+    } });
+    const first = galleryAnswer(show, nodes, false, 'partial', extra);
+    first.fromPage = !!pp;
+    return first;
+  }
+
+  /* Phase two: walk the rest from where the cache stopped, then answer again. */
+  const hit = G.loadCache({ dir: galleryDir, tconst: show });
+  const start = hit.usable ? { nodes: nodesFromCache(hit.entry), cursor: hit.cursor } : { nodes: [], cursor: null };
+  let w = null;
+  try { w = await walkGallery(show, start); } catch (e) { w = null; }
+  if (!w) return Object.assign(galleryAnswer(show, start.nodes, false, 'error', extra), { cached: hit.usable === true, walkFailed: true });
+  G.saveCache({ dir: galleryDir, tconst: show, entry: {
+    pages: [pageOfNodes(w.nodes, w.total)], cursor: w.cursor, total: w.total,
+    complete: w.complete, stop: w.stop, pagesFetched: 1
+  } });
+  if (!w.complete) scheduleGalleryRetry(show);
+  return Object.assign(galleryAnswer(show, w.nodes, w.complete, w.stop, extra), {
+    cached: hit.usable === true, walkedPages: w.nodes.length
+  });
+});
+
+/* One named video, for a row the viewer picked. The page payload carries only
+   the newest handful, so an older one answers not-in-page with the video's own
+   IMDb address: the picker offers that rather than playing a different video. */
+ipcMain.handle('trailer:video', async (_e, req) => {
+  const r = req || {};
+  const id = String(r.videoId || '');
+  if (!/^vi\d+$/.test(id)) return { ok: false, reason: 'bad-id' };
+  let v = null;
+  try { v = await imdb.resolveVideo({ tconst: r.tconst || '', name: r.name || '', year: r.year || 0 }, id); } catch (e) { v = null; }
+  if (v && v.ok && v.url) return v;
+  return { ok: false, reason: (v && v.reason) || 'not-in-page', url: 'https://www.imdb.com/video/' + id + '/' };
+});
+
+/* How many seasons a show states it has. A season row may only say "no
+   trailers" once the walk is complete, and that needs the count, which lives on
+   the title's own page. The picker asks for it after its first paint. */
+ipcMain.handle('trailer:seasons', async (_e, req) => {
+  const r = req || {};
+  let tconst = String(r.tconst || '');
+  if (!/^tt\d+$/.test(tconst)) {
+    try { tconst = await imdb.findTconst(r.name || '', r.year || 0, 4000, 2); } catch (e) { tconst = ''; }
+  }
+  if (!/^tt\d+$/.test(tconst)) return { ok: false, reason: 'no-match' };
+  try {
+    const html = await renderPageHtml('https://www.imdb.com/title/' + tconst + '/', 6000);
+    const m = /<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(html || '');
+    if (!m) return { ok: false, reason: 'no-page', tconst: tconst };
+    const nd = JSON.parse(m[1]);
+    const n = G.seasonCount(nd.props && nd.props.pageProps);
+    return { ok: n != null, tconst: tconst, seasonCount: n };
+  } catch (e) { return { ok: false, reason: 'error', tconst: tconst }; }
+});
+
+/* The real trailer's own address, for the browser offer under the film's clip.
+   One gallery page, not a walk: the offer needs the newest trailer, not the
+   whole list. */
+ipcMain.handle('trailer:youtube', async (_e, item) => {
+  const it = item || {};
+  let tconst = String(it.tconst || it.imdbId || '').trim();
+  if (!/^tt\d+$/.test(tconst)) {
+    try { tconst = await imdb.findTconst(it.name || '', it.year || it.released || 0, 4000, 2); } catch (e) { tconst = ''; }
+  }
+  if (!/^tt\d+$/.test(tconst)) return { ok: false, reason: 'no-match' };
+  let page = null;
+  try { page = await galleryFetchPage(tconst, null); } catch (e) { page = null; }
+  if (!page) return { ok: false, reason: 'no-gallery', tconst: tconst };
+  const nodes = (page.edges || []).map((e) => e && e.node).filter(Boolean);
+  const trailers = nodes.filter((n) => G.kindOf(n) === 'trailer');
+  const pick = trailers[0] || nodes.filter((n) => G.kindOf(n) === 'teaser')[0] || null;
+  if (!pick || !pick.id) return { ok: false, reason: 'no-trailer', tconst: tconst };
+  return { ok: true, tconst: tconst, videoId: pick.id, url: 'https://www.youtube.com/watch?v=' + pick.id };
+});
+
 ipcMain.handle('trailer:test', async () => {
   const key = tmdbKey();
   if (!key) return { ok: false, error: 'No key set.' };

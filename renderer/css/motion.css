@@ -51,8 +51,17 @@ body.bar-scrolled .topbar .nav-item.on::after{bottom:10px}
 .player{transition:opacity 240ms var(--m-out)}
 .player.closing{opacity:0;transition:opacity 200ms var(--m-in)}
 
+/* ---------- 05b shelf arrow press: 90ms, its own gesture ----------
+   The press is an acknowledgement, the glide is the movement, and they are not
+   the same gesture: this is 90ms and tight, the glide is 700ms spring (900ms
+   momentum when held) and is never shortened, interrupted or coupled to this.
+   Deliberately its own rule rather than the shared control transition, whose
+   opacity/background legs run at 150ms and would make the press feel soft. */
+.shelf-wrap .shelf-arrow{transition:transform 90ms var(--m-out)}
+.shelf-wrap .shelf-arrow:active{transform:scale(.94)}
+
 /* ---------- reduced motion: every duration zero ---------- */
 @media (prefers-reduced-motion: reduce){
   .topbar,.poster,.poster-art img,.poster-art .art-inner,.poster-art .art-fallback,.ph,.ph .ph-btn,
-  .player,.player .pl-top,.player .pl-bottom{transition-duration:0ms !important;transition-delay:0ms !important}
+  .player,.player .pl-top,.player .pl-bottom,.shelf-wrap .shelf-arrow{transition-duration:0ms !important;transition-delay:0ms !important}
 }

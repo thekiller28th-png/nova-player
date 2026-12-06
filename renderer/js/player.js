@@ -25,6 +25,7 @@
       if (kind === 'live' && App.settings.streamFormat === 'ts') ext = 'ts';
       this.item = { kind, id, name: o.name || item.name || '', subtitle: o.subtitle || '', epgId: o.epgId || item.epgId || '', series: o.series || '', subs: o.subs || item.subs || [],
         transient: !!o.transient, source: o.source || '',
+        tconst: o.tconst || item.tconst || '', year: Number(o.year || item.year || item.released || 0) || 0,
         startAt: o.startAt || 0, endAt: o.endAt || 0, titleCard: o.titleCard || '', cardSeconds: o.cardSeconds || 0 };
       this.next = o.next || null;
       /* A trailer is not a viewing: no resume point, and nothing written to
@@ -64,6 +65,7 @@
         <div class="pl-top">
           <button class="pl-btn stroke ctl icon ghost" id="pl-back" title="Back (Esc)"><span class="ct">${ICONS.back}</span></button>
           <div class="pl-title"><b>${esc(it.name)}</b><span id="pl-sub2">${esc(it.subtitle || '')}</span></div>
+          ${it.source === 'clip' ? `<button class="pl-real" id="pl-real">Watch the real trailer</button>` : ''}
         </div>
         <div class="pl-bottom">
           <div class="pl-progress" id="pl-progress" ${isLive ? 'style="display:none"' : ''}>
@@ -79,6 +81,7 @@
             <span class="pl-time" id="pl-time">${isLive ? '' : '0:00 / 0:00'}</span>
             <span class="pl-live" id="pl-live" style="${isLive ? '' : 'display:none'}"><i></i>LIVE</span>
             <span class="spacer"></span>
+            ${isLive ? '' : `<button class="pl-btn stroke ctl icon ghost" id="pl-list" title="Trailers"><span class="ct">${ICONS.list}</span></button>`}
             <button class="pl-ar" id="pl-ar" title="Aspect ratio (R)"><span class="lbl" id="pl-ar-lbl">Auto</span></button>
             <span class="pl-time" id="pl-quality"></span>
             <button class="pl-btn stroke ctl icon ghost" id="pl-pip" title="Picture in picture"><span class="ct">${ICONS.grid}</span></button>
@@ -86,7 +89,8 @@
             <button class="pl-btn stroke ctl icon ghost" id="pl-cc" title="Subtitles (C)"><span class="ct">${ICONS.cc}</span></button>
             <button class="pl-btn stroke ctl icon ghost fs" id="pl-full" title="Fullscreen (F)"><span class="ct">${ICONS.full}</span></button>
           </div>
-        </div>`;
+        </div>
+        <div class="pl-picker" id="pl-picker" hidden></div>`;
       this.wire();
     },
 
@@ -127,6 +131,10 @@
       document.addEventListener('fullscreenchange', onFsChange);
       this._fsChange = onFsChange;
       $('#pl-pip', host).onclick = async () => { try { document.pictureInPictureElement ? await document.exitPictureInPicture() : await video.requestPictureInPicture(); } catch (e) {} };
+      const listBtn = $('#pl-list', host);
+      if (listBtn) listBtn.onclick = () => { this.togglePicker(); showUI(); };
+      const real = $('#pl-real', host);
+      if (real) real.onclick = () => this.offerReal();
       $('#pl-cc', host).onclick = () => this.menu('subs');
       $('#pl-audio', host).onclick = () => this.menu('audio');
 
@@ -556,8 +564,132 @@
       if (this.mpeg) { try { this.mpeg.destroy(); } catch (e) {} this.mpeg = null; }
     },
 
+    /* ---------------- the trailer picker ----------------
+       The list IMDb states for this title, grouped: the show itself first, then
+       seasons ascending, and inside a group the source's own order. It opens on
+       the first page and fills in behind the viewer: a season that has not been
+       fetched yet says so, and only a finished walk is allowed to say a season
+       has none. */
+    togglePicker() { if (this.pickerOpen) this.closePicker(); else this.openPicker(); },
+
+    closePicker() {
+      this.pickerOpen = false;
+      this.pickerTok = (this.pickerTok || 0) + 1;
+      const p = $('#pl-picker', this.host());
+      if (p) { p.hidden = true; p.innerHTML = ''; }
+      const b = $('#pl-list', this.host());
+      if (b) b.classList.remove('on');
+    },
+
+    async openPicker() {
+      const it = this.item;
+      const p = $('#pl-picker', this.host());
+      if (!it || !p) return;
+      this.pickerOpen = true;
+      this.pickerMore = false;
+      const btn = $('#pl-list', this.host());
+      if (btn) btn.classList.add('on');
+      p.hidden = false;
+      p.innerHTML = '<div class="pk-state looking">Looking for trailers</div>';
+      const tok = (this.pickerTok = (this.pickerTok || 0) + 1);
+      let g = null;
+      try { g = await API.trailerGallery({ tconst: it.tconst || '', name: it.name || '', year: it.year || 0, kind: it.kind }); } catch (e) { g = null; }
+      if (tok !== this.pickerTok || !this.pickerOpen) return;
+      if (!g || !g.ok) { p.innerHTML = '<div class="pk-state">No trailer list for this title</div>'; return; }
+      this.picker = g;
+      this.paintPicker();
+      let seasonCount = g.totals ? g.totals.seasonCount : null;
+      /* A series whose season count the page did not state needs one read for
+         it, so that a season with nothing can be told apart from one that has
+         not been fetched. It comes after the list is on screen, never before. */
+      if (it.kind === 'series' && !(seasonCount > 1)) {
+        let s = null;
+        try { s = await API.trailerSeasons({ tconst: g.tconst || it.tconst || '', name: it.name || '', year: it.year || 0 }); } catch (e) { s = null; }
+        if (tok !== this.pickerTok || !this.pickerOpen) return;
+        if (s && s.ok && s.seasonCount) seasonCount = s.seasonCount;
+      }
+      /* Phase two: keep paging behind the panel the viewer is already reading,
+         and repaint only when the answer lands. */
+      if (g.more) {
+        let g2 = null;
+        try { g2 = await API.trailerGallery({ tconst: g.tconst, name: it.name || '', year: it.year || 0, kind: it.kind, continue: true, seasonCount: seasonCount }); } catch (e) { g2 = null; }
+        if (tok !== this.pickerTok || !this.pickerOpen) return;
+        if (g2 && g2.ok) { this.picker = g2; this.paintPicker(); }
+      }
+    },
+
+    paintPicker() {
+      const g = this.picker;
+      const p = $('#pl-picker', this.host());
+      if (!g || !p) return;
+      const more = !!this.pickerMore;
+      const dur = (s) => { const n = Number(s); if (!n) return ''; const m = Math.floor(n / 60); const r = Math.round(n % 60); return m + ':' + String(r < 10 ? '0' + r : r); };
+      const row = (v) => `<button class="pk-row" data-vid="${esc(v.videoId || '')}">` +
+        `<span class="pk-k">${esc(v.kindLabel || v.kind || '')}</span>` +
+        `<span class="pk-n">${esc(v.name || 'Untitled')}</span>` +
+        (dur(v.seconds) ? `<span class="pk-d">${dur(v.seconds)}</span>` : '') +
+        `</button>`;
+      const complete = !!(g.totals && g.totals.complete);
+      const body = (g.order || []).map((entry) => {
+        const label = entry.group === 'series' ? 'Series' : 'Season ' + entry.group;
+        const items = entry.items || [];
+        const extras = more ? (entry.extras || []) : [];
+        const list = items.concat(extras);
+        const state = entry.state || (list.length ? 'has' : (complete ? 'none' : 'unknown'));
+        let inner;
+        if (list.length) {
+          inner = list.map(row).join('') + (entry.hidden ? `<div class="pk-note">${entry.hidden} more in this group</div>` : '');
+        } else if (state === 'none') {
+          inner = '<div class="pk-state">No trailers</div>';
+        } else {
+          inner = '<div class="pk-state looking">Still looking</div>';
+        }
+        const count = list.length ? list.length + (list.length === 1 ? ' video' : ' videos') : (state === 'none' ? 'none' : '');
+        return `<div class="pk-group"><div class="pk-head"><b>${esc(label)}</b><span>${esc(count)}</span></div>${inner}</div>`;
+      }).join('');
+      const extrasCount = g.picker ? g.picker.extrasCount : 0;
+      p.innerHTML = `<div class="pk-top"><span class="pk-title">Trailers</span>` +
+        (extrasCount ? `<button class="pk-toggle${more ? ' on' : ''}" id="pk-more">${more ? 'Hide extras' : 'More'}</button>` : '') +
+        `<button class="pk-x" id="pk-close" title="Close">${ICONS.close}</button></div>` +
+        `<div class="pk-body">${body || '<div class="pk-state">Nothing listed</div>'}</div>`;
+      const x = $('#pk-close', p);
+      if (x) x.onclick = () => this.closePicker();
+      const m = $('#pk-more', p);
+      if (m) m.onclick = () => { this.pickerMore = !this.pickerMore; this.paintPicker(); };
+      $$('.pk-row', p).forEach((b) => { b.onclick = () => this.playPick(b.getAttribute('data-vid')); });
+    },
+
+    /* A row plays in this player when the title's own page still carries that
+       video's address. The page carries only the newest handful, so an older
+       one opens on IMDb instead: never a different video, and never a dead
+       button. */
+    async playPick(videoId) {
+      const it = this.item || {};
+      if (!videoId) return;
+      let r = null;
+      try { r = await API.trailerVideo({ videoId: videoId, tconst: it.tconst || '', name: it.name || '', year: it.year || 0 }); } catch (e) { r = null; }
+      if (r && r.ok && r.url) {
+        this.closePicker();
+        this.play({ url: r.url, ext: r.ext || 'mp4', transient: true, source: r.source || 'imdb', tconst: r.tconst || it.tconst || '',
+          kind: it.kind, id: it.id, name: it.name });
+        return;
+      }
+      if (r && r.url) API.openExternal(r.url);
+    },
+
+    /* The browser offer: shown only when the film's own clip is what played,
+       and it opens the real trailer's own address, resolved, never a search. */
+    async offerReal() {
+      const it = this.item || {};
+      let r = null;
+      try { r = await API.trailerYoutube({ name: it.name || '', year: it.year || 0, tconst: it.tconst || '' }); } catch (e) { r = null; }
+      if (r && r.ok && r.url) API.openExternal(r.url);
+    },
+
     close() {
       if (!this.open) return;
+      this.closePicker();
+      this.picker = null;
       this.persist();
       clearInterval(this.saveTimer);
       if (this.cardTimer) { clearTimeout(this.cardTimer); this.cardTimer = null; }

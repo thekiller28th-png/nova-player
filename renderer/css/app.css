@@ -733,3 +733,40 @@ button{background:none;border:0;cursor:pointer}
    numeral with its own ground so the card reads as deliberate. */
 .t10-art .art-fallback{background:linear-gradient(150deg,#1a1e26,#0c0f14);color:rgba(255,255,255,.5);font-size:26px}
 .t10-art .art-fallback span{z-index:1}
+
+/* ---------------- the trailer picker ----------------
+   The player's own panel, not a sheet: it sits above the control bar on the
+   left, so the film keeps playing behind it and the transport stays reachable.
+   Gold hairlines and the same cream type as the rest of the player. */
+.pl-picker{position:absolute;left:24px;bottom:104px;width:min(430px,44vw);max-height:min(60vh,540px);
+  display:flex;flex-direction:column;background:rgba(12,9,6,.95);border:1px solid rgba(233,206,126,.22);
+  border-radius:12px;box-shadow:0 28px 70px rgba(0,0,0,.6);overflow:hidden;z-index:7;-webkit-app-region:no-drag}
+.pl-picker[hidden]{display:none}
+.pk-top{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid rgba(233,206,126,.14)}
+.pk-title{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#E9CE7E}
+.pk-toggle{margin-left:auto;padding:5px 10px;border:1px solid rgba(233,206,126,.3);border-radius:999px;
+  background:none;color:rgba(251,242,220,.85);font-size:11px;letter-spacing:.06em;cursor:pointer}
+.pk-toggle:hover,.pk-toggle.on{background:rgba(233,206,126,.14);border-color:rgba(233,206,126,.5)}
+.pk-x{width:26px;height:26px;display:grid;place-items:center;background:none;border:0;border-radius:6px;
+  color:rgba(251,242,220,.6);cursor:pointer}
+.pk-x:hover{background:rgba(255,255,255,.09);color:#FBF2DC}
+.pk-x svg{width:14px;height:14px;stroke:currentColor;fill:none}
+.pk-body{overflow-y:auto;padding:4px 0 10px}
+.pk-group{padding:4px 0}
+.pk-head{display:flex;align-items:baseline;justify-content:space-between;padding:7px 14px 3px;
+  color:rgba(251,242,220,.5);font-size:10px;letter-spacing:.12em;text-transform:uppercase}
+.pk-head b{font-weight:600;color:rgba(251,242,220,.72)}
+.pk-row{display:flex;align-items:center;gap:10px;width:100%;padding:8px 14px;background:none;border:0;
+  text-align:left;color:rgba(251,242,220,.92);cursor:pointer}
+.pk-row:hover{background:rgba(233,206,126,.1)}
+.pk-row:focus-visible{outline:2px solid rgba(226,162,90,.7);outline-offset:-2px}
+.pk-k{flex:0 0 64px;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:rgba(233,206,126,.8)}
+.pk-n{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.pk-d{flex:0 0 auto;font-variant-numeric:tabular-nums;color:rgba(251,242,220,.45);font-size:11px}
+.pk-state{padding:9px 14px;color:rgba(251,242,220,.42);font-size:12px}
+.pk-state.looking{color:rgba(233,206,126,.6)}
+.pk-note{padding:4px 14px 6px;color:rgba(251,242,220,.38);font-size:11px}
+/* the browser offer, only while the film's own clip is what played */
+.pl-real{padding:7px 12px;border:1px solid rgba(233,206,126,.34);border-radius:999px;background:rgba(10,7,4,.55);
+  color:#E9CE7E;font-size:12px;letter-spacing:.02em;cursor:pointer;-webkit-app-region:no-drag}
+.pl-real:hover{background:rgba(233,206,126,.16);border-color:rgba(233,206,126,.55)}

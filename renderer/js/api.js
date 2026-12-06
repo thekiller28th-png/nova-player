@@ -235,6 +235,14 @@
     /* Not cached in the renderer: a signed URL is short-lived and the main
        process owns its own cache and its own Expires. */
     trailerResolve: (item) => nova.trailerResolve(item),
+    /* The picker's data. The main process owns the paging, the cache and the
+       budget; the renderer only paints what comes back and asks again as the
+       walk continues. */
+    trailerGallery: (req) => nova.trailerGallery(req),
+    trailerSeasons: (req) => nova.trailerSeasons(req),
+    trailerVideo: (req) => nova.trailerVideo(req),
+    trailerYoutube: (item) => nova.trailerYoutube(item),
+    openExternal: (u) => nova.open(u),
     trailerResolveRefresh: (item) => nova.trailerResolveRefresh(item),
     /* IMDb ratings, asked of the main process and not cached here: it owns the
        30-day cache and answers a whole shelf in one call. */
