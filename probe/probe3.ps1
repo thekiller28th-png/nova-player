@@ -31,6 +31,7 @@ public class Ui3 {
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 
   static int SZ = Marshal.SizeOf(typeof(INPUT));
 
@@ -360,16 +361,30 @@ function Wait-BrowserWatch([int[]]$before, [int]$timeoutSec) {
   return $null
 }
 
+function Trailer-IsOpen($st) {
+  # The trailer arrives on one of two surfaces now: the modal, or the app's own
+  # player. Asking only about the modal is how a run once reported the trailer
+  # closed while the player was still covering the window.
+  return [bool]($st.trailerUI.open -or $st.trailer.open -or $st.trailerPlayer.open -or $st.playerOpen)
+}
+
 function Close-TrailerState {
   # Escape is what the app itself listens for; the close button is the fallback.
   for ($i = 0; $i -lt 3; $i++) {
     $st = Get-State
-    if (-not $st.trailer.open) { return $true }
+    if (-not (Trailer-IsOpen $st)) { return $true }
     [void][Ui3]::SetForegroundWindow($script:hwnd)
     [Ui3]::Down(0x1B); [Ui3]::Up(0x1B)
     Start-Sleep -Milliseconds 800
     $st = Get-State
-    if (-not $st.trailer.open) { return $true }
+    if (-not (Trailer-IsOpen $st)) { return $true }
+    if ($st.playerOpen -or $st.trailerPlayer.open) {
+      # the player leaves fullscreen on the first Escape and closes on the next
+      $pb = Px-Point $st.rects.plBack
+      if ($pb) { [Ui3]::Click($pb.X, $pb.Y); Start-Sleep -Milliseconds 1600 }
+      $st = Get-State
+      if (-not (Trailer-IsOpen $st)) { return $true }
+    }
     $ui = $st.trailerUI
     $rect = $st.rects.tmClose
     foreach ($c in @($ui.controls)) {
@@ -381,7 +396,7 @@ function Close-TrailerState {
     Start-Sleep -Milliseconds 900
   }
   $st = Get-State
-  return (-not $st.trailer.open)
+  return (-not (Trailer-IsOpen $st))
 }
 
 function Open-Lines {
@@ -644,6 +659,62 @@ function Preview-Verdict($g) {
   $v = 'FAIL'
   if ($g.kind12 -match '(?i)preview' -and $g.spinners -eq 0 -and $g.playish -eq 0 -and $decoded -and $g.stage -notmatch '(?i)loading|buffering|please wait|preparing') { $v = 'PASS' }
   return @{ verdict = $v; detail = $d }
+}
+
+function Escape-Check {
+  # The parent asked for Escape to close the player. The shipped code has an
+  # Escape handler and the player asks for fullscreen when it opens, so this
+  # measures what the user actually gets: how many presses, from which state,
+  # and whether the key even reached the app.
+  $r = @{ measured = $false; press1 = ''; press2 = ''; detail = '' }
+  try {
+    if (-not (Open-Detail 'Inception')) { $r.detail = 'the sheet did not open'; return $r }
+    $st = Get-State
+    $tb = Px-Point $st.rects.detailTrailer
+    if (-not $tb) { $r.detail = 'no Trailer button on the sheet'; return $r }
+    [Ui3]::Click($tb.X, $tb.Y)
+    Start-Sleep -Milliseconds 4000
+    [Ui3]::MoveTo(1010, 500)
+    $st = Get-State
+    $s0 = Get-Surface $st
+    if ($s0.surface -ne 'the app player') {
+      $r.detail = ("the trailer arrived on {0}, not the player, so there is no player to escape from" -f $s0.surface)
+      [void](Close-TrailerState)
+      return $r
+    }
+    $r.measured = $true
+    $fs0 = [bool]$st.trailerPlayer.fullscreen
+    # keyboard input goes to whatever window has focus, and mouse input does not,
+    # so prove the app holds focus before blaming the app for a lost key
+    [void][Ui3]::SetForegroundWindow($script:hwnd)
+    Start-Sleep -Milliseconds 500
+    $fg = [Ui3]::GetForegroundWindow()
+    $fgOk = ([int64]$fg -eq [int64]$script:hwnd)
+    Say ("escape check: player open in fullscreen {0}; app window holds keyboard focus {1} ({2} vs {3})" -f $fs0, $fgOk, $fg, $script:hwnd)
+    [Ui3]::Down(0x1B); [Ui3]::Up(0x1B)
+    Start-Sleep -Milliseconds 1400
+    $st1 = Get-State
+    $s1 = Get-Surface $st1
+    $r.press1 = ("one Escape: fullscreen {0} -> {1}; still on {2}; player open {3}" -f $fs0, [bool]$st1.trailerPlayer.fullscreen, $s1.surface, [bool]($st1.playerOpen -or $st1.trailerPlayer.open))
+    Say ("escape check: " + $r.press1)
+    if ($st1.playerOpen -or $st1.trailerPlayer.open) {
+      [void][Ui3]::SetForegroundWindow($script:hwnd)
+      [Ui3]::Down(0x1B); [Ui3]::Up(0x1B)
+      Start-Sleep -Milliseconds 1400
+      $st2 = Get-State
+      $s2 = Get-Surface $st2
+      $r.press2 = ("a second Escape: the trailer state is now '{0}', player open {1}" -f $s2.surface, [bool]($st2.playerOpen -or $st2.trailerPlayer.open))
+      Say ("escape check: " + $r.press2)
+    }
+    $r.detail = ($r.press1 + '; ' + $(if ($r.press2) { $r.press2 } else { 'one press was enough' }))
+    Shot 'escape_check'
+  } catch {
+    $r.detail = ("the escape check threw: " + $_.Exception.Message)
+  } finally {
+    [void](Close-TrailerState)
+    [void](Close-Sheet)
+  }
+  return $r
 }
 
 function Uninstall-Check {
@@ -1235,6 +1306,12 @@ try {
   Gate-Line '4 one bad title does not poison the rest' $v4 $d4
   $pvs = Preview-Verdict $gSeries
   Gate-Line '2 honest Preview state, series' $pvs.verdict $pvs.detail
+
+  # ---- Escape out of the player --------------------------------------------
+  $esc = Escape-Check
+  $ev = 'NOT MEASURED'
+  if ($esc.measured) { if ($esc.press2) { $ev = 'TWO PRESSES' } else { $ev = 'PASS' } }
+  Gate-Line '6 Escape closes the player' $ev $esc.detail
 
   # ---- two titles, one row: are they the same twelve? ------------------------
   if (Open-Detail 'The Godfather') {

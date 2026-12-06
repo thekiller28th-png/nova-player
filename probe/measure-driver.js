@@ -258,7 +258,7 @@ const PROBE = `(() => {
       const host = document.querySelector('#player');
       const vid = document.querySelector('#pl-video');
       const open = !!(host && vid && !host.classList.contains('hidden'));
-      if (!open) return { open: false, subtitle: '', title: '', time: null, readyState: null, paused: null, controls: [], spinners: [] };
+      if (!open) return { open: false, subtitle: '', title: '', time: null, readyState: null, paused: null, controls: [], spinners: [], fullscreen: !!document.fullscreenElement };
       const vis = (e) => { try { const cs = getComputedStyle(e); const b = e.getBoundingClientRect();
         return cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.01 && b.width > 2 && b.height > 2; } catch (er) { return false; } };
       const lab = (e) => String(e.innerText || e.textContent || e.getAttribute('aria-label') || e.title || '').replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -278,6 +278,10 @@ const PROBE = `(() => {
         title: ttl ? String(ttl.textContent || '').trim() : '',
         time: Math.round((vid.currentTime || 0) * 10) / 10,
         readyState: vid.readyState, paused: !!vid.paused,
+        /* The player asks for fullscreen when it opens, so Escape is two
+           presses in the shipped code: one to leave fullscreen, one to close.
+           Reading it here is what tells the two apart from "Escape is dead". */
+        fullscreen: !!document.fullscreenElement,
         controls: ctrls, spinners: spins
       };
     })(),
