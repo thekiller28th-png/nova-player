@@ -465,10 +465,31 @@ function Hover-Clip([string]$query) {
   return $r
 }
 
+# Which surface the trailer actually arrived on, and what it says there. The
+# modal is one; the app's own player is the other, and its subtitle is what
+# reads Preview or Trailer.
+function Get-Surface($s) {
+  if ($s.trailerUI -and $s.trailerUI.open) {
+    return @{ surface = 'the trailer modal'; caption = [string]$s.trailerUI.kind;
+              spinners = @($s.trailerUI.spinners).Count; playish = @($s.trailerUI.playish).Count;
+              stage = [string]$s.trailerUI.stageText; controls = @($s.trailerUI.controls);
+              playing = [bool]$s.trailerUI.hasVideo; clock = $null }
+  }
+  if ($s.trailerPlayer -and $s.trailerPlayer.open) {
+    $playing = $false
+    if ($null -ne $s.trailerPlayer.time -and [double]$s.trailerPlayer.time -gt 0 -and -not $s.trailerPlayer.paused) { $playing = $true }
+    return @{ surface = 'the app player'; caption = [string]$s.trailerPlayer.subtitle;
+              spinners = @($s.trailerPlayer.spinners).Count; playish = 0;
+              stage = ("player showing '" + $s.trailerPlayer.title + "', clock " + $s.trailerPlayer.time + "s, readyState " + $s.trailerPlayer.readyState);
+              controls = @($s.trailerPlayer.controls); playing = $playing; clock = $s.trailerPlayer.time }
+  }
+  return @{ surface = 'nothing'; caption = ''; spinners = 0; playish = 0; stage = ''; controls = @(); playing = $false; clock = $null }
+}
+
 function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
   $r = @{ label = $label; query = $query; kind = ''; kind12 = ''; spinners = 0; playish = 0; stage = '';
           iframe = $false; video = $false; controls = @(); browserBy = ''; browserCmd = ''; browserOpened = $false;
-          embeds = 0; attempts = $attempts; handed = ''; videoId = ''; btnClicks = 0; byTrailerButton = $false }
+          embeds = 0; attempts = $attempts; handed = ''; videoId = ''; btnClicks = 0; byTrailerButton = $false; surface = 'nothing'; playing = $false }
   try {
     if (-not (Open-Detail $query)) { Say ("gate({0}): the sheet for '{1}' did not open" -f $label, $query); return $r }
     $pre = @(Browser-Watch | ForEach-Object { [int]$_.ProcessId })
@@ -482,23 +503,22 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
       Start-Sleep -Milliseconds 1000
       [Ui3]::MoveTo(1010, 500)
       $byClick = Wait-BrowserWatch $pre 8
-      $u1 = (Get-State).trailerUI
+      $u1 = Get-Surface (Get-State)
       Start-Sleep -Milliseconds 5000
-      $u6 = (Get-State).trailerUI
+      $u6 = Get-Surface (Get-State)
       Start-Sleep -Milliseconds 6000
-      $u12 = (Get-State).trailerUI
+      $u12 = Get-Surface (Get-State)
       $emb = @(Net-Lines | Where-Object { $_ -match 'youtube\.com/embed' }).Count - $embBefore
-      Say ("gate({0}) attempt {1}: caption '{2}' at +1s, '{3}' at +6s, '{4}' at +12s; iframe {5}; video {6}; spinner(s) {7}; play-ish control(s) {8}; youtube embed request(s) {9}; a browser opened by the click itself {10}" -f $label, $i, $u1.kind, $u6.kind, $u12.kind, $u12.hasIframe, $u12.hasVideo, @($u12.spinners).Count, @($u12.playish).Count, $emb, [bool]$byClick)
-      Say ("gate({0}) attempt {1}: the trailer state reads '{2}'" -f $label, $i, $u12.modalText)
-      Say ("gate({0}) attempt {1}: the stage reads '{2}'" -f $label, $i, $u12.stageText)
+      Say ("gate({0}) attempt {1}: the trailer arrived on {2}; caption '{3}' at +1s, '{4}' at +6s, '{5}' at +12s; something playing {6}; spinner(s) {7}; play-ish control(s) {8}; youtube embed request(s) {9}; a browser opened by the click itself {10}" -f $label, $i, $u12.surface, $u1.caption, $u6.caption, $u12.caption, $u12.playing, $u12.spinners, $u12.playish, $emb, [bool]$byClick)
+      Say ("gate({0}) attempt {1}: what is on screen reads '{2}'" -f $label, $i, $u12.stage)
       if ($i -eq 1) {
-        $r.kind = [string]$u1.kind
-        $r.kind12 = [string]$u12.kind
-        $r.spinners = @($u12.spinners).Count
-        $r.playish = @($u12.playish).Count
-        $r.stage = [string]$u12.stageText
-        $r.iframe = [bool]$u12.hasIframe
-        $r.video = [bool]$u12.hasVideo
+        $r.surface = [string]$u12.surface
+        $r.kind = [string]$u1.caption
+        $r.kind12 = [string]$u12.caption
+        $r.spinners = [int]$u12.spinners
+        $r.playish = [int]$u12.playish
+        $r.stage = [string]$u12.stage
+        $r.playing = [bool]$u12.playing
         $r.controls = @($u12.controls)
         if (-not $r.handed -and $r.browserCmd -match 'watch\?v=([A-Za-z0-9_-]{6,})') { $r.handed = $r.browserCmd; $r.videoId = $Matches[1] }
         if (@($u12.controls).Count -gt 0) {
@@ -584,6 +604,12 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
         } else { Say ("gate({0}): no visible control in the trailer state mentions a browser" -f $label) }
       }
       [void](Close-TrailerState)
+      $stc = Get-State
+      if ($stc.trailerPlayer.open -or $stc.playerOpen) {
+        [void][Ui3]::SetForegroundWindow($script:hwnd)
+        [Ui3]::Down(0x1B); [Ui3]::Up(0x1B)
+        Start-Sleep -Milliseconds 1200
+      }
       foreach ($k in @(Browser-Watch)) {
         if ($pre -notcontains [int]$k.ProcessId) { Stop-Process -Id $k.ProcessId -Force -ErrorAction SilentlyContinue }
       }
@@ -599,9 +625,9 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
 }
 
 function Preview-Verdict($g) {
-  $d = ("caption at +1s '{0}' and at +12s '{1}'; visible spinner(s) {2}; play-ish control(s) {3}; stage '{4}'" -f $g.kind, $g.kind12, $g.spinners, $g.playish, $g.stage)
+  $d = ("on {0}: caption at +1s '{1}' and at +12s '{2}'; something playing {3}; visible spinner(s) {4}; play-ish control(s) {5}; what is on screen '{6}'" -f $g.surface, $g.kind, $g.kind12, $g.playing, $g.spinners, $g.playish, $g.stage)
   $v = 'FAIL'
-  if ($g.kind12 -match '(?i)preview' -and $g.spinners -eq 0 -and $g.playish -eq 0 -and $g.stage -notmatch '(?i)loading|buffering|please wait|preparing') { $v = 'PASS' }
+  if ($g.kind12 -match '(?i)preview' -and $g.spinners -eq 0 -and $g.playish -eq 0 -and $g.playing -and $g.stage -notmatch '(?i)loading|buffering|please wait|preparing') { $v = 'PASS' }
   return @{ verdict = $v; detail = $d }
 }
 
@@ -1172,7 +1198,7 @@ try {
   $pv = Preview-Verdict $gFilm
   Gate-Line '2 honest Preview state, film' $pv.verdict $pv.detail
   $v3 = 'FAIL'
-  $d3 = 'neither the trailer button nor any control in the trailer state handed a youtube watch url to the shell, and no browser holding one appeared'
+  $d3 = ("the trailer arrived on {0} and no control there offers a browser, and nothing handed a youtube watch url to the shell" -f $gFilm.surface)
   if ($gFilm.browserOpened) { $v3 = 'PASS'; $d3 = ("{0} -> {1}. This proves the app asked the operating system to open that exact page, which is the whole of the app part; whether a browser on the runner then renders it is recorded separately and is not part of this verdict" -f $gFilm.browserBy, $gFilm.browserCmd) }
   Gate-Line '3 trailer opens in his browser' $v3 $d3
 

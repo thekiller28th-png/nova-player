@@ -250,6 +250,37 @@ const PROBE = `(() => {
         lastError: (window.Trailer && window.Trailer.lastError) || ''
       };
     })(),
+    /* The trailer as it now arrives: not always in the modal any more. On
+       1.2.2 the resolved trailer plays in the app's own player, and the player's
+       subtitle is what says Preview or Trailer. Read both surfaces so a verdict
+       describes the one the user actually got. */
+    trailerPlayer: (() => {
+      const host = document.querySelector('#player');
+      const vid = document.querySelector('#pl-video');
+      const open = !!(host && vid && !host.classList.contains('hidden'));
+      if (!open) return { open: false, subtitle: '', title: '', time: null, readyState: null, paused: null, controls: [], spinners: [] };
+      const vis = (e) => { try { const cs = getComputedStyle(e); const b = e.getBoundingClientRect();
+        return cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.01 && b.width > 2 && b.height > 2; } catch (er) { return false; } };
+      const lab = (e) => String(e.innerText || e.textContent || e.getAttribute('aria-label') || e.title || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      const ctrls = [];
+      for (const e of host.querySelectorAll('button, [role=button], [class*=btn]')) {
+        if (vis(e)) ctrls.push({ text: lab(e), cls: String(e.className || '').slice(0, 50) });
+      }
+      const spins = [];
+      for (const e of host.querySelectorAll('[class*=spin], [class*=load], [class*=buf], [class*=wait], progress')) {
+        if (vis(e)) spins.push({ cls: String(e.className || '').slice(0, 50), text: lab(e) });
+      }
+      const sub = document.querySelector('#pl-sub2');
+      const ttl = document.querySelector('.pl-title b');
+      return {
+        open: true,
+        subtitle: sub ? String(sub.textContent || '').trim() : '',
+        title: ttl ? String(ttl.textContent || '').trim() : '',
+        time: Math.round((vid.currentTime || 0) * 10) / 10,
+        readyState: vid.readyState, paused: !!vid.paused,
+        controls: ctrls, spinners: spins
+      };
+    })(),
     /* Where the hover panel sits over the card it belongs to: for a few points
        down that card, which element is on top. This answers "does the panel
        swallow the click a person makes on the card they are hovering", which a
