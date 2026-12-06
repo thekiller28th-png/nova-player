@@ -10,8 +10,12 @@ on:
         required: true
         default: 'v1.0.1'
 
+# Write access, for one narrow thing: attaching the build to a DRAFT release.
+# The workflow refuses to create or touch anything that is not a draft, because
+# the installer has the TMDB key baked inside it and a published asset would
+# hand that key to anyone who can read the repo.
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: verify-build-${{ github.ref }}
@@ -188,6 +192,50 @@ jobs:
             "installed key file: MISSING at $res" | Out-File -Append -Encoding utf8 (Join-Path $dst 'results.txt')
           }
 
+      # The build reaches us through a DRAFT release, never a published one and
+      # never an artifact. Drafts are invisible to everyone without write access,
+      # so the key-bearing installer stays inside our own house.
+      - name: Attach the gated build to a draft release
+        if: success()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = '${{ github.repository }}'
+          $tag = $env:TAG
+          if ([string]::IsNullOrWhiteSpace($tag)) { throw 'no tag was given, so there is nowhere to attach the build' }
+          $setup = Get-ChildItem 'app\dist\*-Setup-*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          $portable = Get-ChildItem 'app\dist\*-Portable-*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $setup) { throw 'the gate passed but there is no Setup to attach' }
+          if (-not $portable) { throw 'the gate passed but there is no Portable to attach' }
+          $h = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          $rels = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=100" -Headers $h
+          $rel = $rels | Where-Object { $_.tag_name -eq $tag } | Select-Object -First 1
+          if ($rel) {
+            if (-not $rel.draft) { throw "refusing: the release $tag is published, and this workflow only ever writes drafts. The installer carries the TMDB key, so it must not be attached to a published release." }
+            & gh release upload $tag $setup.FullName $portable.FullName --repo $repo --clobber
+            if ($LASTEXITCODE -ne 0) { throw "the upload to the draft release $tag failed" }
+            Write-Output "attached to the existing draft $tag"
+          } else {
+            & gh release create $tag $setup.FullName $portable.FullName --repo $repo --draft --title "Cinema $tag" --notes 'Windows build, unsigned. SmartScreen will ask: click More info, then Run anyway. Where a trailer cannot be played, the app shows a silent preview instead.'
+            if ($LASTEXITCODE -ne 0) { throw "the draft release $tag was not created" }
+            Write-Output "created the draft $tag"
+          }
+          $rels2 = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=100" -Headers $h
+          $rel2 = $rels2 | Where-Object { $_.tag_name -eq $tag } | Select-Object -First 1
+          if (-not $rel2) { throw "the release $tag cannot be found after attaching, which should be impossible" }
+          if (-not $rel2.draft) { throw "the release $tag is not a draft after attaching; refusing to go on" }
+          $names = @($rel2.assets | ForEach-Object { $_.name })
+          if ($names -notcontains $setup.Name) { throw "the Setup is not on the draft release after attaching" }
+          if ($names -notcontains $portable.Name) { throw "the Portable is not on the draft release after attaching" }
+          "draft release $tag holds: $($names -join ', '); page $($rel2.html_url); drafts are visible only to people with write access" | Out-File -Append -Encoding utf8 (Join-Path $env:GITHUB_WORKSPACE 'out3\results.txt')
+          Write-Output "draft release: $($rel2.html_url) holding $($names -join ', ')"
+
+      # Evidence only. The installer itself never travels as an artifact: on a
+      # public repo an artifact is reachable by anyone with read access, and this
+      # one carries the TMDB key. It goes to a draft release instead.
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -195,18 +243,4 @@ jobs:
           name: verify-build
           path: |
             out3/**
-            app/dist/*-Setup-*.exe
           if-no-files-found: warn
-
-      # What the release publishes, and only from a run that passed every gate.
-      # The publish workflow downloads this by run id and fails loudly when it is
-      # not there, rather than rebuilding: one Windows run per candidate.
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          retention-days: 1
-          name: cinema-installer
-          path: |
-            app/dist/*-Setup-*.exe
-            app/dist/*-Portable-*.exe
-          if-no-files-found: error
