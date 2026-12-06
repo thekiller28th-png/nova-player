@@ -718,3 +718,26 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
 .v15 .pbtns .pl-ar .lbl{white-space:nowrap;line-height:1}
 .v15 .pbtns .pl-ar .ar-ic{margin-right:0}
 .v15 .pbtns .pl-time{display:inline-flex;align-items:center;height:38px;padding:0 12px;white-space:nowrap;border-radius:6px;flex:0 0 auto}
+
+/* ---------- player B: the split block ----------
+   The title leaves the top strip for a left column, and the scrub plus the
+   transport move into a right column beside it. The app's own scrub, controls
+   and icons are used as they are: only their container moves. */
+.v15 .pl-bottom{display:grid;grid-template-columns:392px 1fr;column-gap:76px;align-items:end;bottom:44px;padding:0 56px}
+.v15 .pl-progress{grid-column:2}
+.v15 .pl-controls{grid-column:2;margin-top:14px;height:48px;gap:26px}
+.v15 .pl-top .pl-title{position:fixed;left:56px;bottom:128px;max-width:392px;padding:0;background:none;
+  border:0;border-radius:0;backdrop-filter:none;-webkit-app-region:no-drag;align-items:flex-start}
+.v15 .pl-top .pl-title b{font-size:40px;line-height:1.06}
+.v15 .pl-top .pl-title span{font-size:11px;margin-top:12px}
+.v15 .pl-controls .pl-btn.pri{width:44px;height:44px}
+.v15 .pl-controls .pl-btn.pri svg{width:23px;height:23px}
+@media (max-width:1279px){
+  .v15 .pl-bottom{grid-template-columns:214px 1fr;column-gap:34px;bottom:20px;padding:0 24px}
+  .v15 .pl-controls{margin-top:8px;height:28px;gap:14px}
+  .v15 .pl-top .pl-title{left:24px;bottom:76px;max-width:214px}
+  .v15 .pl-top .pl-title b{font-size:18px}
+  .v15 .pl-top .pl-title span{font-size:7.5px;margin-top:6px}
+  .v15 .pl-controls .pl-btn.pri{width:28px;height:28px}
+  .v15 .pl-controls .pl-btn.pri svg{width:14px;height:14px}
+}
