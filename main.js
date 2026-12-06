@@ -162,7 +162,7 @@ function createWindow() {
   const useLoopback = process.env.NOVA_ORIGIN === 'loopback' || process.env.NOVA_SELFTEST_ORIGIN === 'loopback';
   if (useLoopback) {
     startLoopback((lb) => {
-      win.loadURL('http://127.0.0.1:' + lb.port + '/' + lb.token + '/index.html');
+      win.loadURL('http://127.0.0.1:' + lb.port + '/' + lb.token + '/renderer/index.html');
     });
   } else {
     if (process.env.NOVA_UA_CHROME === '1') {
@@ -877,9 +877,25 @@ ipcMain.handle('app:quit', async () => app.quit());
 function boxText(b) {
   return b ? (b.w + 'x' + b.h + ' display=' + b.display + ' vis=' + b.vis + (b.why ? ' hidden=' + b.why : '')) : 'none';
 }
+/* The renderer scripts load after the document, so a pass that fires on
+   did-finish-load can run before Trailer exists and report "Trailer is not
+   defined" - a fault in the harness, not in the app. Wait for the module. */
+async function waitForTrailer(ms) {
+  const until = Date.now() + (ms || 12000);
+  while (Date.now() < until) {
+    let up = false;
+    try { up = await win.webContents.executeJavaScript('typeof window.Trailer === "object" && typeof Trailer.selfTest === "function"', true); } catch (e) { up = false; }
+    if (up) return true;
+    await new Promise(r => setTimeout(r, 250));
+  }
+  return false;
+}
 async function selftestPass(label, id, id2) {
   const t0 = Date.now();
   try {
+    if (!(await waitForTrailer(12000))) {
+      return 'NOVA SELFTEST origin=' + label + ' error=renderer-not-ready url=' + win.webContents.getURL() + ' ms=' + (Date.now() - t0);
+    }
     const r = await win.webContents.executeJavaScript(`(async () => {
       const host = document.createElement('div');
       host.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:360px;z-index:99999;background:#000';
@@ -912,9 +928,9 @@ async function runSelfTest() {
   if (process.env.NOVA_SELFTEST_SINGLE !== '1') {
     try {
       const loaded = new Promise((res) => { win.webContents.once('did-finish-load', res); setTimeout(res, 15000); });
-      startLoopback((lb) => { win.loadURL('http://127.0.0.1:' + lb.port + '/' + lb.token + '/index.html'); });
+      startLoopback((lb) => { win.loadURL('http://127.0.0.1:' + lb.port + '/' + lb.token + '/renderer/index.html'); });
       await loaded;
-      await new Promise(r => setTimeout(r, 2500));
+      await waitForTrailer(12000);
       lines.push(await selftestPass('loopback', id, id2));
     } catch (e) { lines.push('NOVA SELFTEST origin=loopback error=' + (e && e.message)); }
   }

@@ -135,6 +135,16 @@
 
       if (found && this.embedOK === false && !o.selftest) {
         console.info('[trailer] embed refused on this machine earlier, going straight to the preview');
+        /* Only the sheet can do anything with "there is a trailer but this
+           window cannot play it": it says Preview and offers the browser. The
+           billboard and the hover panel get null and keep their own still or
+           clip, because a preview handle with no node in them is an empty
+           panel. */
+        if (!o.fromModal) { if (this.current === handle) this.current = null; if (o.onFail) o.onFail(); return null; }
+        /* The key has to travel here too: this is the blacklist path, and it
+           returns before the line that sets it below, which is how the sheet
+           lost its browser button. */
+        handle.trailerKey = found.key;
         handle.source = 'preview';
         return handle;
       }
@@ -151,6 +161,11 @@
         /* A trailer exists, this window just cannot play it. Hand the caller a
            preview handle so the sheet can say what it is and offer the one
            route that works, instead of falling through to "no trailer". */
+        if (!o.fromModal) { if (this.current === handle) this.current = null; if (o.onFail) o.onFail(); return null; }
+        /* The key has to travel here too: this is the blacklist path, and it
+           returns before the line that sets it below, which is how the sheet
+           lost its browser button. */
+        handle.trailerKey = found.key;
         handle.source = 'preview';
         return handle;
       }
