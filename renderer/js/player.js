@@ -150,7 +150,9 @@
       video.addEventListener('click', () => { video.paused ? video.play().catch(() => {}) : video.pause(); });
       video.addEventListener('dblclick', () => this.fullscreen());
       video.addEventListener('playing', () => { $('#pl-spin', host).style.display = 'none'; $('#pl-big', host).classList.remove('show'); this.syncToggle(); });
-      video.addEventListener('waiting', () => { $('#pl-spin', host).style.display = 'block'; });
+      /* A panel that is up has already said what happened. A spinner behind it
+         says the app is still working on the thing it just gave up on. */
+      video.addEventListener('waiting', () => { if (!this.panelUp) $('#pl-spin', host).style.display = 'block'; });
       video.addEventListener('pause', () => { this.syncToggle(); host.classList.add('show-ui'); });
       video.addEventListener('timeupdate', () => this.syncTime());
       video.addEventListener('progress', () => this.syncBuffer());
@@ -233,6 +235,7 @@
       this.tsTries = 0;
       this.mediaTries = 0;
       this.outcome = '';
+      this.panelUp = false;
       const isTs = /\.ts(\?|$)/i.test(url) || ext === 'ts';
       const isM3u8 = /\.m3u8(\?|$)/i.test(url) || ext === 'm3u8';
       const savedVol = Number(App.settings.volume);
@@ -591,6 +594,11 @@
       const old = $('.pl-error', host);
       if (old) old.remove();
       if (this._rawKeys) { document.removeEventListener('keydown', this._rawKeys); this._rawKeys = null; }
+      /* One state at a time: the spinner stops, and cannot come back while
+         the panel is up. */
+      this.panelUp = true;
+      const spin = $('#pl-spin', host);
+      if (spin) spin.style.display = 'none';
       const d = document.createElement('div');
       d.className = 'pl-error';
       d.innerHTML = `<div><h3>${esc(title)}</h3><p>${esc(body || '')}</p><div style="display:flex;gap:8px;justify-content:center;margin-top:16px">`

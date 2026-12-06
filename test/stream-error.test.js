@@ -150,6 +150,11 @@ check('the internals are hidden by default', countIn(failBody, 'class="pl-err-ra
 check('the internals are behind a chord', countIn(failBody, 'e.ctrlKey && e.shiftKey') === 1);
 check('the raw block is never filled into the sentence', countIn(failBody, 'esc(o.raw') === 0);
 
+check('the panel stops the spinner', countIn(failBody, "spin.style.display = 'none'") === 1);
+check('the spinner cannot restart under a panel', /if \(!this\.panelUp\) \$\('#pl-spin', host\)\.style\.display = 'block'/.test(player));
+check('a fresh stream clears the panel state', countIn(body(player, 'attach(url, ext)'), 'this.panelUp = false') === 1);
+check('the panel body is not whispered', /font-size:14px/.test(read('renderer/css/app.css')));
+
 check('the player keeps the container it opened', countIn(body(player, 'attach(url, ext)'), 'this.ext = ext') === 1);
 check('a failure records which outcome it was', countIn(player, 'this.outcome = o.key') === 1);
 
