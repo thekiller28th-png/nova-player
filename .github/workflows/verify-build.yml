@@ -224,7 +224,7 @@ jobs:
           $root = (Resolve-Path probesrc).Path
           pwsh -NoProfile -ExecutionPolicy Bypass -File "$root\probe\probe3.ps1" -ProbeRoot $root
 
-      - name: Collect the results and the installer into the workspace
+      - name: Collect the probe's evidence into the workspace
         if: always()
         shell: pwsh
         run: |
@@ -236,10 +236,13 @@ jobs:
           # The packaging and installed checks earlier in the run are the real ones.
           "key file after uninstall: not checked here, the app was uninstalled by the probe; see the packaged and installed key lines above" | Out-File -Append -Encoding utf8 (Join-Path $dst 'results.txt')
 
-      # Evidence only. The installer itself never travels as an artifact: on a
-      # public repo an artifact is reachable by anyone with read access, and this
-      # one carries the TMDB key. It goes to a draft release instead. The upload
+      # Evidence only, and that is all this artifact has ever held: out3 is the
+      # probe's own output, screenshots and json, and the exes stay in app\dist
+      # until the attach step puts them on the draft. The installer never travels
+      # as an artifact because on a public repo an artifact is reachable by
+      # anyone with read access and this one carries the TMDB key. The upload
       # happens before the gate check so the screenshots survive a refused run.
+      # Measured on the 1.2.7 run: 72 files, none of them an exe, 15.9 MB.
       - uses: actions/upload-artifact@v4
         if: always()
         with:
