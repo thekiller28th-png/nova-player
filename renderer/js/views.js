@@ -1011,8 +1011,8 @@
             ${prog && prog.dur ? `<div class="detail-watched">${esc(fmtLeft(prog.pos, prog.dur) || (isFinished(prog.pos, prog.dur) ? 'Watched' : fmtDur(prog.pos) + ' watched'))}</div>` : ''}
             ${info.plot ? `<p class="detail-plot">${esc(info.plot)}</p>` : ''}
             <div class="cast" id="cast-row"></div>
-            <div class="more-row" id="more-row"></div>
           </div>
+          <div class="more-row" id="more-row"></div>
         </div></div>`;
       loadCast(host, item, info);
       loadMore(host, item, info);
@@ -1059,8 +1059,8 @@
               </div>
               <div id="ep-list">${episodesHtml(first, info.name, item.art)}</div>
             </div>
-            <div class="more-row" id="more-row"></div>
           </div>
+          <div class="more-row" id="more-row"></div>
         </div></div>`;
       host._seasons = seasons; host._series = info;
       loadCast(host, item, info);
@@ -1200,7 +1200,11 @@
 
   function paintMore(box, rows) {
     if (!box || !box.isConnected || !rows || !rows.length) return false;
-    box.innerHTML = `<h2>More like this</h2><div class="grid more-grid">${rows.map((m) => posterCard(m)).join('')}</div>`;
+    box.innerHTML = `<h2>More like this</h2><div class="shelf-wrap"><div class="row shelf-row">${rows.map((m) => posterCard(m)).join('')}</div></div>`;
+    /* One line, sized to land flush on the sheet's right edge, the rest behind
+       a drag or the arrows. lib/shelf.js owns the maths and re-fits the row on
+       every resize, because he runs the window at 1000x600 and maximised. */
+    if (window.Shelf) Shelf.mount(box.querySelector('.shelf-wrap'), { prev: ICONS.chevL, next: ICONS.chevR });
     return true;
   }
 

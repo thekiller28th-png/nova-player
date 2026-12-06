@@ -630,9 +630,37 @@ button{background:none;border:0;cursor:pointer}
 .detail-plot{font-size:14px;line-height:1.7;color:#c3c8d0;max-width:64ch;margin:0 0 6px}
 .detail-watched{font-size:11.5px;color:var(--dim);margin-bottom:10px}
 .detail-side{display:flex;flex-direction:column;gap:11px;font-size:11.5px;color:var(--dim);padding-top:2px}
+/* The row is a direct child of the columns grid so it spans the whole sheet:
+   inside the main column it stopped 282px short of the right edge at 1920,
+   which is the same dead space he complained about, just moved. */
+.detail-cols > .more-row{grid-column:1/-1}
 .more-row{margin-top:38px}
 .more-row h2{font-family:'Playfair Display',serif;font-size:19px;font-weight:600;margin:0 0 14px}
 .more-grid{grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:16px 14px;margin-top:0}
+/* The More like this row is a shelf, not a grid: one line, no wrap, the rest
+   scrolls. --shelf-card is written by lib/shelf.js so a whole number of cards
+   lands exactly on the right edge of the sheet at any window width, sized from
+   --poster-w, the card width every other shelf uses. */
+.shelf-wrap{position:relative}
+.shelf-row{--shelf-card:var(--poster-w);display:flex;flex-wrap:nowrap;gap:var(--gap);overflow-x:auto;overflow-y:hidden;
+  padding-top:4px;margin-top:-4px;padding-bottom:6px;scroll-behavior:smooth;cursor:grab}
+.shelf-row::-webkit-scrollbar{height:0}
+.shelf-row.is-dragging{cursor:grabbing;scroll-behavior:auto}
+.shelf-row.is-dragging .poster{transition:none}
+.shelf-row .poster{width:var(--shelf-card);flex:0 0 auto}
+.shelf-row .poster-art{height:auto;aspect-ratio:2/3}
+.shelf-row .poster img{pointer-events:none}
+/* The arrows are the same affordance on both ends of the row: shown while the
+   pointer is over the shelf, never when there is nothing left that way. */
+.shelf-arrow{position:absolute;top:50%;z-index:3;width:34px;height:34px;margin-top:-17px;display:grid;place-items:center;
+  border-radius:50%;background:rgba(10,12,16,.82);border:1px solid rgba(255,255,255,.14);color:#fff;
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);opacity:0;transition:opacity .15s,background .15s,transform .12s}
+.shelf-arrow svg{width:15px;height:15px}
+.shelf-arrow-prev{left:-14px}
+.shelf-arrow-next{right:-14px}
+.shelf-wrap.is-scrollable:hover .shelf-arrow{opacity:1}
+.shelf-arrow:hover{background:rgba(22,26,34,.94);transform:scale(1.06)}
+.shelf-arrow.is-off{opacity:0!important;pointer-events:none}
 /* The poster overlaps the hero, so the body starts clear of it. */
 .detail-body-wrap .episodes{margin-top:34px}
 @media (max-width:1100px){
