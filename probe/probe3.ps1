@@ -206,10 +206,17 @@ function Get-WinRect {
   }
   return @{ L = $r.Left; T = $r.Top; W = $w; H = $h }
 }
-function Invoke-MoveTo($x, $y) { [void][Ui3]::SetForegroundWindow($script:hwnd); [Ui3]::MoveTo([int]$x, [int]$y) }
-function Invoke-Click($x, $y) { [void][Ui3]::SetForegroundWindow($script:hwnd); [Ui3]::Click([int]$x, [int]$y) }
-function Invoke-Press($x, $y) { [void][Ui3]::SetForegroundWindow($script:hwnd); [Ui3]::Press([int]$x, [int]$y) }
-function Invoke-Release($x, $y) { [Ui3]::Release([int]$x, [int]$y) }
+# PowerShell passes "f(a, b)" as one array argument, so these take the pair
+# either way round and pull the numbers out.
+function Split-Pt($p, $q) {
+  if ($p -is [array]) { return @([int]$p[0], [int]$p[1]) }
+  if ($null -ne $q) { return @([int]$p, [int]$q) }
+  return @([int]$p.X, [int]$p.Y)
+}
+function Invoke-MoveTo($p, $q) { $c = Split-Pt $p $q; [void][Ui3]::SetForegroundWindow($script:hwnd); [Ui3]::MoveTo($c[0], $c[1]) }
+function Invoke-Click($p, $q) { $c = Split-Pt $p $q; [void][Ui3]::SetForegroundWindow($script:hwnd); [Ui3]::Click($c[0], $c[1]) }
+function Invoke-Press($p, $q) { $c = Split-Pt $p $q; [void][Ui3]::SetForegroundWindow($script:hwnd); [Ui3]::Press($c[0], $c[1]) }
+function Invoke-Release($p, $q) { $c = Split-Pt $p $q; [Ui3]::Release($c[0], $c[1]) }
 
 function RectStr($r) { return ("{0}x{1} at {2},{3}" -f $r.W, $r.H, $r.L, $r.T) }
 
