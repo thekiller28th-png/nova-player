@@ -101,3 +101,15 @@
 .hero .hero-art .matte{clip-path:path('M0.0,335.0 L0.0,167.5 C0.0,56.9 166.4,0.0 287.0,0.0 C407.6,0.0 574.0,56.9 574.0,167.5 L574.0,335.0 Z')}
 
 }
+
+/* ---- full bleed ----
+   The approved block starts at the page edge and runs the arch off the window,
+   so the band escapes the view's own padding. The copy column keeps its inset:
+   it is positioned from the band's left edge, which is now the page's. The
+   view clips the overflow, which is what makes the arch read as running off
+   the page rather than stopping short of it. */
+.hero{margin-left:-32px;margin-right:-32px}
+@media (max-width:1120px){ .hero{margin-left:-26px;margin-right:-26px} }
+
+/* the label's rule takes the render's colour, not the base sheet's warmer one */
+.hero .eyebrow::after{background:rgba(233,206,126,.38)}
