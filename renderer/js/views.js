@@ -248,6 +248,7 @@
       return;
     }
     $('#h-shelves', v).innerHTML = shelves.join('');
+    applyPeek($('#h-shelves', v));
     paintRatings(v);
     API.bootMark && API.bootMark('home-shelves');
     if (window.Motion) Motion.firstPaint(v);
@@ -255,6 +256,7 @@
       const cont = $('#h-shelves', v);
       if (!html || !cont || !cont.isConnected) return;
       cont.insertAdjacentHTML('afterbegin', html);
+      applyPeek(cont);
       paintRatings(v);
       API.bootMark && API.bootMark('home-top10');
     });
@@ -698,6 +700,46 @@
     }
     return out;
   }
+  /* A row that runs to the edge has to show that it does. The cards' own width
+     is the only lever that holds at every window width, so each row solves for
+     it from its own measured width: at least PEEK px of the next card shows
+     whenever there is a next card, and a row whose cards all fit is left
+     exactly as it is. lib/peek.js owns the arithmetic. */
+  const PEEK = 40;
+  function applyPeek(host) {
+    if (!host || !window.Peek) return 0;
+    let n = 0;
+    [...host.querySelectorAll('section.shelf > .row')].forEach((row) => {
+      const cards = row.querySelectorAll('.poster');
+      if (!cards.length) return;
+      const w = row.getBoundingClientRect().width;
+      if (!(w > 0)) return;
+      const cs = getComputedStyle(row);
+      const gap = parseFloat(cs.columnGap || cs.gap) || 17;
+      /* --poster-w is a clamp() in the restyle, so its computed value is a
+         token rather than pixels: measure a throwaway card instead. */
+      const probe = document.createElement('div');
+      probe.style.cssText = 'width:var(--poster-w);flex:0 0 auto;height:0;padding:0;margin:0;border:0';
+      row.appendChild(probe);
+      const base = probe.getBoundingClientRect().width || 172;
+      probe.remove();
+      const f = Peek.fit(w, gap, base, PEEK, cards.length);
+      if (f.changed) row.style.setProperty('--row-card', f.card.toFixed(3) + 'px');
+      else row.style.removeProperty('--row-card');
+      n++;
+    });
+    return n;
+  }
+  /* A width change re-solves every row on the page he is looking at. */
+  let peekTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(() => {
+      const v = document.getElementById('view-home');
+      if (v) applyPeek(v);
+    }, 120);
+  });
+
   function continueShelf(list) {
     const cards = list.filter(({ prog }) => !(prog && isFinished(prog.pos, prog.dur))).map(({ item, prog }) => {
       const pct = prog && prog.dur ? Math.min(100, (prog.pos / prog.dur) * 100) : 0;
