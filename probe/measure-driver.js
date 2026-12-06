@@ -706,6 +706,11 @@ app.whenReady().then(async () => {
       cb({});
     });
   } catch (e) {}
+  /* Two launches in one process would put two loops on the same request
+     file, and one of them can take a request and answer nothing. Only the
+     first loop runs; a second one says so and stops. */
+  if (global.__driverLoop) { line('timeline.log', 'secondLoop\trefused'); return; }
+  global.__driverLoop = 1;
   let w = null;
   const t0 = Date.now();
   while (Date.now() - t0 < 120000) {
@@ -716,7 +721,9 @@ app.whenReady().then(async () => {
   if (!w) { line('timeline.log', 'noWindow'); return; }
   seen.window = Date.now();
   line('timeline.log', 'window\t' + seen.window);
+  let beats = 0;
   for (;;) {
+    if (++beats % 25 === 0) { try { line('timeline.log', 'beat\t' + beats + '\t' + Date.now()); } catch (e) { } }
     try { await w.webContents.executeJavaScript(HOOK, true); } catch (e) {}
     let s = null;
     try { s = await w.webContents.executeJavaScript(PROBE, true); } catch (e) { s = null; }
@@ -735,6 +742,7 @@ app.whenReady().then(async () => {
       if (fs.existsSync(reqPath)) {
         const req = String(fs.readFileSync(reqPath, 'utf8') || '').replace(/[^\x21-\x7e]/g, '').trim();
         if (req && /^[A-Za-z0-9_.-]{1,80}$/.test(req)) {
+          line('timeline.log', 'shotStart\t' + req + '\t' + Date.now());
           /* capturePage can hang, and while it hangs the whole loop stops:
              no state file, no samples, and every later read returns the same
              stale snapshot as if it were live. It gets a deadline and a note. */
@@ -749,6 +757,7 @@ app.whenReady().then(async () => {
             fs.writeFileSync(path.join(OUT, req + '.png'), cap.toPNG());
             const sz = cap.getSize();
             write(req + '.json', { name: req, w: sz.width, h: sz.height, at: Date.now() });
+            line('timeline.log', 'shotDone\t' + req + '\t' + sz.width + 'x' + sz.height + '\t' + Date.now());
           }
         }
         try { fs.unlinkSync(reqPath); } catch (e) { }
