@@ -122,7 +122,7 @@ body{background:var(--p-ground);color:var(--p-ink)}
 .topbar .nav-item.on::after{content:'';position:absolute;left:0;right:0;bottom:14px;height:1px;background:var(--p-accent)}
 
 /* search field: the spec's .field, still a real input */
-.searchbox{height:34px;width:244px;padding:0 8px 0 12px;gap:9px;margin-left:auto;
+.searchbox{height:34px;width:244px;flex:0 1 244px;min-width:132px;padding:0 8px 0 12px;gap:9px;margin-left:auto;
   background:rgba(255,232,186,.04);border:1px solid var(--sec-line);border-radius:var(--ctl-r);
   transition:border-color var(--dur) var(--ease),background var(--dur) var(--ease),box-shadow var(--dur) var(--ease)}
 .searchbox svg{width:13px;height:13px;color:var(--p-ink-2);opacity:.8}
@@ -144,9 +144,10 @@ body{background:var(--p-ground);color:var(--p-ink)}
 .avatar:hover{box-shadow:0 0 0 2px rgba(210,166,43,.55)}
 
 /* window controls: the glass family at 34px, as the approved sheet draws them */
-.wctl{gap:3px}
+/* the window cluster never shrinks and its hit target is its drawn box */
+.wctl{gap:3px;flex:0 0 auto}
 .wctl .ctl{width:34px;height:34px;--ico:13px}
-.wctl .ctl::before{content:'';position:absolute;inset:-3px}
+.wctl .ctl::before{content:'';position:absolute;inset:0}
 
 /* ---------- hero: copy column + the framed still ---------- */
 .view{padding:0 32px 34px}
@@ -211,7 +212,10 @@ body{background:var(--p-ground);color:var(--p-ink)}
 .poster-cap{padding:7px 2px 0;color:rgba(251,242,220,.90)}
 .poster-cap b{font-family:'Playfair Display','Amiri',serif;font-size:11px;font-weight:400;line-height:18px;height:18px}
 .poster-cap span{font-size:8px;letter-spacing:.2em;color:rgba(251,242,220,.34);margin-top:3px;text-transform:uppercase}
-.poster-cap b.ar,.cap .t.ar{font-family:'Amiri','Playfair Display',serif;font-size:13px;font-weight:400;line-height:18px}
+.poster-cap b.ar,.cap .t.ar{font-family:'Amiri','Noto Naskh Arabic',serif;font-size:13px;font-weight:400;line-height:18px}
+/* Arabic text everywhere: Amiri first, Noto Naskh Arabic behind it, so no Arabic
+   glyph can ever fall through to a Latin face that has none. */
+.ar,[dir="rtl"],.hero.rtl h1,.detail-head h1.ar,.cast-card b.ar,.ep-name.ar{font-family:'Amiri','Noto Naskh Arabic','Playfair Display',serif}
 .poster-badge{border-radius:7px;border:1px solid rgba(255,226,170,.26);background:rgba(10,8,6,.48);
   box-shadow:0 1px 0 rgba(255,246,233,.12) inset;font-size:8px;letter-spacing:.22em;color:rgba(251,242,220,.74);padding:0 8px;height:22px;display:inline-flex;align-items:center}
 .fav-btn{width:26px;height:26px;--ico:13px;border-radius:var(--ctl-r)}
@@ -487,7 +491,9 @@ body{background:var(--p-ground);color:var(--p-ink)}
 @media (max-width:1120px){
   .topbar{gap:12px;padding:0 12px 0 20px}
   .topbar .nav{gap:12px;margin-left:10px}
-  .searchbox{width:244px;flex:0 0 auto}
+  /* the search gives up width first: the account pill's label length must never
+     be what pushes the window controls off the right edge at 1000px */
+  .searchbox{width:244px;flex:0 1 244px;min-width:132px}
   .hero{gap:24px}
   .hero-body{width:min(396px,42vw)}
   .view{padding:0 26px 30px}
@@ -510,3 +516,28 @@ body{background:var(--p-ground);color:var(--p-ink)}
 .v15 .detail-back{position:fixed;top:14px;left:16px;width:42px;height:42px}
 .v15 .tm-close{position:absolute;top:12px;right:12px;width:34px;height:34px}
 .v15 .seg .ctl{width:26px;height:26px;--ico:12px}
+
+
+/* ---------- detail sheet: the width at 1920 ----------
+   The old .detail-cols declared a second 236px column that the film and series
+   sheets never fill: with its 46px gap that parked the plot, the cast and the
+   controls 282px short of the right edge while the shelf below ran to it.
+   The column now only exists when there is something to put in it, and on a
+   wide window the cast moves beside the plot so the text keeps a readable
+   measure and the page still ends where the shelf ends. */
+.detail-cols{grid-template-columns:minmax(0,1fr)}
+.detail-cols:has(> .detail-side:not(:empty)){grid-template-columns:minmax(0,1fr) 236px}
+@media (min-width:1360px){
+  .detail-main-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);
+    column-gap:60px;align-items:start}
+  .detail-watched{grid-column:1;grid-row:1}
+  .detail-plot{grid-column:1;grid-row:2;max-width:64ch}
+  .detail-main-col .cast{grid-column:2;grid-row:1 / span 2;align-self:start}
+  .detail-main-col .more-row{grid-column:1 / -1;grid-row:3}
+  /* the cast sits in a column now, so it wraps instead of scrolling sideways */
+  .detail-main-col .cast-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));
+    gap:18px 14px;overflow:visible;-webkit-mask-image:none;mask-image:none}
+}
+@media (min-width:1600px){
+  .detail-hero-inner,.detail-body-wrap{max-width:1420px}
+}

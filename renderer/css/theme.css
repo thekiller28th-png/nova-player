@@ -2,7 +2,8 @@
 @font-face{font-family:'Inter';src:url('../assets/fonts/Inter-300_800-normal.woff2') format('woff2');font-weight:300 800;font-style:normal;font-display:swap}
 @font-face{font-family:'Playfair Display';src:url('../assets/fonts/PlayfairDisplay-400_700-normal.woff2') format('woff2');font-weight:400 700;font-style:normal;font-display:swap}
 @font-face{font-family:'Playfair Display';src:url('../assets/fonts/PlayfairDisplay-400_600-italic.woff2') format('woff2');font-weight:400 600;font-style:italic;font-display:swap}
-@font-face{font-family:'Space Grotesk';src:url('../assets/fonts/SpaceGrotesk-400_700-normal.woff2') format('woff2');font-weight:400 700;font-style:normal;font-display:swap}
+/* Space Grotesk is gone: the approved screen uses Playfair Display for display
+   type and Inter for the interface, and nothing else. */
 /* Arabic faces the approved sheet uses for its Arabic titles: Amiri for the
    poster captions and the hero, Noto Naskh behind it. Bundled, SIL OFL. */
 @font-face{font-family:'Amiri';src:url('../assets/fonts/Amiri-normal-400-arabic.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+0870-0891,U+0897-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+204F,U+2E41,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC}
@@ -20,7 +21,7 @@
   --poster-w:172px; --poster-h:258px; --rail:88px; --gap:16px; --radius:8px;
   --font:'Inter',-apple-system,'Segoe UI',system-ui,sans-serif;
   --display:'Playfair Display',Georgia,serif;
-  --brand-font:'Space Grotesk','Inter',sans-serif;
+  --brand-font:'Inter',-apple-system,'Segoe UI',system-ui,sans-serif;
 }
 .brand-word,.connect-card .wordmark,.boot-mark{font-family:var(--brand-font);letter-spacing:.42em}
 .brand-word{letter-spacing:.16em;font-size:13px}
@@ -82,7 +83,7 @@
 .t10-row{gap:14px;align-items:flex-start}
 .t10-card{position:relative;width:292px;flex:0 0 auto;cursor:pointer;display:flex;align-items:flex-start;padding-left:128px}
 .t10-num{position:absolute;left:0;top:0;width:152px;height:196px;display:flex;align-items:center;justify-content:flex-end;
-  font-family:'Space Grotesk',sans-serif;font-weight:800;font-size:174px;line-height:.72;letter-spacing:-.06em;
+  font-family:'Playfair Display','Amiri',serif;font-weight:700;font-size:174px;line-height:.72;letter-spacing:-.04em;
   z-index:2;pointer-events:none;
   background:linear-gradient(180deg,#FBF0DA 0%,#F1D7A9 52%,rgba(224,176,110,.88) 88%,rgba(224,176,110,.5) 100%);
   -webkit-background-clip:text;background-clip:text;color:transparent}
