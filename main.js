@@ -1061,6 +1061,18 @@ function galleryAnswer(showTconst, nodes, complete, stop, extra) {
 /* The picker is opened from a sheet the viewer has been looking at for seconds,
    so the page it needs is fetched when the sheet opens. One title, never a shelf
    and never a hover. Nothing awaits it and a failure is invisible. */
+/* A name that produced no tconst is two different things, and only one of them
+   is a statement about the title. When every lookup attempt threw, the answer
+   is "could not reach IMDb", not "no match". */
+function lookupFailReason() {
+  try {
+    const why = imdb.lookupReason();
+    if (why === 'unreachable') return 'unreachable';
+    if (why === 'no-name') return 'no-name';
+    return 'no-match';
+  } catch (e) { return 'no-match'; }
+}
+
 ipcMain.handle('trailer:gallery-prefetch', async (_e, req) => {
   const r = req || {};
   let show = String(r.tconst || '');
@@ -1068,7 +1080,7 @@ ipcMain.handle('trailer:gallery-prefetch', async (_e, req) => {
     if (!r.name) return { ok: false };
     try { show = await imdb.findTconst(r.name, r.year || 0, 4000, 2); } catch (e) { show = ''; }
   }
-  if (!/^tt\d+$/.test(show)) return { ok: false, reason: 'no-match' };
+  if (!/^tt\d+$/.test(show)) return { ok: false, reason: lookupFailReason() };
   try {
     if (G.loadCache({ dir: galleryDir, tconst: show }).usable) return { ok: true, cached: true, tconst: show };
     await imdb.galleryPropsFor(show, { deadlineMs: 15000 });
@@ -1082,7 +1094,7 @@ ipcMain.handle('trailer:gallery', async (_e, req) => {
   if (!/^tt\d+$/.test(show)) {
     try { show = await imdb.findTconst(r.name || '', r.year || 0, 4000, 2); } catch (e) { show = ''; }
   }
-  if (!/^tt\d+$/.test(show)) return { ok: false, reason: 'no-match' };
+  if (!/^tt\d+$/.test(show)) return { ok: false, reason: lookupFailReason() };
   const extra = { seasonCount: r.seasonCount, seasonTconsts: r.seasonTconsts };
 
   if (r.continue !== true) {

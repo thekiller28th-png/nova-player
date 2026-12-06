@@ -443,10 +443,15 @@
       const kind = trBtn.dataset.trailer, id = trBtn.dataset.id;
       const pool = kind === 'live' ? App.data.live : kind === 'movie' ? App.data.vod : App.data.series;
       let item = (pool || []).find(x => String(x.id) === String(id)) || { kind, id };
-      if (!item.name) {
+      /* The catalogue list carries a name and a rating but no year, and a name
+         alone cannot separate a film from the one it remade: the lookup then
+         refuses to guess and the sheet says IMDb has no such title, about a
+         title it knows perfectly well. The provider's own info carries the
+         year, so it is read whenever the list copy has none. */
+      if (!item.name || !(item.year || item.released)) {
         try {
           const info = kind === 'series' ? await API.seriesInfo(id) : await API.vodInfo(id);
-          item = Object.assign({ kind, id: String(id) }, info || {});
+          item = Object.assign({ kind, id: String(id) }, item, info || {});
         } catch (_) {}
       }
       Trailer.openModal(item);

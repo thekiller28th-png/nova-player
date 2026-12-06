@@ -779,7 +779,13 @@
          and a read that failed says so and offers a way on. */
       let inner = body;
       if (!g) {
-        inner = `<div class="pk-state">${fail === 'no-match' ? 'No IMDb match for this title' : 'Could not read the trailer list'}</div>`;
+        /* Three different things, three different sentences. "No match" is a
+           statement about the title and is only said when IMDb answered; a
+           lookup that never reached IMDb says so instead. */
+        const why = fail === 'no-match' ? 'No IMDb match for this title'
+          : (fail === 'unreachable' ? 'Could not reach IMDb'
+            : (fail === 'no-name' ? 'Nothing to look up for this title' : 'Could not read the trailer list'));
+        inner = `<div class="pk-state">${why}</div>`;
       } else if (!body) {
         inner = complete ? '<div class="pk-state">No trailers</div>' : '<div class="pk-state looking">Still looking</div>';
       }
