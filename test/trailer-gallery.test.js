@@ -2,7 +2,7 @@
 const assert = require('assert');
 const {
   buildGallery, paginate, seasonMarker, seasonCount, galleryUrl, galleryPage, GALLERY_HEADERS,
-  loadCache, saveCache, cachePath, cacheUsable, CACHE_TTL_MS
+  loadCache, saveCache, cachePath, cacheUsable, CACHE_TTL_MS, claimsWhole, isBigger
 } = require('../lib/trailer-gallery.js');
 
 let passed = 0, failed = 0;
@@ -397,6 +397,52 @@ const GOT_PAGE = page([
     const r = cacheUsable({ tconst: 'tt1', pages: [page([], 0, null)], complete: true, fetchedAt: 1000 }, { tconst: 'tt1', now: 2000 });
     assert.strictEqual(r.usable, false);
     assert.strictEqual(r.reason, 'no-videos');
+  });
+
+  await ok('a page that claims to be the whole list is flagged for a second read', () => {
+    assert.strictEqual(claimsWhole({ total: 3, endCursor: null }, [1, 2, 3]), true);
+    assert.strictEqual(claimsWhole({ total: 3, endCursor: null }, [1, 2]), false);
+    assert.strictEqual(claimsWhole({ total: 74, endCursor: 'cursor' }, [1, 2, 3]), false);
+    assert.strictEqual(claimsWhole({ total: null, endCursor: null }, [1, 2, 3]), true);
+    assert.strictEqual(claimsWhole({ total: null, endCursor: 'cursor' }, [1, 2, 3]), false);
+  });
+
+  await ok('a bigger second read is the page to believe', () => {
+    assert.strictEqual(isBigger({ info: { total: 3 }, nodes: [1, 2, 3] }, { info: { total: 74 }, nodes: [1, 2, 3] }), true);
+    assert.strictEqual(isBigger({ info: { total: 3 }, nodes: [1, 2, 3] }, { info: { total: 3 }, nodes: [1, 2, 3] }), false);
+    assert.strictEqual(isBigger({ info: { total: 3 }, nodes: [1, 2, 3] }, null), false);
+  });
+
+  await ok('a show with a stated season count and nothing under any season is not finished', () => {
+    /* The shape Breaking Bad came back in: a stated season count, and a list
+       whose names carry no season number at all, so every video sits at the
+       show level and every season row has nothing to put in it. */
+    const p = page([
+      n('vi1', 'Trailer', 'Breaking Bad Season Four', { id: 'tt0903747', type: 'tvSeries', name: 'Breaking Bad' }),
+      n('vi2', 'Trailer', 'Breaking Bad Season Four Teaser', { id: 'tt0903747', type: 'tvSeries' }),
+      n('vi3', 'Trailer', 'Breaking Bad: Season Four Trailer', { id: 'tt0903747', type: 'tvSeries' })
+    ], 3, null);
+    const r = buildGallery({ pages: [p], showTconst: 'tt0903747', complete: true, seasonCount: 5 });
+    assert.strictEqual(r.totals.complete, false);
+    const seasonRows = r.order.slice(1);
+    assert.strictEqual(seasonRows.length, 5);
+    assert.ok(seasonRows.every((s) => s.state === 'unknown'), JSON.stringify(seasonRows.map((s) => s.state)));
+  });
+
+  await ok('a show with a video under a season is finished when the read finished', () => {
+    const p = page([
+      n('vi1', 'Trailer', 'Official Series Trailer', { id: GOT, type: 'tvSeries', name: 'Game of Thrones' }),
+      n('vi2', 'Trailer', 'Season 1 Trailer', { id: GOT, type: 'tvSeries' })
+    ], 2, null);
+    const r = buildGallery({ pages: [p], showTconst: GOT, complete: true, seasonCount: 1 });
+    assert.strictEqual(r.totals.complete, true);
+  });
+
+  await ok('a film with no seasons is unaffected by the season rule', () => {
+    const p = page([n('vi1', 'Trailer', 'Official Trailer', { id: 'tt1375666', type: 'movie', name: 'Inception' })], 1, null);
+    const r = buildGallery({ pages: [p], showTconst: 'tt1375666', complete: true });
+    assert.strictEqual(r.totals.complete, true);
+    assert.strictEqual(r.order[0].state || 'has', 'has');
   });
 
   console.log(passed + ' passed, ' + failed + ' failed');

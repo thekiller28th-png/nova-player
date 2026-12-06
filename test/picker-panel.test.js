@@ -124,6 +124,21 @@ check('a partial read keeps the rows it did get', rows(partial) === 1);
 check('a partial read says underneath that it could not be read', count(partial, 'The list could not be read') === 1);
 check('a partial read does not say it is looking', count(partial, 'Still looking') === 0);
 
+/* A series whose list has rows but whose seasons were never read: the sentence
+   belongs in the foot once, not six times down the column. */
+const seriesStopped = paint({ item: series, gallery: gallery({
+  more: false, totals: { complete: false },
+  order: [
+    { group: 'series', items: [vid('v1', 'Series Trailer')], extras: [], hidden: 0 },
+    { group: 1, state: 'unknown', items: [], extras: [], hidden: 0 },
+    { group: 2, state: 'unknown', items: [], extras: [], hidden: 0 }
+  ]
+}) });
+check('a season that was never read says so plainly', states(seriesStopped)[0] === 'Not read' && states(seriesStopped)[1] === 'Not read',
+  states(seriesStopped).join(' / '));
+check('the stopped sentence is said once, in the foot', count(seriesStopped, 'The list could not be read') === 1);
+check('and the two ways on are there', count(seriesStopped, 'id="pk-again"') === 1 && count(seriesStopped, 'id="pk-imdb"') === 1);
+
 /* ------------------------------------------ a read that is still running -- */
 
 const running = paint({ item: film, gallery: gallery({

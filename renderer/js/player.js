@@ -763,6 +763,7 @@
       /* Only a series has a show-level list and seasons. A film's own group is
          its trailers, and heading it "Series" states something the item is not. */
       const isSeries = !!(this.item && this.item.kind === 'series');
+      const shown = (g && g.order ? g.order : []).reduce((n, e) => n + (e.items || []).length + (more ? (e.extras || []).length : 0), 0);
       const body = (g && g.order ? g.order : []).map((entry) => {
         const label = entry.group === 'series' ? (isSeries ? 'Series' : 'Trailers')
           : (isSeries ? 'Season ' + entry.group : 'Trailers');
@@ -776,14 +777,16 @@
         } else if (state === 'none') {
           inner = '<div class="pk-state">No trailers</div>';
         } else if (stopped) {
-          inner = '<div class="pk-state">The list could not be read</div>';
+          /* With rows on screen the panel already says the list is not whole, so
+             an empty group only has to say it was not read; with nothing on
+             screen the sentence itself has to be here. */
+          inner = '<div class="pk-state">' + (shown ? 'Not read' : 'The list could not be read') + '</div>';
         } else {
           inner = '<div class="pk-state looking">Still looking</div>';
         }
         const count = list.length ? list.length + (list.length === 1 ? ' video' : ' videos') : (state === 'none' ? 'none' : '');
         return `<div class="pk-group"><div class="pk-head"><b>${esc(label)}</b><span>${esc(count)}</span></div>${inner}</div>`;
       }).join('');
-      const shown = (g && g.order ? g.order : []).reduce((n, e) => n + (e.items || []).length + (more ? (e.extras || []).length : 0), 0);
       /* Three states, never two. An empty list is only "No trailers" when the
          source stated there are none; anything else says it is still looking,
          and a read that failed says so and offers a way on. */

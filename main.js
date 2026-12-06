@@ -939,6 +939,10 @@ ipcMain.handle('tmdb:related', async (_e, item) => {
 const G = require('./lib/trailer-gallery.js');
 const galleryDir = path.join(app.getPath('userData'), 'gallery');
 const galleryRetry = new Set();
+/* The ids this app has already resolved, kept across restarts: a title resolved
+   once is never resolved again, which is the cold read the picker pays for. */
+try { imdb.loadIndex(path.join(app.getPath('userData'), 'imdb-ids.json')); } catch (e) {}
+app.on('will-quit', () => { try { imdb.saveIndex(); } catch (e) {} });
 
 function pageOfNodes(nodes, total) {
   return { contentData: { data: { title: { videoStrip: {
@@ -964,9 +968,8 @@ async function walkGallery(showTconst, start) {
      to walk from and the first-page request is rejected as bad input. */
   if (!s.cursor) {
     try {
-      const pp = await readGalleryProps(showTconst);
-      const info = pp ? G.pageInfo(pp) : null;
-      if (info && info.endCursor) s.cursor = info.endCursor;
+      const page = await readGalleryPage(showTconst);
+      if (page.info && page.info.endCursor) s.cursor = page.info.endCursor;
     } catch (e) {}
   }
   if (!s.cursor) return { nodes: nodes, cursor: null, total: null, complete: false, stop: 'no-cursor' };
@@ -1033,6 +1036,29 @@ async function readGalleryProps(tconst) {
     if (pp) return pp;
   } catch (e) {}
   return null;
+}
+
+/* One gallery page, and the check that a page claiming to be the whole list is
+   telling the truth. A degraded read states a small total and carries nothing
+   after it, which reads exactly like a title that has three videos: it is read
+   once more, and only a second read that agrees is allowed to call the list
+   finished. A second read that is bigger is the page to believe; a second read
+   that never comes back is not a reason to claim the list is whole. */
+async function readGalleryPage(show) {
+  const first = await readGalleryProps(show);
+  const info = first ? G.pageInfo(first) : { total: null, endCursor: null };
+  const nodes = first ? G.videoNodes(first) : [];
+  if (!first || !G.claimsWhole(info, nodes)) return { pp: first, nodes: nodes, info: info, unverified: false };
+  const again = await readGalleryProps(show);
+  const second = again ? { nodes: G.videoNodes(again), info: G.pageInfo(again) } : null;
+  const bigger = !!second && G.isBigger({ nodes: nodes, info: info }, second);
+  /* One line, counts only: a thin page that stays thin is a fact about the
+     read, and the next person to look at a short list needs to see it. */
+  console.log('[imdb] thin-page tconst=' + show + ' first=' + nodes.length + '/' + (info.total == null ? '-' : info.total) +
+    ' second=' + (second ? second.nodes.length + '/' + (second.info.total == null ? '-' : second.info.total) : 'none') +
+    ' status=' + (!second ? 'unverified' : (bigger ? 'bigger' : 'agreed')));
+  if (bigger) return { pp: again, nodes: second.nodes, info: second.info, unverified: false };
+  return { pp: first, nodes: nodes, info: info, unverified: !second };
 }
 
 async function readTitlePageProps(tconst) {
@@ -1118,9 +1144,11 @@ ipcMain.handle('trailer:gallery', async (_e, req) => {
           { cached: true, preview: imdb.cachedGalleryProps(show) ? false : true, fromPage: true, earlyCursor: info0.endCursor || null });
       }
     }
-    const pp = await readGalleryProps(show);
-    const nodes = pp ? G.videoNodes(pp) : [];
-    const info = pp ? G.pageInfo(pp) : { total: null, endCursor: null };
+    const page = await readGalleryPage(show);
+    let pp = page.pp;
+    const nodes = page.nodes;
+    const info = page.info;
+    const unverified = page.unverified;
     /* The same page states how many seasons the show has, which is what lets a
        season row say "none" instead of "still looking". No second read. */
     if (extra.seasonCount == null && pp) extra.seasonCount = G.seasonCount(pp);
@@ -1137,11 +1165,12 @@ ipcMain.handle('trailer:gallery', async (_e, req) => {
        partial. The page's own total travels with the answer for the same reason,
        and a page that never came back says so instead of looking finished. */
     const stated = info.total == null ? null : Number(info.total);
-    const reached = stated != null && nodes.length >= stated;
-    saveGallery(show, nodes, info.endCursor, info.total, reached, reached ? 'complete' : 'partial');
-    const first = galleryAnswer(show, nodes, reached, pp ? (reached ? 'complete' : 'partial') : 'no-page',
+    const reached = stated != null && nodes.length >= stated && !unverified;
+    saveGallery(show, nodes, info.endCursor, info.total, reached, reached ? 'complete' : (unverified ? 'thin-page' : 'partial'));
+    const first = galleryAnswer(show, nodes, reached, pp ? (reached ? 'complete' : (unverified ? 'thin-page' : 'partial')) : 'no-page',
       Object.assign({}, extra, { imdbTotal: info.total }));
     first.fromPage = !!pp;
+    first.verified = !unverified;
     return first;
   }
 
