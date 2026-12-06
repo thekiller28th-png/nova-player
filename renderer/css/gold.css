@@ -680,8 +680,15 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
 .v15 #player.ar-16x9 #pl-video{width:min(100vw,177.7778vh);height:min(100vh,56.25vw)}
 .v15 #player.ar-4x3 #pl-video{width:min(100vw,133.3333vh);height:min(100vh,75vw)}
 /* the control sits with the time readouts, not with the round glyph buttons */
-.v15 .pbtns .pl-ar{height:24px;padding:0 8px;border-radius:6px;background:none;border:1px solid transparent;
-  color:rgba(251,242,220,.72);font:inherit;font-size:9px;letter-spacing:.14em;text-transform:uppercase;cursor:pointer}
+/* A pill the height of the buttons beside it, with the same six pixel inset hit
+   area they get, so it is as easy to hit as they are and the row keeps an even
+   rhythm. The margin is what keeps the two hit areas apart: without it the
+   insets would overlap and the pill would swallow the right edge of the list
+   button. */
+.v15 .pbtns .pl-ar{height:38px;padding:0 10px;margin:0 6px;border-radius:6px;background:none;border:1px solid transparent;
+  color:rgba(251,242,220,.72);font:inherit;font-size:9px;letter-spacing:.14em;text-transform:uppercase;cursor:pointer;
+  position:relative;display:inline-flex;align-items:center}
+.v15 .pbtns .pl-ar::before{content:'';position:absolute;inset:-6px;border-radius:8px}
 .v15 .pbtns .pl-ar:hover{color:var(--p-ink);border-color:var(--sec-line)}
 /* ---------- title card over a clip ----------
    The trailer chain's last resort is a window on the film itself. The card is

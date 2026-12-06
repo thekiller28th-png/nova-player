@@ -921,7 +921,10 @@ const galleryRetry = new Set();
 /* The ids this app has already resolved, kept across restarts: a title resolved
    once is never resolved again, which is the cold read the picker pays for. */
 try { imdb.loadIndex(path.join(app.getPath('userData'), 'imdb-ids.json')); } catch (e) {}
-app.on('will-quit', () => { try { imdb.saveIndex(); } catch (e) {} });
+/* The playback URLs a title has already been given, each with its own Expires:
+   a title played once is played again for a day without a page read. */
+try { imdb.loadUrlStore(path.join(app.getPath('userData'), 'imdb-urls.json')); } catch (e) {}
+app.on('will-quit', () => { try { imdb.saveIndex(); imdb.saveUrlStore(); } catch (e) {} });
 
 function pageOfNodes(nodes, total) {
   return { contentData: { data: { title: { videoStrip: {

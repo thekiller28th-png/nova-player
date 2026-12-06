@@ -73,6 +73,30 @@ imdb.__setDeps({ fetchJson: async () => { fetches++; return payload; } });
   check('and the kept one answers without a request', kept === 'tt1234567' && fetches === before + 1,
     kept + ' after ' + fetches + ' requests');
 
+  /* ---- the signed playback URL store ---- */
+  const urls = path.join(dir, 'imdb-urls.json');
+  const now = Date.now();
+  imdb.__reset();
+  check('an empty url store reads as nothing yet', imdb.loadUrlStore(urls) === 0);
+  imdb.__cache().set('tt5550001', { tconst: 'tt5550001', videoId: 'vi1', hls: 'https://media/x.m3u8', mp4: '', ext: 'm3u8', expiresAt: now + 3600 * 1000 });
+  imdb.__cache().set('tt5550002', { tconst: 'tt5550002', videoId: 'vi2', hls: '', mp4: 'https://media/y.mp4', ext: 'mp4', expiresAt: now - 1000 });
+  check('the url store writes', imdb.saveUrlStore() === true && fs.existsSync(urls));
+  const written = JSON.parse(fs.readFileSync(urls, 'utf8')).urls || [];
+  check('a live entry is written', written.some((p) => p[0] === 'tt5550001'));
+  check('an expired entry is not written', !written.some((p) => p[0] === 'tt5550002'), JSON.stringify(written.map((p) => p[0])));
+
+  imdb.__reset();
+  check('loading the url store restores the live entry', imdb.loadUrlStore(urls) === 1);
+  const beforeResolve = fetches;
+  const played = await imdb.resolve({ tconst: 'tt5550001' }, { deadlineMs: 200 });
+  check('a title played once is played again with no read', played && played.ok === true && played.cached === true && fetches === beforeResolve,
+    JSON.stringify(played));
+  check('and it is the same URL that was stored', played && played.hls === 'https://media/x.m3u8');
+
+  fs.writeFileSync(urls, 'not json');
+  imdb.__reset();
+  check('a damaged url store reads as empty, not as an error', imdb.loadUrlStore(urls) === 0);
+
   fs.rmSync(dir, { recursive: true, force: true });
   for (const c of checks) {
     if (!c.pass) console.log('FAIL  ' + c.name + (c.detail !== undefined ? '  [' + c.detail + ']' : ''));
