@@ -1553,6 +1553,10 @@
       box.innerHTML = '<h2>Cast</h2><div class="cast-empty">Your provider does not list a cast for this title.</div>';
       return;
     }
+    /* The credits are the slow part of the actor page, so the card he is about
+       to press starts fetching the moment the pointer reaches it. One request
+       per name, cached in the main process, so a second hover costs nothing. */
+    const warm = (name) => { try { API.actor(name); } catch (e) {} };
     box.innerHTML = `<h2>Cast</h2><div class="cast-list">${cast.map((c) => `
       <button class="cast-card" data-actor="${esc(c.name)}" data-from="${esc(String(item.kind) + ':' + String(item.id))}" title="${esc(c.name)}">
         <span class="cast-face">${c.profile
@@ -1561,6 +1565,10 @@
         <b>${esc(c.name)}</b>
         ${c.character ? `<span class="cast-role">${esc(c.character)}</span>` : ''}
       </button>`).join('')}</div>`;
+    for (const b of box.querySelectorAll('.cast-card')) {
+      b.addEventListener('pointerenter', () => warm(b.dataset.actor), { once: true });
+      b.addEventListener('focus', () => warm(b.dataset.actor), { once: true });
+    }
   }
 
   /* The facts column his sheet carries down the right-hand side. Only fields
@@ -1612,6 +1620,22 @@
     return map;
   }
 
+  /* Keys worth scoring against a credit title: same first letter, and a length
+     within a third of it. Nothing that fails this can clear the floor anyway. */
+  function nearKeys(k) {
+    const map = catalogueIndex();
+    const first = String(k).charAt(0);
+    const n = String(k).length;
+    const slack = Math.max(3, Math.round(n * 0.34));
+    const out = [];
+    for (const key of map.keys()) {
+      if (key.charAt(0) !== first) continue;
+      if (Math.abs(key.length - n) > slack) continue;
+      out.push(key);
+    }
+    return out;
+  }
+
   function actorMatches(person) {
     const map = catalogueIndex();
     const seen = new Set();
@@ -1631,10 +1655,14 @@
            when it clears the same floor the Top 10 row uses for a poster it is
            willing to show, with a margin the score alone can separate. A
            near-miss is refused rather than shown as a credit. */
+        /* A credit with no exact title is compared against the catalogue, and
+           the catalogue is 16,000 rows: walking every key for every credit is
+           what made this page slow. A first-letter and length prefilter cuts
+           the candidates to a handful before any distance is computed. */
         let best = null, second = 0;
-        for (const [key, list] of map) {
+        for (const key of nearKeys(k)) {
           const sim = Match.similarity(k, key);
-          if (!best || sim > best.sim) { second = best ? best.sim : 0; best = { sim, list }; }
+          if (!best || sim > best.sim) { second = best ? best.sim : 0; best = { sim, list: map.get(key) }; }
           else if (sim > second) second = sim;
         }
         if (!best || best.sim < Match.FLOOR) continue;
