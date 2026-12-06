@@ -455,8 +455,9 @@
          here is what turned the control back into a chip row on the first
          pick. */
       /* one config, owned by the view: the copy that lived here is what turned
-         the control back into a chip row on the first pick once already */
-      Views.listScreen(name);
+         the control back into a chip row on the first pick once already.
+         Live TV is its own three-pane screen now, not a list screen. */
+      if (name === 'live') Views.live(); else Views.listScreen(name);
       Views.bindEpgFor(document.getElementById('view-' + name));
       return;
     }

@@ -40,7 +40,7 @@
 /* ---------- the category / genre column ---------- */
 .cat-pane{min-width:0}
 .cat-list{display:flex;flex-direction:column;gap:calc(2px * var(--k))}
-.cat-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;height:calc(33px * var(--k));
+.cat-row{width:100%;box-sizing:border-box;display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;height:calc(33px * var(--k));
   padding:0 calc(10px * var(--k));border:0;border-radius:calc(6px * var(--k));background:none;cursor:pointer;
   font:inherit;font-size:calc(9.4px * var(--k));color:rgba(210,166,43,.82);text-align:left;position:relative}
 .cat-row .n{font-size:calc(8px * var(--k));color:rgba(210,166,43,.72);font-variant-numeric:tabular-nums}
@@ -56,7 +56,7 @@
 /* ---------- the channel list (Live TV) ---------- */
 .list-pane{min-width:0}
 .ch-rows{display:flex;flex-direction:column}
-.ch-row{display:grid;grid-template-columns:calc(24px * var(--k)) calc(36px * var(--k)) minmax(0,1fr) auto;
+.ch-row{width:100%;box-sizing:border-box;display:grid;grid-template-columns:calc(24px * var(--k)) calc(36px * var(--k)) minmax(0,1fr) auto;
   gap:calc(12px * var(--k));align-items:center;height:calc(58px * var(--k));padding:0 calc(10px * var(--k));
   border:0;border-bottom:1px solid rgba(255,226,170,.06);background:none;cursor:pointer;font:inherit;text-align:left;position:relative}
 .ch-row .no{font-family:'Playfair Display','Amiri',serif;font-size:calc(11px * var(--k));color:rgba(210,166,43,.72);text-align:right}
@@ -65,7 +65,7 @@
   box-shadow:inset 0 1px 0 rgba(255,246,233,.10);display:grid;place-items:center;overflow:hidden;flex:0 0 auto}
 .ch-row .tile img{width:100%;height:100%;object-fit:contain}
 .ch-row .tile span{font-size:calc(8.2px * var(--k));font-weight:600;color:rgba(210,166,43,.82);letter-spacing:.04em}
-.ch-row .mid{min-width:0}
+.ch-row .mid{min-width:0;display:flex;flex-direction:column;gap:2px}
 .ch-row .nm{font-size:calc(9.6px * var(--k));color:#D2A62B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ch-row .now{font-size:calc(8.4px * var(--k));color:rgba(210,166,43,.72);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ch-row .right{min-width:calc(112px * var(--k));text-align:right}

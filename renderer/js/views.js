@@ -909,83 +909,109 @@
     if (channel) bindEpgFor(host);
   }
 
+  /* ---------------- Live TV: three panes ----------------
+     Categories left, the channel list in the middle, the viewer on the right.
+     The viewer shows the selected channel's own artwork and its guide data, and
+     it expands into the player that already exists rather than starting a
+     second stream inside the pane. Guide data is used only where the provider
+     sends it: a row with no guide reads an em dash and says "EPG not provided",
+     it never invents a programme name. */
+  const paneK = () => (window.innerWidth >= 1440 ? 1.8 : 1);
+  function chRow(c, n, hasEpg) {
+    const art = c.art ? `<img src="${esc(c.art)}" alt="" onerror="this.remove()">` : '';
+    return `<button class="ch-row" data-live-sel="${esc(c.id)}">
+      <span class="no">${String(n).padStart(2, '0')}</span>
+      <span class="tile">${art}<span>${esc(initials(c.name))}</span></span>
+      <span class="mid"><span class="nm">${esc(c.name)}</span><span class="now" data-now="${esc(c.id)}">${hasEpg ? '' : 'EPG not provided'}</span></span>
+      <span class="right"><span class="time" data-time="${esc(c.id)}">${hasEpg ? '' : '—'}</span><span class="track"><i data-prog="${esc(c.id)}"></i></span><span class="next" data-next="${esc(c.id)}"></span></span>
+    </button>`;
+  }
+  function guideNow(list) {
+    const t = Math.floor(Date.now() / 1000);
+    const cur = (list || []).find((p) => p.start <= t && p.stop > t) || (list || [])[0] || null;
+    const next = cur ? (list || []).find((p) => p.start >= cur.stop) : null;
+    const pct = cur ? Math.max(0, Math.min(100, ((t - cur.start) / Math.max(1, cur.stop - cur.start)) * 100)) : 0;
+    return { cur, next, pct };
+  }
+  function viewerHtml(ch, list) {
+    const g = guideNow(list);
+    const art = ch && ch.art ? `<img src="${esc(ch.art)}" alt="" onerror="this.remove()">` : '';
+    const title = g.cur ? (g.cur.title || ch.name) : (ch ? ch.name : 'No channel');
+    const time = g.cur ? `${fmtClock(new Date(g.cur.start * 1000))} - ${fmtClock(new Date(g.cur.stop * 1000))}` : '—';
+    const id = ch ? esc(ch.id) : '';
+    return `<div class="viewer">
+        <div class="va">${art}</div><div class="vfade"></div>
+        <div class="vtop"><span class="live"><i></i>LIVE</span><button class="expand" data-open="live" data-id="${id}">Expand</button></div>
+        <div class="vbottom">
+          <div class="vtitle">${esc(ch ? ch.name : '')}${g.cur && g.cur.title ? ' · ' + esc(g.cur.title) : ''}</div>
+          <div class="vscrub"><i style="width:${g.pct}%"></i><b style="left:${g.pct}%"></b></div>
+          <div class="vctl"><button class="vplay" data-open="live" data-id="${id}" title="Watch live">${ICONS.play}</button>
+            <span class="vtime">${time}</span>
+            <span class="vicons"><button title="Mute">${ICONS.mute}</button><button title="Expand" data-open="live" data-id="${id}">${ICONS.grid}</button></span></div>
+        </div>
+      </div>
+      <div class="viewer-meta"><h2>${esc(ch ? ch.name : '')}</h2><div class="line">${g.cur ? 'On now' : 'No guide data'}</div></div>
+      <div class="nx"><span class="lbl">Now</span><div><div class="t">${esc(g.cur ? (g.cur.title || ch.name) : 'EPG not provided')}</div><div class="w">${time}${g.cur ? ' · ' + esc(ch.name) : ''}</div></div></div>
+      <div class="nx"><span class="lbl">Next</span><div><div class="t">${esc(g.next ? (g.next.title || 'No programme data') : '—')}</div><div class="w">${g.next ? fmtClock(new Date(g.next.start * 1000)) + ' - ' + fmtClock(new Date(g.next.stop * 1000)) : ''}</div></div></div>
+      <button class="viewer-expand" data-open="live" data-id="${id}">Expand player</button>`;
+  }
   async function live() {
     const v = view('live');
     if (!App.data.live.length) {
       v.innerHTML = `<div class="page-head"><div><h1>Live TV</h1><div class="sub">Loading channels...</div></div></div>${skelRow(8)}`;
       await App.ensure('live');
     }
-    /* Programme surfaces exist only where the provider actually sends
-       programme data. His does not, so Live TV is channels, favourites,
-       recently watched and the searchable wall - nothing greyed out. */
-    const epg = App.epgAvailable;
-    const first = App.data.live[0];
-    const pick = (list) => (list || []).map(x => App.lookup('live', x.id)).filter(Boolean).slice(0, 12);
-    const recents = pick((App.library.recent || []).filter(r => r.kind === 'live'));
-    const favs = pick((App.library.favorites || []).filter(f => f.kind === 'live'));
-    v.innerHTML = `
-      ${epg ? `<div class="live-bill" id="lb">${first ? billInner(first) : ''}</div>` : ''}
-      ${recents.length ? `<section class="shelf"><div class="shelf-head"><h2>Recently watched</h2></div><div class="channels-row">${recents.map(c => channelCard(c)).join('')}</div></section>` : ''}
-      ${favs.length ? `<section class="shelf"><div class="shelf-head"><h2>Your channels</h2><span class="more" data-goto="favs">My list</span></div><div class="channels-row">${favs.map(c => channelCard(c)).join('')}</div></section>` : ''}
-      <div id="live-list"></div>
-      ${epg ? `<section class="shelf" id="later" hidden><div class="shelf-head"><h2>Later tonight</h2><span class="more">Coming up on your channels</span></div><div class="row" id="later-row"></div></section>` : ''}`;
-    const holder = document.createElement('div');
-    holder.id = 'live-holder';
-    $('#live-list', v).appendChild(holder);
-    listScreenInto(holder, 'live', { title: 'Live TV', cats: 'liveCats', items: 'live', unit: 'channels', type: 'channel', dropdown: true });
-    if (epg) { bindEpgFor(v); fillBillboard(first); fillLater(v); }
-  }
-
-  function billInner(ch) {
-    return `<div class="lb-art">${ch.art ? `<img src="${esc(ch.art)}" alt="" onerror="this.remove()">` : ''}</div>
-      <div class="lb-fade"></div>
-      <div class="lb-body">
-        <div class="lb-live"><i></i>LIVE NOW · ${esc(ch.name)}</div>
-        <h1 data-bill-now>${esc(ch.name)}</h1>
-        <div class="lb-meta"><span data-bill-time>&nbsp;</span><i></i><span data-bill-next>&nbsp;</span></div>
-        <div class="lb-bar"><i data-bill-bar style="width:0%"></i></div>
-        <div class="cta"><button class="btn ctl pri" data-open="live" data-id="${esc(ch.id)}"><span class="ct">${ICONS.play}<span class="lbl">Watch live</span></span></button>
-        <button class="btn ctl ghost" data-goto="movies"><span class="ct"><span class="lbl">Browse films</span></span></button></div>
-      </div>`;
-  }
-
-  async function fillBillboard(ch) {
-    if (!ch) return;
-    const now = Math.floor(Date.now() / 1000);
-    let list = [];
-    try { list = (await API.shortEpg([ch.id]))[ch.id] || []; } catch (e) {}
-    const cur = list.find(p => p.start <= now && p.stop > now) || list[0];
-    const next = list.find(p => cur && p.start >= cur.stop);
-    const set = (sel, txt) => { const el = $(sel); if (el && txt) el.textContent = txt; };
-    if (cur) {
-      set('[data-bill-now]', cur.title || ch.name);
-      set('[data-bill-time]', `${fmtClock(new Date(cur.start * 1000))} - ${fmtClock(new Date(cur.stop * 1000))}`);
-      const p = Math.max(0, Math.min(100, ((now - cur.start) / Math.max(1, cur.stop - cur.start)) * 100));
-      const bar = $('[data-bill-bar]'); if (bar) bar.style.width = p + '%';
-    }
-    if (next) set('[data-bill-next]', `Next ${fmtClock(new Date(next.start * 1000))} ${next.title || ''}`);
-  }
-
-  async function fillLater(v) {
-    const row = $('#later-row', v);
-    const sec = $('#later', v);
-    if (!row || !sec) return;
-    const now = Math.floor(Date.now() / 1000);
-    const chans = (App.data.live || []).slice(0, 16);
+    const cats = App.data.liveCats || [];
+    const items = App.data.live || [];
+    const cur = App.filters.live || '';
+    const filtered = cur ? items.filter((i) => String(i.catId) === String(cur)) : items;
+    const counts = catCounts(items);
+    const row = (val, label, n) => `<button class="cat-row${String(cur) === String(val) ? ' on' : ''}" data-cat="live:${esc(val)}">${esc(label)}<span class="n">${n.toLocaleString()}</span></button>`;
+    const catRows = [row('', 'All channels', items.length)]
+      .concat(cats.map((c) => row(c.id, c.name, counts.get(String(c.id)) || 0)));
+    const hasEpg = !!App.epgAvailable;
+    v.innerHTML = `<div class="panes panes-3">
+      <aside class="cat-pane"><div class="pane-head">Categories <span class="n">${cats.length}</span></div><div class="cat-list">${catRows.join('')}</div></aside>
+      <section class="list-pane"><div class="pane-head">Channels <span class="n">${filtered.length.toLocaleString()}</span><span class="pill">A&ndash;Z</span></div><div id="live-ch"></div></section>
+      <section class="view-pane" id="live-view">${viewerHtml(filtered[0], null)}</section>
+    </div>`;
+    const host = $('#live-ch', v);
+    if (!filtered.length) { host.innerHTML = emptyState('Nothing here yet', 'Pick another category, or your provider has none in this one.'); return; }
+    /* one column of full-width rows: the windowed list only draws the rows on
+       screen, so a provider with ten thousand channels costs the same as eight */
+    host._vg = Virtual.grid(host, filtered, {
+      card: (c) => chRow(c, filtered.indexOf(c) + 1, hasEpg),
+      minW: 1e6, gapX: 0, gapY: 0, fixedH: Math.round(58 * paneK()), ratio: 0, capH: 0
+    });
     let win = {};
-    try { win = await API.shortEpg(chans.map(c => c.id)) || {}; } catch (e) { win = {}; }
-    const items = [];
-    for (const c of chans) for (const p of (win[c.id] || [])) if (p.start > now + 900) items.push({ p, c });
-    items.sort((a, b) => a.p.start - b.p.start);
-    const pick = items.slice(0, 12);
-    /* No later programmes means no shelf. An empty shelf with an apology in it
-       is still a shelf, and it promises something the guide does not have. The
-       section is rendered hidden and only revealed here, so it never flashes. */
-    if (!pick.length) { sec.remove(); return; }
-    sec.hidden = false;
-    row.innerHTML = pick.map(({ p, c }) => `<div class="later-card" data-open="live" data-id="${esc(c.id)}">
-      <div class="later-time">${fmtClock(new Date(p.start * 1000))}</div>
-      <div class="later-txt"><b>${esc(p.title || 'No programme data')}</b><span>${esc(c.name)}</span></div></div>`).join('');
+    if (hasEpg) { try { win = (await API.shortEpg(filtered.slice(0, 60).map((c) => c.id))) || {}; } catch (e) { win = {}; } }
+    const fill = () => {
+      for (const n of $$('[data-time]', host)) {
+        const key = n.dataset.time;
+        const g = guideNow(win[key]);
+        if (g.cur) {
+          n.textContent = `${fmtClock(new Date(g.cur.start * 1000))} - ${fmtClock(new Date(g.cur.stop * 1000))}`;
+          const nowEl = host.querySelector(`[data-now="${CSS.escape(key)}"]`);
+          if (nowEl) nowEl.textContent = g.cur.title || 'No programme data';
+          const bar = host.querySelector(`[data-prog="${CSS.escape(key)}"]`);
+          if (bar) bar.style.width = g.pct + '%';
+          const nx = host.querySelector(`[data-next="${CSS.escape(key)}"]`);
+          if (nx && g.next) nx.textContent = `Next ${fmtClock(new Date(g.next.start * 1000))} ${g.next.title || ''}`;
+        }
+      }
+    };
+    fill();
+    if (filtered[0]) $('#live-view', v).innerHTML = viewerHtml(filtered[0], win[filtered[0].id] || []);
+    host.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-live-sel]');
+      if (!btn) return;
+      for (const r of $$('.ch-row.on', host)) r.classList.remove('on');
+      btn.classList.add('on');
+      const ch = filtered.find((c) => String(c.id) === String(btn.dataset.liveSel));
+      if (ch) $('#live-view', v).innerHTML = viewerHtml(ch, win[ch.id] || []);
+    });
+    const first = host.querySelector('.ch-row');
+    if (first) first.classList.add('on');
   }
   async function movies() {
     const v = view('movies');
