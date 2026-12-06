@@ -712,13 +712,15 @@
       const barBottom = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
       const floor = Math.max(margin, Math.round(barBottom) + margin);
       const ceil = window.innerHeight - ph - margin;
-      /* Leading edge first: the poster's own left edge. When the panel would
-         leave the window it shares the poster's right edge instead, so it is
-         never parked at an offset that lines up with nothing. */
-      let left = Math.round(r.left);
-      let hSide = 'left';
-      if (left + width > window.innerWidth - margin) { left = Math.round(r.right - width); hSide = 'right'; }
+      /* Centred on the poster he is on, and sharing its top and bottom edges:
+         the panel grows out of the middle of its own card instead of hanging
+         off one side of it. Near a window edge it is pulled back inside, and
+         the growth origin follows the poster's centre, so the animation still
+         starts on the card rather than at a corner that lines up with nothing. */
+      const centre = r.left + r.width / 2;
+      let left = Math.round(centre - width / 2);
       left = Math.max(margin, Math.min(left, window.innerWidth - width - margin));
+      const originX = Math.round(Math.max(0, Math.min(width, centre - left)));
       /* Top edge when the panel fits below the poster, its bottom edge when it
          has to grow upwards out of the poster. */
       let top = Math.round(r.top);
@@ -733,8 +735,8 @@
       el.style.minHeight = Math.round(r.height) + 'px';
       el.style.left = left + 'px';
       el.style.top = top + 'px';
-      /* The panel grows out of the corner it shares with the poster. */
-      el.style.transformOrigin = vSide + ' ' + hSide;
+      /* The panel grows out of the poster's own centre line. */
+      el.style.transformOrigin = vSide + ' ' + originX + 'px';
       el.classList.toggle('above', top < Math.round(r.top));
     },
 

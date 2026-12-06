@@ -199,7 +199,10 @@
 
     // ---- streams
     streamUrl: (kind, id, ext) => nova.streamUrl(kind, id, ext),
-    trailerFind: (item) => cached('trailer:' + (item.kind || 'movie') + ':' + item.id, () => nova.trailerFind(item)),
+    /* The key carries the date and the row's own id, so an attempt made
+       without them cannot answer the attempt that has them: the second
+       attempt is what turns a name-only miss into a name-and-year match. */
+    trailerFind: (item) => cached('trailer:' + (item.kind || 'movie') + ':' + item.id + ':' + (item.released || '') + ':' + (item.youtube || ''), () => nova.trailerFind(item)),
     trailerTest: () => nova.trailerTest(),
     /* Not cached in the renderer: a signed URL is short-lived and the main
        process owns its own cache and its own Expires. */

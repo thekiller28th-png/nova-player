@@ -409,6 +409,23 @@
     }
   };
 
+  /* The provider's own release date for a title, read at most once and kept:
+     the sheet reads the same record, so a title he has opened costs nothing
+     here. A date is what separates a film from its remake in the lookup, and a
+     shelf row carries none. */
+  const dates = new Map();
+  async function dateFor(item) {
+    const key = String(item.kind) + ':' + String(item.id);
+    if (dates.has(key)) return dates.get(key);
+    let d = '';
+    try {
+      const info = item.kind === 'series' ? await API.seriesInfo(item.id) : await API.vodInfo(item.id);
+      d = String((info && (info.released || info.releaseDate)) || '');
+    } catch (_) { d = ''; }
+    dates.set(key, d);
+    return d;
+  }
+
   /* hover preview: the title's trailer, muted, in the card */
   Trailer.previewInto = async function (host, item, opts) {
     const o = opts || {};
@@ -420,13 +437,23 @@
        as it took, with no clip behind it. Bound it, and let the caller fall
        through to the clip. A late answer is still cached for next time. */
     const lookupMs = Number(o.lookupTimeout) > 0 ? Number(o.lookupTimeout) : 6000;
-    try {
-      const r = await Promise.race([
-        API.trailerFind({ kind: item.kind, id: item.id, name: item.name, released: item.released, added: item.added, youtube: item.youtube_trailer || item.youtube || '' }),
-        new Promise((res) => setTimeout(() => res(null), lookupMs))
-      ]);
-      if (r && r.trailer && r.trailer.key) found = r.trailer;
-    } catch (e) {}
+    /* The first attempt goes out with whatever the row carries, because a hover
+       must never sit behind a call it may not need. Only a miss that actually
+       answered buys the date and one more attempt; a lookup that ran out of
+       time buys nothing, and the panel falls through to its clip. */
+    let timedOut = false;
+    const bounded = (p) => Promise.race([
+      p,
+      new Promise((res) => setTimeout(() => { timedOut = true; res(null); }, lookupMs))
+    ]);
+    const ask = (date) => API.trailerFind({ kind: item.kind, id: item.id, name: item.name, released: date || item.released, added: item.added, youtube: item.youtube_trailer || item.youtube || '' });
+    const hit = (r) => !!(r && r.trailer && r.trailer.key);
+    let r = null;
+    try { r = await bounded(ask(null)); } catch (e) {}
+    if (!hit(r) && !timedOut && !(item.released || item.year)) {
+      try { r = await bounded(dateFor(item).then((d) => (d ? ask(d) : null))); } catch (e) {}
+    }
+    if (hit(r)) found = r.trailer;
     if (!found) return null;
     /* Which tier TMDB answered with travels with the handle, so the badge can
        say Teaser when it is a teaser instead of calling everything a trailer. */
