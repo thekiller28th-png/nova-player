@@ -205,9 +205,18 @@
     $('#nav').innerHTML = NAV.map(n => `<button class="nav-item ctl navitem ${n.id === App.view ? 'on' : ''}" data-view="${n.id}" title="${n.label}"><span class="ct"><span class="lbl">${n.label}</span></span></button>`).join('');
   }
 
+  /* The hover panel is a view of one card. When a click takes over the screen,
+     or the page under it is replaced, the panel goes with the card it belonged
+     to instead of floating over whatever came next. */
+  function dismissHover() {
+    if (window.HoverCard && HoverCard.hide) HoverCard.hide();
+    if (window.Preview) Preview.stop();
+  }
+  App.dismissHover = dismissHover;
+
   async function setView(name) {
     if (App.record && App.view !== name) App.record({ type: 'view', key: name });
-    if (window.Preview) Preview.stop();
+    dismissHover();
     if (name !== 'home' && window.Billboard) Billboard.stop();
     if (name === 'home' && window.Billboard && !Billboard.hero) Billboard.init(document.querySelector('#view-home .hero'), Billboard.items);
     App.view = name;
@@ -340,10 +349,20 @@
         }
       }
       const prog = App.getProgress('episode:' + id);
-      Player.play({ kind: 'episode', id, name, ext, subtitle: extra.subtitle || '', series: extra.seriesName || '', next, art: extra.art, resume: prog && prog.dur && prog.pos < prog.dur - 30 ? prog.pos : 0 });
+      Player.play({ kind: 'episode', id, name, ext, seriesId: sid || '', subtitle: extra.subtitle || '', series: extra.seriesName || '', next, art: extra.art, resume: prog && prog.dur && prog.pos < prog.dur - 30 ? prog.pos : 0 });
       return;
     }
     if (kind === 'series') { Views.Detail.open('series', id); return; }
+  }
+
+  /* A Continue watching tile for an episode resumes it at the saved position,
+     the way every streaming app does. lib/continue.js owns the decision; this
+     only does what it says, and an episode it cannot resolve opens nothing
+     rather than a sheet with nothing in it. */
+  function resumeEpisode(id) {
+    const rec = (App.library.recent || []).find(r => r.kind === 'episode' && String(r.id) === String(id));
+    const t = window.Continue ? Continue.tileTarget('episode', rec) : { mode: 'none' };
+    if (t.mode === 'resume') resolvePlay('episode', id, t.opts);
   }
 
   /* ------- history -------
@@ -455,8 +474,10 @@
 
     const openBtn = e.target.closest('[data-open]');
     if (openBtn) {
+      dismissHover();
       const kind = openBtn.dataset.open, id = openBtn.dataset.id;
       if (kind === 'live') resolvePlay('live', id);
+      else if (kind === 'episode') resumeEpisode(id);
       else Views.Detail.open(kind, id);
       return;
     }

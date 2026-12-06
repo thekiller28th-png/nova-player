@@ -156,6 +156,8 @@
   /* ---------------- home ---------------- */
   async function home() {
     const v = view('home');
+    /* A repaint replaces the very card a hover panel was describing. */
+    if (App.dismissHover) App.dismissHover();
     v.innerHTML = `<div class="hero" id="hero"><div class="hero-body"><div class="eyebrow">Loading your library</div></div></div>
       <div id="h-shelves">${skelRow(6)}</div>`;
     /* Draw from the catalogue on disk the moment there is one; only wait on
@@ -1222,9 +1224,9 @@
       host.innerHTML = `<div class="detail-inner"><div class="spinner-sm"></div></div>`;
       const seq = Sheet.take(host);
       if (window.Motion) Motion.sheetOpen(host, window.__mOrigin || null);
-      let name = '';
       try {
-        name = kind === 'movie' ? await this.movie(host, id) : await this.series(host, id);
+        if (kind === 'movie') await this.movie(host, id);
+        else await this.series(host, id);
       } catch (e) {
         if (host._mSeq !== seq) return false;
         host.innerHTML = `<button class="detail-back ctl icon ghost" data-back-detail title="Back (Esc)"><span class="ct">${ICONS.back}</span></button><div class="detail-inner">${emptyState('Could not load this title', e.message || '')}</div>`;
@@ -1234,7 +1236,7 @@
          screen: the sheet goes instead of standing there blank. A title that has
          artwork reads as an image inside the heading, so the name it carries is
          the one that counts, not the heading's text. */
-      if (!Sheet.named(name)) {
+      if (!Sheet.named(host.dataset.title)) {
         if (host._mSeq === seq) Sheet.vanish(host);
         return false;
       }
@@ -1275,11 +1277,14 @@
           </div>
           <div class="more-row" id="more-row"></div>
         </div></div>`;
+      /* The heading can end up holding a logo instead of its text, so the title
+         a machine reads lives on the sheet itself, set from the same value that
+         fills the heading. */
+      host.dataset.title = String(info.name || '').trim();
       drawLogo(host.querySelector('.detail-head h1'), item, 'sheet');
       loadCast(host, item, info);
       loadMore(host, item, info);
       prefetchTrailerGallery(item, info);
-      return info.name;
     },
 
     async series(host, id) {
@@ -1322,6 +1327,7 @@
           <div class="more-row" id="more-row"></div>
         </div></div>`;
       host._seasons = seasons; host._series = info;
+      host.dataset.title = String(info.name || '').trim();
       drawLogo(host.querySelector('.detail-head h1'), item, 'sheet');
       loadCast(host, item, info);
       loadMore(host, item, info);
@@ -1337,7 +1343,6 @@
           }
         });
       }
-      return info.name;
     }
   };
 

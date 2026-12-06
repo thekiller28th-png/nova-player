@@ -63,6 +63,11 @@ check('the rules file is the only place the close animation is asked for', count
   countIn(lib, 'motion.sheetClose(') + ' calls');
 check('the page loads the rules file', countIn(html, 'lib/sheet.js') === 1);
 
+check('the title a machine reads is set from the value that fills the heading',
+  countIn(views, "host.dataset.title = String(info.name || '').trim();") === 2,
+  countIn(views, "host.dataset.title = String(info.name || '').trim();") + ' setters, one per sheet kind');
+check('the blank-title guard reads that same value', countIn(openBody, 'Sheet.named(host.dataset.title)') === 1);
+
 /* --------------------------------------------------- the closing routes -- */
 
 check('Escape goes through back, which closes the sheet', countIn(app, "if (e.key === 'Escape') App.back();") === 1);
@@ -73,6 +78,15 @@ check('back closes the sheet before it moves the view',
 check('the close button goes through back', countIn(app, "if (backBtn) { App.back(); return; }") === 1);
 check('a click on the sheet\'s own backdrop dismisses it',
   countIn(app, "e.target.id === 'detail'") === 1);
+
+/* the hover panel belongs to the card it describes */
+check('the panel is dismissed when the page under it is replaced', countIn(app, 'App.dismissHover = dismissHover;') === 1);
+check('a view change dismisses it', body(app, 'async function setView(name)').indexOf('dismissHover()') >= 0);
+check('a click on a card dismisses it', body(app, "const openBtn = e.target.closest('[data-open]')").indexOf('dismissHover()') >= 0);
+check('a home repaint dismisses it', body(views, 'async function home()').indexOf('App.dismissHover') >= 0);
+check('the home repaint still paints before anything waits',
+  body(views, 'async function home()').indexOf('await') > body(views, 'async function home()').indexOf('h-shelves'),
+  'no await before the shelves');
 
 /* --------------------------------------------------------- the behaviour -- */
 
@@ -87,11 +101,12 @@ function host() {
   return {
     innerHTML: '<div class="detail-inner">x</div>',
     style: { transformOrigin: '10px 10px' },
+    dataset: { title: 'Nightfall' },
     classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c) },
     _cls: cls
   };
 }
-const gone = (h) => h._cls.has('hidden') && h.innerHTML === '' && h.style.transformOrigin === '';
+const gone = (h) => h._cls.has('hidden') && h.innerHTML === '' && h.style.transformOrigin === '' && !('title' in h.dataset);
 
 check('a film has a sheet', Sheet.openable('movie') === true);
 check('a series has a sheet', Sheet.openable('series') === true);

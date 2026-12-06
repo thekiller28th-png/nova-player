@@ -23,7 +23,7 @@
       const id = String(o.id || item.id || '');
       let ext = o.ext || item.ext || (kind === 'live' ? 'm3u8' : 'mp4');
       if (kind === 'live' && App.settings.streamFormat === 'ts') ext = 'ts';
-      this.item = { kind, id, name: o.name || item.name || '', subtitle: o.subtitle || '', epgId: o.epgId || item.epgId || '', series: o.series || '', subs: o.subs || item.subs || [],
+      this.item = { kind, id, name: o.name || item.name || '', subtitle: o.subtitle || '', epgId: o.epgId || item.epgId || '', series: o.series || '', seriesId: o.seriesId || item.seriesId || '', subs: o.subs || item.subs || [],
         transient: !!o.transient, source: o.source || '',
         tconst: o.tconst || item.tconst || '', year: o.year || item.year || item.released || 0,
         startAt: o.startAt || 0, endAt: o.endAt || 0, titleCard: o.titleCard || '', cardSeconds: o.cardSeconds || 0 };
@@ -60,7 +60,8 @@
         const h = this.host();
         try { const p = h.requestFullscreen && h.requestFullscreen(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
       }
-      if (!o.transient) App.addRecent({ kind: kind === 'live' ? 'live' : kind, id, name: this.item.name, art: o.art || item.art || '', ext, epgId: this.item.epgId });
+      if (!o.transient) App.addRecent({ kind: kind === 'live' ? 'live' : kind, id, name: this.item.name, art: o.art || item.art || '', ext, epgId: this.item.epgId,
+        seriesId: this.item.seriesId, series: this.item.series, subtitle: this.item.subtitle });
     },
 
     render() {

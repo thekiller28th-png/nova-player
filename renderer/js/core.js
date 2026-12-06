@@ -146,7 +146,10 @@
     addRecent(item) {
       const k = this.favKey(item);
       this.library.recent = this.library.recent.filter(r => this.favKey(r) !== k);
-      this.library.recent.unshift({ kind: item.kind, id: String(item.id), name: item.name, art: item.art || '', ext: item.ext || '', epgId: item.epgId || '', at: Date.now() });
+      /* A Continue watching tile resumes what it names, so the entry keeps the
+         series an episode belongs to and the line the player showed for it. */
+      this.library.recent.unshift({ kind: item.kind, id: String(item.id), name: item.name, art: item.art || '', ext: item.ext || '', epgId: item.epgId || '',
+        seriesId: item.seriesId || '', series: item.series || '', subtitle: item.subtitle || '', at: Date.now() });
       if (this.library.recent.length > 40) this.library.recent.length = 40;
       this.persist();
     },
