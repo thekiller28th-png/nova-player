@@ -14,22 +14,66 @@ const imdb = require('./lib/imdb');
 
 /* IMDb answers 202 with a ~2KB challenge page to a plain GET from some
    networks. A real Chromium reads the same payload, so when the fast path is
-   refused the resolver asks one hidden window for the __NEXT_DATA__ text. It is
-   only reached after every plain attempt has failed, and it stays inside the
-   stage's deadline. */
+   refused the resolver asks one hidden window for the __NEXT_DATA__ text.
+   The window uses a persistent session partition: the challenge cookie is
+   written once and outlives a single title, so the second film does not pay
+   for the challenge again. It polls for the payload every 250ms instead of
+   waiting for did-finish-load, because the challenge page finishes loading
+   before the real document does. */
+const RENDER_PARTITION = 'persist:nova-trailer-render';
+
+/* One rendered page as HTML. Used by the Turkish catalogue, which needs the
+   document, and by IMDb, which needs the __NEXT_DATA__ script inside it. */
+async function renderPageHtml(url, timeoutMs) {
+  const win = new BrowserWindow({
+    show: false,
+    webPreferences: {
+      partition: RENDER_PARTITION, offscreen: true, sandbox: true,
+      contextIsolation: true, nodeIntegration: false, backgroundThrottling: false
+    }
+  });
+  const budget = Math.max(700, timeoutMs || 4000);
+  try {
+    win.loadURL(url).catch(() => {});
+    const until = Date.now() + budget;
+    let html = '';
+    while (Date.now() < until) {
+      html = await win.webContents.executeJavaScript(
+        'document.documentElement ? document.documentElement.outerHTML : ""'
+      ).catch(() => '');
+      if (html && html.indexOf('id="__NEXT_DATA__"') !== -1) return html;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    return html;                       /* best effort; the caller parses or misses */
+  } finally { try { win.destroy(); } catch (e) {} }
+}
+
+/* The same stack the browser uses. A bare node TLS client is what gets the
+   challenge in the first place, so the fast path rides Chromium's. */
+function electronFetch(url, timeoutMs) {
+  const { net } = require('electron');
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), timeoutMs || 8000);
+  return net.fetch(url, {
+    signal: ctl.signal,
+    headers: { 'accept-language': 'en-US,en;q=0.9' }
+  }).then(async (res) => {
+    const body = await res.text();
+    if (res.status >= 400) { const e = new Error('http ' + res.status); e.status = res.status; throw e; }
+    return body;
+  }).finally(() => clearTimeout(t));
+}
+
 imdb.__setDeps({
+  fetchText: electronFetch,
+  fetchJson: async (url, t) => JSON.parse(await electronFetch(url, t)),
   browserPayload: async (url, timeoutMs) => {
-    const win = new BrowserWindow({ show: false, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true } });
-    try {
-      await new Promise((res, rej) => {
-        const t = setTimeout(() => rej(new Error('timeout')), Math.max(500, timeoutMs || 2000));
-        win.webContents.once('did-finish-load', () => { clearTimeout(t); res(); });
-        win.loadURL(url).catch(rej);
-      });
-      return await win.webContents.executeJavaScript('(document.getElementById("__NEXT_DATA__")||{}).textContent || ""');
-    } finally { try { win.destroy(); } catch (e) {} }
+    const html = await renderPageHtml(url, timeoutMs);
+    const m = /<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(html || '');
+    return m ? m[1] : '';
   }
 });
+
 const popular = require('./lib/popular');
 const relatedTitles = require('./lib/related');
 
@@ -639,7 +683,7 @@ async function trailerResolve(item) {
   const r = await trailerSources.resolveAny({
     kind: it.kind, name: it.name, year: it.year || it.released,
     runtime: it.runtime || it.duration, id: it.id, ext: it.ext, tconst: it.tconst || it.imdbId
-  }, { deadlineMs: 4000 });
+  }, { deadlineMs: 4000, render: renderPageHtml });
   if (r && r.ok && r.clip && !r.url) {
     /* The film's own window: the address is the provider's, built exactly as
        the player builds it. */
