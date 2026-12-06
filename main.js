@@ -53,7 +53,12 @@ async function renderPageHtml(url, timeoutMs) {
     show: false,
     webPreferences: {
       partition: RENDER_PARTITION, offscreen: true, sandbox: true,
-      contextIsolation: true, nodeIntegration: false, backgroundThrottling: false
+      contextIsolation: true, nodeIntegration: false,
+      /* Throttled like any hidden page: the reader is the least urgent thing
+         the app does and it should not hold a core while someone is browsing.
+         The poll that watches for the payload runs in the main process, so the
+         throttling that slows the page's own timers does not slow our read. */
+      backgroundThrottling: true
     }
   });
   const budget = Math.max(700, timeoutMs || 4000);
@@ -78,7 +83,29 @@ async function renderPageHtml(url, timeoutMs) {
    painted, off the critical path, and silently: a warm-up that fails changes
    nothing a viewer can see, and it is never retried later in the session. */
 let imdbWarmStarted = false;
-async function warmImdbSession() {
+/* The warm-up's cost is the challenge page's own script: measured at seven to
+   eight seconds above half a core, and blocking stylesheets on top of images and
+   media did not move it, because it is script time. Scripts cannot be touched
+   without breaking the page. What can be done is not to spend it while the
+   viewer is doing something: the warm-up waits for the player and the sheets to
+   be closed, and gives up rather than compete. */
+async function appIsBusy(win) {
+  try {
+    return await win.webContents.executeJavaScript(
+      "!!document.querySelector('.player:not(.hidden)') || !!document.querySelector('.pl-picker:not([hidden])') || !!document.querySelector('#detail:not(.hidden)')",
+      true
+    );
+  } catch (e) { return false; }
+}
+
+async function warmImdbSession(win) {
+  if (imdbWarmStarted) return;
+  for (let wait = 0; wait < 3; wait++) {
+    if (!win || win.isDestroyed()) return;
+    if (!(await appIsBusy(win))) break;
+    if (wait === 2) return;                 /* busy three times: leave it */
+    await new Promise((r) => setTimeout(r, 30000));
+  }
   if (imdbWarmStarted) return;
   imdbWarmStarted = true;
   const url = 'https://www.imdb.com/title/tt0111161/videogallery/';
@@ -298,7 +325,7 @@ function createWindow() {
      calls; nothing the viewer is looking at waits on this, and a failure here
      is never surfaced. */
   win.webContents.once('did-finish-load', () => {
-    setTimeout(() => { warmImdbSession(); }, 10000);
+    setTimeout(() => { warmImdbSession(win); }, 10000);
   });
 
   /* Show on first paint of the document, not on the first painted frame: the
