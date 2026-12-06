@@ -106,6 +106,14 @@ async function actRun(dbg, w, req) {
       line('presses.log', JSON.stringify({at:Date.now(), hit}));
       if (!hit || !hit.landed) return {ok:false, hit, error:'press did not land: '+JSON.stringify(hit)};
     }
+    /* When a measurement asks for it, the page stamps each press and release
+       into its own clock, so a press beat can be read against the row's frames
+       instead of against the probe's sleep timings. */
+    if (type === 'mousePressed' || type === 'mouseReleased') {
+      try {
+        await w.webContents.executeJavaScript('(() => { if (!window.__pressMarks) return false; window.__pressMarks.push({ type: ' + JSON.stringify(type) + ', t: performance.now(), x: ' + x + ', y: ' + y + ' }); return true; })()', true);
+      } catch (e) { }
+    }
     await dbg.sendCommand('Input.dispatchMouseEvent', p);
     return { ok: true, hit: hit };
   }

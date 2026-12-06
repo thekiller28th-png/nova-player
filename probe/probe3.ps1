@@ -1224,10 +1224,12 @@ function Sample-Shelf([int]$ms) {
 function Shelf-Glide {
   # The arrow's press beat must not shorten or interrupt the glide it starts.
   # One press does the whole measurement: the row is put at its start, the next
-  # arrow is pressed, and the page's own 40 ms sampler traces the row's scroll
-  # position. 300 ms into that glide the same point is pressed again and held
-  # for 320 ms: a glide that stalls under the press is the defect, and it shows
-  # up as frozen samples or a row that stopped moving.
+  # arrow is clicked, and the same point is pressed and held while the row still
+  # has nearly all of its distance to cover, then released. The page samples the
+  # row every animation frame and the driver stamps each mouse event into the
+  # same clock, so the rates before, during and after the press are one
+  # timeline. A row that stops dead mid-glide is the defect; a slow tail on the
+  # last few pixels is an ease, and the tail is not counted as a stall.
   $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
   try {
     if (-not (Ensure-Home)) { $r.detail = 'the home screen never came on screen, so the shelf arrow could not be pressed'; return $r }
@@ -1263,35 +1265,95 @@ function Shelf-Glide {
       return $r
     }
     $r.measured = $true
-    $startFree = [int]$st.shelf.left
     $maxFree = [int]$st.shelf.max
-    $seq0 = [int]$st.shelfSeq
+    # The press beat is read from the row's own frames, not from the probe's
+    # sleeps: the page samples the row every animation frame, the driver stamps
+    # each mouse event into the same clock, and the whole trace is saved with the
+    # artifact. What matters is the rate the row moved at through the press and
+    # whether the release changed it; a tail that crawls on the last few pixels
+    # is an ease, not a stall, so only frames where the row still had distance to
+    # cover can count as a stall.
+    $jsStart = @'
+(() => {
+  const row = document.querySelector('#detail #more-row .row');
+  if (!row) return { ok: false, why: 'no row' };
+  window.__pressMarks = [];
+  const s = { buf: [], max: row.scrollWidth - row.clientWidth, t0: performance.now() };
+  window.__glide = s;
+  const tick = () => {
+    s.buf.push({ t: Math.round(performance.now()), l: Math.round(row.scrollLeft) });
+    if (performance.now() - s.t0 < 5000) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  return { ok: true, max: s.max, left: Math.round(row.scrollLeft) };
+})()
+'@
+    $started = Act-Send @{ t = 'eval'; code = $jsStart }
+    if (-not ($started -and $started.ok -and $started.value.ok)) { $r.detail = 'the row did not answer when the frame sampler was started, so nothing was recorded'; return $r }
+    Say ('shelf: frame sampler started on the More like this row at {0} px of overflow' -f [int]$started.value.max)
     Invoke-Click($nx.X, $nx.Y)
-    Start-Sleep -Milliseconds 300
-    $mid = Get-State
-    $beforePress = [int]$mid.shelf.left
+    # Pressed within a frame or two of the click, while the row still has almost
+    # all of its distance to cover.
     Invoke-Press($nx.X, $nx.Y)
     Start-Sleep -Milliseconds 320
     Invoke-Release($nx.X, $nx.Y)
-    Start-Sleep -Milliseconds 2200
-    $all = @(Trace-After (Get-State) $seq0)
-    if ($all.Count -lt 5) { $r.detail = ('the page sampled the row only {0} time(s) across the glide, so nothing can be said about it' -f $all.Count); return $r }
-    $tFirst = [int]$all[0].t
-    $end = [int]$all[$all.Count - 1].left
-    $settled = 0
-    foreach ($sm in $all) { if ($sm.left -eq $end) { $settled = [int]$sm.t - $tFirst; break } }
-    $mono = $true
-    $reversed = $false
-    for ($i = 1; $i -lt $all.Count; $i++) {
-      if ($all[$i].left -lt $all[$i - 1].left) { $mono = $false }
-      if ($all[$i].left -lt ($all[$i - 1].left - 2)) { $reversed = $true }
+    Start-Sleep -Milliseconds 2600
+    $rd = Act-Send @{ t = 'eval'; code = '(() => ({ ok: !!(window.__glide), max: window.__glide.max, buf: window.__glide.buf, marks: window.__pressMarks || [] }))()' }
+    if (-not ($rd -and $rd.ok -and $rd.value.ok)) { $r.detail = 'the page did not hand back the glide trace'; return $r }
+    $all = @($rd.value.buf)
+    $marks = @($rd.value.marks)
+    $maxG = [int]$rd.value.max
+    $pressMark = @($marks | Where-Object { $_.type -eq 'mousePressed' })
+    $relMark = @($marks | Where-Object { $_.type -eq 'mouseReleased' })
+    if ($all.Count -lt 20 -or $pressMark.Count -lt 2 -or $relMark.Count -lt 2) {
+      $r.detail = ('the page recorded {0} frame(s) and {1} press(es) and {2} release(s) across the glide, so nothing can be said about the press beat' -f $all.Count, $pressMark.Count, $relMark.Count)
+      return $r
     }
-    $held = @($all | Where-Object { [int]$_.t -le ($tFirst + 620) })
-    $frozen = 0
-    for ($i = 1; $i -lt $held.Count; $i++) { if ($held[$i].left -eq $held[$i - 1].left) { $frozen++ } }
-    $keptMoving = ($end -gt $beforePress)
-    $r.detail = ('free glide: {0} -> {1} px of {2}, settled at {3} ms, monotonic {4}; pressed at 300 ms and held for 320 ms: from {5} to {6} px, kept moving through the press {7}, samples frozen during the press and hold {8}, ever went backwards {9}' -f $startFree, $end, $maxFree, $settled, $mono, $beforePress, $end, $keptMoving, $frozen, $reversed)
-    if ($mono -and $keptMoving -and (-not $reversed) -and $frozen -le 1) { $r.verdict = 'PASS' } else { $r.verdict = 'FAIL' }
+    $tClick = [int]$pressMark[0].t
+    $tPress = [int]$pressMark[$pressMark.Count - 1].t
+    $tRelease = [int]$relMark[$relMark.Count - 1].t
+    $lClick = 0; $lPress = 0; $lRelease = 0; $end = 0
+    foreach ($sm in $all) {
+      if ([int]$sm.t -le $tClick) { $lClick = [int]$sm.l }
+      if ([int]$sm.t -le $tPress) { $lPress = [int]$sm.l }
+      if ([int]$sm.t -le $tRelease) { $lRelease = [int]$sm.l }
+      $end = [int]$sm.l
+    }
+    $remainingAtPress = $maxG - $lPress
+    # The longest run of frames with the position unchanged while there was
+    # still somewhere to go: this is the stall, and nothing in the tail counts.
+    $stall = 0; $run = 0; $runStart = 0; $worstAt = 0
+    for ($i = 1; $i -lt $all.Count; $i++) {
+      $rem = $maxG - [int]$all[$i].l
+      if ([int]$all[$i].t -gt ($tRelease + 150)) { break }
+      if ($rem -gt 4 -and [int]$all[$i].l -eq [int]$all[$i - 1].l) {
+        $run++
+        if ($run -eq 1) { $runStart = [int]$all[$i - 1].t }
+        if ($run -gt $stall) { $stall = $run; $worstAt = [int]$all[$i].t - $runStart }
+      } else { $run = 0 }
+    }
+    $mono = $true; $reversed = $false
+    for ($i = 1; $i -lt $all.Count; $i++) {
+      if ([int]$all[$i].l -lt [int]$all[$i - 1].l) { $mono = $false }
+      if ([int]$all[$i].l -lt ([int]$all[$i - 1].l - 2)) { $reversed = $true }
+    }
+    $settled = 0
+    foreach ($sm in $all) { if ([int]$sm.l -ge $maxG) { $settled = [int]$sm.t - $tClick; break } }
+    $rateBefore = 0; $rateHold = 0; $rateAfter = 0
+    if ($tPress -gt $tClick) { $rateBefore = [math]::Round((($lPress - $lClick) / [double]($tPress - $tClick)) * 100, 1) }
+    if ($tRelease -gt $tPress) { $rateHold = [math]::Round((($lRelease - $lPress) / [double]($tRelease - $tPress)) * 100, 1) }
+    if ($settled -gt ($tRelease - $tClick) -and $settled -gt 0) { $rateAfter = [math]::Round((($end - $lRelease) / [double]($settled - ($tRelease - $tClick))) * 100, 1) }
+    $trace = [ordered]@{ row = '#detail #more-row .row'; max = $maxG; clickAt = $tClick; pressAt = $tPress; releaseAt = $tRelease
+      leftAtClick = $lClick; leftAtPress = $lPress; leftAtRelease = $lRelease; end = $end; remainingAtPress = $remainingAtPress
+      longestStallSamples = $stall; longestStallMs = $worstAt; settledMs = $settled
+      rateBeforePressPxPer100ms = $rateBefore; rateDuringHoldPxPer100ms = $rateHold; rateAfterReleasePxPer100ms = $rateAfter
+      monotonic = $mono; reversed = $reversed; frames = $all.Count; samples = $all; marks = $marks }
+    try { $trace | ConvertTo-Json -Depth 6 | Out-File -Encoding utf8 (Join-Path $out 'shelf_glide.json') } catch { }
+    $r.detail = ('row {0} px of overflow; the press landed with {1} px still to go ({2}% of the glide); the row moved {3} px/100ms before the press, {4} px/100ms while it was held, {5} px/100ms after the release; longest run with the position unchanged between the click and 150 ms after the release while 4 px or more remained: {6} frame(s), {7} ms; reached the end at {8} ms; monotonic {9}; ever went backwards {10}; {11} frames and {12} mouse marks saved as shelf_glide.json' -f $maxG, $remainingAtPress, [math]::Round(100 * $remainingAtPress / [double]([math]::Max(1, $maxG)), 1), $rateBefore, $rateHold, $rateAfter, $stall, $worstAt, $settled, $mono, $reversed, $all.Count, $marks.Count)
+    if ((-not $mono) -or $reversed -or ($end -lt ($maxG - 4))) { $r.verdict = 'FAIL' }
+    elseif ($stall -ge 6 -and $worstAt -ge 90) { $r.verdict = 'FAIL' }
+    elseif ($remainingAtPress -le 4) { $r.verdict = 'NOT MEASURED'; $r.detail = ('the press landed with only {0} px of the glide left, so a stall cannot be told from a tail || ' -f $remainingAtPress) + $r.detail }
+    else { $r.verdict = 'PASS' }
     $r.detail = ('in the More like this row of the Inception sheet at {0}: ' -f $r.size) + $r.detail
   } catch {
     $r.detail = ('the shelf glide check threw: ' + $_.Exception.Message)
@@ -1317,7 +1379,7 @@ function App-Log-Lines {
 # and which chain lines the app wrote for this press. Nothing here is inferred
 # from the panel's wording alone.
 function Picker-Probe([string]$title) {
-  $o = [ordered]@{ title = $title; opened = $false; clicked = $false; listPressed = $false; player = ''; sheetTitle = ''; sawLooking = $false
+  $o = [ordered]@{ title = $title; opened = $false; clicked = $false; listPressed = $false; player = ''; press2 = ''; sheetTitle = ''; sawLooking = $false
     lookingAt = $null; samples = @(); panel = ''; state = ''; item = $null; itemWhy = ''; chain = @(); chainList = @() }
   if (-not (Open-Detail $title)) { $o.panel = ('the sheet for ' + $title + ' did not open'); return $o }
   $o.opened = $true
@@ -1336,12 +1398,39 @@ function Picker-Probe([string]$title) {
   # picker is the player's own list button, so that is what is pressed, and the
   # first second is sampled from that press - the moment the panel is asked.
   $tOpen = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-  [void](Wait-Until { param($s) ($s.playerOpen -or $s.trailerPlayer.open -or $s.trailer.open) } 25 $tOpen)
+  $w1 = Wait-Until { param($s) ($s.playerOpen -or $s.trailerPlayer.open -or $s.trailer.open) } 25 $tOpen
+  $came1 = ([int]$w1.ms -ge 0)
+  $ms1 = if ($came1) { [int]$w1.ms } else { -1 }
   Start-Sleep -Milliseconds 1200
   $stP = Get-State
-  $o.player = ('player open {0}; trailer player {1}; modal {2}' -f $stP.playerOpen, $stP.trailerPlayer.open, $stP.trailer.open)
+  $o.player = ('the first press at {0},{1} brought the player up {2} (wait returned after {3} ms); player open now {4}; trailer player {5}; modal {6}; its controls read: {7}' -f $tb.X, $tb.Y, $came1, $ms1, $stP.playerOpen, $stP.trailerPlayer.open, $stP.trailer.open, ((@($stP.trailerPlayer.controls) | ForEach-Object { $_.text }) -join ' '))
+  Say ('picker, press 1 on Trailer: ' + $o.player)
   $lb = Sel-Point '#pl-list'
-  if (-not $lb) { $o.panel = ('the player offers no list button on screen; its controls read: ' + ((@($stP.trailerPlayer.controls) | ForEach-Object { $_.text }) -join ' ')); return $o }
+  if (-not $lb) {
+    # No list button means either the player never came up or it came up and
+    # went. The wait's own answer is kept, and one more press says which: both
+    # presses are reported with their numbers instead of the wait being thrown
+    # away and the gate saying only that a precondition failed.
+    $o.press2 = 'the sheet no longer offers a Trailer button on screen'
+    $tb2 = Sel-Point '#detail [data-trailer]'
+    if ($tb2) {
+      $t2 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+      Invoke-Click($tb2.X, $tb2.Y)
+      $w2 = Wait-Until { param($s) ($s.playerOpen -or $s.trailerPlayer.open -or $s.trailer.open) } 25 $t2
+      $came2 = ([int]$w2.ms -ge 0)
+      $ms2 = if ($came2) { [int]$w2.ms } else { -1 }
+      Start-Sleep -Milliseconds 1200
+      $stP2 = Get-State
+      $o.press2 = ('the second press at {0},{1} brought the player up {2} (wait returned after {3} ms); player open now {4}; its controls read: {5}' -f $tb2.X, $tb2.Y, $came2, $ms2, $stP2.playerOpen, ((@($stP2.trailerPlayer.controls) | ForEach-Object { $_.text }) -join ' '))
+      $lb = Sel-Point '#pl-list'
+      if ($lb) { $stP = $stP2; $o.player = $o.player + ' || ' + $o.press2 }
+    }
+    Say ('picker, press 2 on Trailer: ' + $o.press2)
+    if (-not $lb) {
+      $o.panel = ('the player did not come up with a list button: press 1 - ' + $o.player + '; press 2 - ' + $o.press2)
+      return $o
+    }
+  }
   $o.listPressed = $true
   $beforeList = @(App-Log-Lines)
   $tList = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
@@ -1441,12 +1530,13 @@ function Picker-First-Second {
     if ($gal) { $galTxt = ('gallery ok {0}, complete {1}, stop ''{2}'', more {3}, groups {4}, imdbTotal {5}' -f $gal.ok, $gal.complete, $gal.stop, $gal.more, ((@($gal.order) | ForEach-Object { $_.group + ':' + $_.items }) -join ' '), $gal.imdbTotal) }
     $logOk = @($a.chain | Where-Object { $_ -match 'status=ok' })
     $slow = @($a.chain | Where-Object { $_ -match 'ms=(\d+)' -and [int]$Matches[1] -gt 4000 })
-    $fact = ('item the picker holds: "{0}"{1} kind ''{2}''; {3}; {4}; panel at 10s: {5} rows, open {6}, text "{7}"; headers {8}; states {9}; picker fail ''{10}''; first second: {11}; chain: {12}' -f `
+    $fact = ('item the picker holds: "{0}"{1} kind ''{2}''; {3}; {4}; panel at 10s: {5} rows, open {6}, text "{7}"; headers {8}; states {9}; picker fail ''{10}''; first second: {11}; chain: {12}; presses: {13}' -f `
       $itemName, $(if ($itemYear) { ' (' + $itemYear + ')' } else { ' (no year)' }), $itemKind, `
       $(if ($itemWhy) { 'identity not readable: ' + $itemWhy } else { 'read from the page' }), $galTxt, `
       $rows, $open, $panel10, $(if ($heads.Count) { ($heads -join ' / ') } else { 'none' }), $(if ($states.Count) { ($states -join ' / ') } else { 'none' }), $fail, `
       $(if ($a.sawLooking) { 'said it was looking at ' + $a.lookingAt + ' ms' } else { 'never said it was looking' }), `
-      $(if ($a.chain.Count -gt 0) { ($a.chain -join ' / ') } else { 'no chain line' }))
+      $(if ($a.chain.Count -gt 0) { ($a.chain -join ' / ') } else { 'no chain line' }), `
+      $(if ($a.press2) { $a.player + ' || ' + $a.press2 } else { $a.player }))
     if ($slow.Count -gt 0) { $fact += ('; timing note: ' + ($slow -join ' / ') + ' is past the chain''s four second slice, which is the known slow page read, not a regression') }
     $r.detail = $fact
 
@@ -1498,10 +1588,43 @@ function Picker-First-Second {
   return $r
 }
 
-function Warmup-Watch([int]$secs, [string]$label) {
-  # Electron gives every window its own process, so a reader window shows up as
-  # another Cinema.exe. Sampling the count and the total CPU time is how the
-  # warm-up can be seen without reaching into the main process.
+function App-Log-Count([string]$name) {
+  $f = Join-Path $out $name
+  if (-not (Test-Path $f)) { return 0 }
+  try { return @(Get-Content $f -ErrorAction Stop).Count } catch { return 0 }
+}
+
+function App-Log-Since([string]$name, [int]$n) {
+  $f = Join-Path $out $name
+  if (-not (Test-Path $f)) { return @() }
+  try { return @(Get-Content $f -ErrorAction Stop | Select-Object -Skip $n) } catch { return @() }
+}
+
+# Every Cinema.exe with its identity: pid, start time and cpu seconds so far.
+# A bare count says nothing - the previous run read 4 to 4 while the warm-up
+# burned 17 cpu-seconds - so the identity is what gets reported, if a process is
+# mentioned at all.
+function Cinema-Procs {
+  $m = @{}
+  foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='Cinema.exe'" -ErrorAction SilentlyContinue)) {
+    $cpu = 0.0
+    $pp = Get-Process -Id ([int]$p.ProcessId) -ErrorAction SilentlyContinue
+    if ($pp) { try { $cpu = [double]$pp.CPU } catch { $cpu = 0.0 } }
+    $m[[int]$p.ProcessId] = @{ pid = [int]$p.ProcessId; start = ([string]$p.CreationDate); cpu = $cpu }
+  }
+  return $m
+}
+
+# The warm-up is measured by its own evidence, not by a process count. It loads
+# exactly one page, in the reader, and that page's request is in the app's own
+# log; and it costs seven to eight CPU-seconds in whichever process loads it.
+# Both are recorded for the window, together with the identity of any process
+# that spent that much, so the reading says what it saw rather than what a count
+# implies.
+function Warm-Evidence([int]$secs, [string]$label) {
+  $outN0 = App-Log-Count 'boot-warm.out'
+  $errN0 = App-Log-Count 'boot-warm.err'
+  $before = Cinema-Procs
   $series = @()
   $t0 = Get-Date
   while ((((Get-Date) - $t0).TotalSeconds) -lt $secs) {
@@ -1511,21 +1634,30 @@ function Warmup-Watch([int]$secs, [string]$label) {
     $series += [pscustomobject]@{ t = [math]::Round((((Get-Date) - $t0).TotalSeconds), 1); n = $ps.Count; cpu = [math]::Round($cpu, 1) }
     Start-Sleep -Milliseconds 800
   }
+  $after = Cinema-Procs
+  $gainers = @()
+  foreach ($k in $after.Keys) {
+    $was = if ($before.ContainsKey($k)) { [double]$before[$k].cpu } else { 0.0 }
+    $gain = [math]::Round(([double]$after[$k].cpu - $was), 1)
+    if ($gain -ge 3 -or (-not $before.ContainsKey($k))) {
+      $gainers += [pscustomobject]@{ pid = $k; start = [string]$after[$k].start; cpuGain = $gain; new = (-not $before.ContainsKey($k)) }
+    }
+  }
+  $lines = @(App-Log-Since 'boot-warm.out' $outN0) + @(App-Log-Since 'boot-warm.err' $errN0)
+  $markers = @()
+  foreach ($ln in $lines) {
+    $s = ([string]$ln).Trim()
+    if ($s -match 'tt0111161|videogallery') { $markers += $s.Substring(0, [math]::Min(200, $s.Length)) }
+  }
   $first = $series[0]
   $last = $series[$series.Count - 1]
-  $maxN = ($series | Measure-Object -Property n -Maximum).Maximum
-  $jumpT = ''
-  for ($i = 1; $i -lt $series.Count; $i++) {
-    if ($series[$i].n -gt $series[$i - 1].n -and $jumpT -eq '') { $jumpT = [string]$series[$i].t }
-  }
-  $busiest = ''
-  $biggest = 0.0
-  for ($i = 1; $i -lt $series.Count; $i++) {
-    $d = [double]$series[$i].cpu - [double]$series[$i - 1].cpu
-    if ($d -gt $biggest) { $biggest = $d; $busiest = [string]$series[$i].t }
-  }
-  Say ("warm-up watch ({0}): {1}s window; processes {2} -> {3}, peak {4}, first extra process at {5}s; cpu seconds {6} -> {7}; biggest single sample jump {8} cpu-s at {9}s" -f $label, $secs, $first.n, $last.n, $maxN, $(if ($jumpT -ne '') { $jumpT } else { 'never' }), $first.cpu, $last.cpu, [math]::Round($biggest, 1), $(if ($busiest -ne '') { $busiest } else { 'n/a' }))
-  return @{ series = $series; extra = ($maxN -gt $first.n); at = $jumpT; cpu = ($last.cpu - $first.cpu); jump = $biggest; jumpAt = $busiest }
+  $peak = ($series | Measure-Object -Property n -Maximum).Maximum
+  $burners = @($gainers | Where-Object { $_.cpuGain -ge 3 })
+  $who = if ($gainers.Count -gt 0) { (($gainers | ForEach-Object { 'pid ' + $_.pid + ' started ' + $_.start + ' gained ' + $_.cpuGain + ' cpu-s' + $(if ($_.new) { ' (new)' } else { '' }) }) -join '; ') } else { 'none' }
+  Say ("warm-up window ({0}): {1}s; processes {2} -> {3}, peak {4}; cpu {5} -> {6}; app log lines naming the warm-up's page: {7}; processes gaining 3 cpu-s or more: {8}" -f $label, $secs, $first.n, $last.n, $peak, $first.cpu, $last.cpu, $markers.Count, $who)
+  foreach ($mk in $markers) { Say ("warm-up line during ({0}): {1}" -f $label, $mk) }
+  return @{ label = $label; secs = $secs; startN = $first.n; endN = $last.n; peak = $peak; cpu = ($last.cpu - $first.cpu)
+    markers = $markers; gainers = $gainers; seen = (($markers.Count -gt 0) -or ($burners.Count -gt 0)) }
 }
 
 function Caption-Check([string]$label, [int]$w, [int]$hgt) {
@@ -1990,10 +2122,10 @@ try {
 
   # ---- the warm-up: what it costs, and whether it waits for the viewer -------
   # It is the challenge page's own script, it should be paid once per launch and
-  # only while the app is idle. Electron gives each window its own process, so a
-  # reader window is visible here as another Cinema.exe.
-  $warmIdle = Warmup-Watch 16 'first 16 s after launch, untouched'
-  Say ("warm-up, idle: an extra process appeared {0}{1}; cpu {2} s over the window, biggest single jump {3} s at {4}s" -f $warmIdle.extra, $(if ($warmIdle.extra) { ' at ' + $warmIdle.at + 's' } else { '' }), [math]::Round($warmIdle.cpu, 1), [math]::Round($warmIdle.jump, 1), $warmIdle.jumpAt)
+  # only while the app is idle. It is read from its own evidence: the page it
+  # loads appears in the app's log, and its seven to eight CPU-seconds show up in
+  # the process that pays them, with that process's pid and start time.
+  $warmIdle = Warm-Evidence 16 'first 16 s after launch, untouched'
 
   $bootSamples += (Boot-Sample 30000 $tLaunch)
   $bootVerdict = 'PASS'
@@ -2025,20 +2157,27 @@ try {
   $warmSheet = $null
   if (Open-Detail 'Inception') {
     Start-Sleep -Milliseconds 1200
-    $warmSheet = Warmup-Watch 14 'while a detail sheet is open'
-    Say ("warm-up, sheet open: an extra process appeared {0}{1}; cpu {2} s over the window" -f $warmSheet.extra, $(if ($warmSheet.extra) { ' at ' + $warmSheet.at + 's' } else { '' }), [math]::Round($warmSheet.cpu, 1))
+    $warmSheet = Warm-Evidence 14 'while a detail sheet is open'
     [void](Close-Sheet)
   } else { Say 'warm-up, sheet open: the sheet did not open, so that half was not measured' }
   # One word in the verdict field, the caveat in the detail: a verdict that reads
   # "PASS, but ..." is not a PASS to anything that reads the field.
   $warmVerdict = 'NOT MEASURED'
-  $warmCaveat = ''
+  $warmDetail = 'the sheet did not open, so the busy half of this gate was not measured'
   if ($warmIdle -and $warmSheet) {
-    if ($warmSheet.extra) { $warmVerdict = 'FAIL' }
-    elseif ($warmIdle.extra) { $warmVerdict = 'PASS' }
-    else { $warmVerdict = 'PASS'; $warmCaveat = '; note: no reader window was seen even when idle, so this run says the reader does not start on its own, not that it waits for input' }
+    $idleBurn = @($warmIdle.gainers | Where-Object { $_.cpuGain -ge 3 }).Count
+    $sheetBurn = @($warmSheet.gainers | Where-Object { $_.cpuGain -ge 3 }).Count
+    if ($warmSheet.seen) {
+      $warmVerdict = 'FAIL'
+      $warmDetail = ('a warm-up started while a detail sheet was open: {0} line(s) in the app log naming its page, {1} process(es) that gained 3 cpu-s or more ({2}); the idle window saw {3} line(s) and {4} such process(es), so the instrument can see it' -f $warmSheet.markers.Count, $sheetBurn, (($warmSheet.gainers | ForEach-Object { 'pid ' + $_.pid + ' started ' + $_.start + ' gained ' + $_.cpuGain }) -join '; '), $warmIdle.markers.Count, $idleBurn)
+    } elseif ($warmIdle.seen) {
+      $warmVerdict = 'PASS'
+      $warmDetail = ('the warm-up paid itself while the app sat untouched - {0} line(s) in the app log naming its page, {1} process(es) gaining 3 cpu-s or more ({2}) - and left no such line and no such process while the sheet was open ({3} line(s), {4} process(es); sheet window cpu {5} s, idle window cpu {6} s)' -f $warmIdle.markers.Count, $idleBurn, (($warmIdle.gainers | Where-Object { $_.cpuGain -ge 3 } | ForEach-Object { 'pid ' + $_.pid + ' started ' + $_.start + ' gained ' + $_.cpuGain + ' cpu-s' }) -join '; '), $warmSheet.markers.Count, $sheetBurn, [math]::Round($warmSheet.cpu, 1), [math]::Round($warmIdle.cpu, 1))
+    } else {
+      $warmDetail = ('the warm-up left no line in the app log and no process burning 3 cpu-s in either window, so this gate cannot see it and says nothing about it: idle window cpu {0} s, sheet window cpu {1} s, processes {2} and {3}' -f [math]::Round($warmIdle.cpu, 1), [math]::Round($warmSheet.cpu, 1), (($warmIdle.gainers | ForEach-Object { 'pid ' + $_.pid + ' started ' + $_.start + ' gained ' + $_.cpuGain }) -join '; '), (($warmSheet.gainers | ForEach-Object { 'pid ' + $_.pid + ' started ' + $_.start + ' gained ' + $_.cpuGain }) -join '; '))
+    }
   }
-  Gate-Line '9 warm-up waits for the viewer to be idle' $warmVerdict ("idle: extra process {0}; with a sheet open: extra process {1}. The second is the one that must be false{2}" -f $warmIdle.extra, $(if ($warmSheet) { $warmSheet.extra } else { 'not measured' }), $warmCaveat)
+  Gate-Line '9 warm-up waits for the viewer to be idle' $warmVerdict $warmDetail
 
   Say 'store login without encryption: NOT REPRODUCED - Windows always has DPAPI, so the in-memory fallback cannot be forced on this runner. Reported, not skipped.'
   Say 'row-click warning: NOT REPRODUCED - the mock gallery never produced a row whose video the page no longer carries, so the confirmation box could not be triggered.'
