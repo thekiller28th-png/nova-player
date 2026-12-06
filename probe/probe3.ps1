@@ -206,6 +206,11 @@ function Get-WinRect {
   }
   return @{ L = $r.Left; T = $r.Top; W = $w; H = $h }
 }
+function Invoke-MoveTo($x, $y) { [void][Ui3]::SetForegroundWindow($script:hwnd); [Ui3]::MoveTo([int]$x, [int]$y) }
+function Invoke-Click($x, $y) { [void][Ui3]::SetForegroundWindow($script:hwnd); [Ui3]::Click([int]$x, [int]$y) }
+function Invoke-Press($x, $y) { [void][Ui3]::SetForegroundWindow($script:hwnd); [Ui3]::Press([int]$x, [int]$y) }
+function Invoke-Release($x, $y) { [Ui3]::Release([int]$x, [int]$y) }
+
 function RectStr($r) { return ("{0}x{1} at {2},{3}" -f $r.W, $r.H, $r.L, $r.T) }
 
 function Get-State {
@@ -493,7 +498,7 @@ function Hover-Preview {
   if (-not $hc) { $hc = Px-Point $st.rects.searchCard0 }
   if (-not $hc) { $hc = Px-Point $st.rects.card0 }
   if (-not $hc) { Say 'hover preview: no card on screen to hover'; return }
-  [Ui3]::MoveTo($hc.X, $hc.Y)
+  Invoke-MoveTo($hc.X, $hc.Y)
   # The panel does not exist at 250 ms, is fading in at 500 ms and is fully open
   # by 900 ms, so the first sample waits past the fade.
   Start-Sleep -Milliseconds 1400
@@ -653,7 +658,7 @@ function Close-TrailerState {
     if ($st.playerOpen -or $st.trailerPlayer.open) {
       # the player leaves fullscreen on the first Escape and closes on the next
       $pb = Px-Point $st.rects.plBack
-      if ($pb) { [Ui3]::Click($pb.X, $pb.Y); Start-Sleep -Milliseconds 1600 }
+      if ($pb) { Invoke-Click($pb.X, $pb.Y); Start-Sleep -Milliseconds 1600 }
       $st = Get-State
       if (-not (Trailer-IsOpen $st)) { return $true }
     }
@@ -664,7 +669,7 @@ function Close-TrailerState {
     }
     $pt = Px-Point $rect
     if (-not $pt) { return $false }
-    [Ui3]::Click($pt.X, $pt.Y)
+    Invoke-Click($pt.X, $pt.Y)
     Start-Sleep -Milliseconds 900
   }
   $st = Get-State
@@ -682,7 +687,7 @@ function Search-Only([string]$query) {
   $st = Get-State
   $si = Px-Point $st.rects.searchInput
   if (-not $si) { Say ("search '{0}': the search box is not on screen" -f $query); return $false }
-  [Ui3]::Click($si.X, $si.Y)
+  Invoke-Click($si.X, $si.Y)
   Start-Sleep -Milliseconds 400
   [Ui3]::Down(0x23); [Ui3]::Up(0x23)
   for ($k = 0; $k -lt 45; $k++) { [Ui3]::Down(0x08); [Ui3]::Up(0x08) }
@@ -714,7 +719,7 @@ function Hover-Clip([string]$query) {
     $st = Get-State
     $c = Px-Point $st.rects.searchCard0
     if (-not $c) { $r.detail = 'the search produced a card but no rectangle to hover, so the panel was never reached'; return $r }
-    [Ui3]::MoveTo($c.X, $c.Y)
+    Invoke-MoveTo($c.X, $c.Y)
     Start-Sleep -Milliseconds 1200
     $r.measured = $true
     $h1 = (Get-State).hoverPanel
@@ -754,7 +759,7 @@ function Hover-Clip([string]$query) {
   } catch {
     $r.detail = ("the hover clip check threw: " + $_.Exception.Message)
   } finally {
-    [Ui3]::MoveTo(1010, 500)
+    Invoke-MoveTo(1010, 500)
     Start-Sleep -Milliseconds 700
   }
   return $r
@@ -802,12 +807,12 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
       $r.trailerButton = $true
       $embBefore = @(Net-Lines | Where-Object { $_ -match 'youtube\.com/embed' }).Count
       $opensBeforeClick = @(Open-Lines).Count
-      [Ui3]::Click($tb.X, $tb.Y)
+      Invoke-Click($tb.X, $tb.Y)
       Start-Sleep -Milliseconds 1000
       # Did the click arrive on the button at all? A click that landed somewhere
       # else leaves the chain unexercised, and that is not a verdict about the app.
       $r.trailerClicks = [Math]::Max([int]$r.trailerClicks, (ClickCount (Get-State) 'detailTrailer'))
-      [Ui3]::MoveTo(1010, 500)
+      Invoke-MoveTo(1010, 500)
       $byClick = Wait-BrowserWatch $pre 8
       $u1 = Get-Surface (Get-State)
       Start-Sleep -Milliseconds 5000
@@ -871,7 +876,7 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
             $pidsBefore = @(Get-Process -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
             $opensBefore = @(Open-Lines).Count
             Say ("gate({0}): default http handler '{1}'; browser processes running before the click: {2}" -f $label, $def, $anyBrowser.Count)
-            [Ui3]::Click($bp.X, $bp.Y)
+            Invoke-Click($bp.X, $bp.Y)
             $handed = ''
             $deadline = (Get-Date).AddSeconds(10)
             while ((Get-Date) -lt $deadline -and -not $handed) {
@@ -922,7 +927,7 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
       if ($stc.trailerPlayer.open -or $stc.playerOpen) {
         [void][Ui3]::SetForegroundWindow($script:hwnd)
         $pb2 = Px-Point $stc.rects.plBack
-        if ($pb2) { [Ui3]::Click($pb2.X, $pb2.Y); Start-Sleep -Milliseconds 1600 }
+        if ($pb2) { Invoke-Click($pb2.X, $pb2.Y); Start-Sleep -Milliseconds 1600 }
         $stc = Get-State
         if ($stc.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1300 }
       }
@@ -1001,9 +1006,9 @@ function Escape-Check {
     $st = Get-State
     $tb = Px-Point $st.rects.detailTrailer
     if (-not $tb) { $r.detail = 'no Trailer button on the sheet'; return $r }
-    [Ui3]::Click($tb.X, $tb.Y)
+    Invoke-Click($tb.X, $tb.Y)
     Start-Sleep -Milliseconds 4000
-    [Ui3]::MoveTo(1010, 500)
+    Invoke-MoveTo(1010, 500)
     $st = Get-State
     $s0 = Get-Surface $st
     if ($s0.surface -ne 'the app player') {
@@ -1095,7 +1100,7 @@ function Shelf-Glide {
     }
     if ($rowBox) {
       $c = Px-Point $rowBox
-      if ($c) { [Ui3]::MoveTo($c.X, $c.Y); Start-Sleep -Milliseconds 700 }
+      if ($c) { Invoke-MoveTo($c.X, $c.Y); Start-Sleep -Milliseconds 700 }
     }
     $st = Get-State
     if (-not ($st.shelf -and $st.shelf.ok -and $st.shelf.next)) {
@@ -1106,7 +1111,7 @@ function Shelf-Glide {
     Say ("shelf arrows on the page: {0} in total; by row: {1}" -f $st.arrowCensus.total, ((@($st.arrowCensus.rows)) -join ', '))
     $nx = Px-Point $st.shelf.next
     if (-not $nx) { $r.detail = 'the next arrow has no pixel position'; return $r }
-    [Ui3]::MoveTo($nx.X, $nx.Y)
+    Invoke-MoveTo($nx.X, $nx.Y)
     Start-Sleep -Milliseconds 600
     $st = Get-State
     $nx = Px-Point $st.shelf.next
@@ -1118,7 +1123,7 @@ function Shelf-Glide {
     # this script could open the state file: three reads of a 600 ms glide was
     # a measurement that could not see the glide.
     $seq0 = [int]$st.shelfSeq
-    [Ui3]::Click($nx.X, $nx.Y)
+    Invoke-Click($nx.X, $nx.Y)
     Start-Sleep -Milliseconds 2200
     $free = @(Trace-After (Get-State) $seq0)
     if ($free.Count -lt 5) { $r.detail = ('the page sampled the row only {0} time(s) across the glide, so nothing can be said about it' -f $free.Count); return $r }
@@ -1133,7 +1138,7 @@ function Shelf-Glide {
       if (-not ($p2.shelf -and $p2.shelf.prev)) { break }
       if ([int]$p2.shelf.left -le ($startFree + 4)) { break }
       $pv = Px-Point $p2.shelf.prev
-      if ($pv) { [Ui3]::Click($pv.X, $pv.Y); Start-Sleep -Milliseconds 650 }
+      if ($pv) { Invoke-Click($pv.X, $pv.Y); Start-Sleep -Milliseconds 650 }
     }
     Start-Sleep -Milliseconds 700
     $st2 = Get-State
@@ -1144,13 +1149,13 @@ function Shelf-Glide {
       return $r
     }
     $seq1 = [int]$st2.shelfSeq
-    [Ui3]::Click($nx2.X, $nx2.Y)
+    Invoke-Click($nx2.X, $nx2.Y)
     Start-Sleep -Milliseconds 300
     $mid = Get-State
     $beforePress = [int]$mid.shelf.left
-    [Ui3]::Press($nx2.X, $nx2.Y)
+    Invoke-Press($nx2.X, $nx2.Y)
     Start-Sleep -Milliseconds 320
-    [Ui3]::Release($nx2.X, $nx2.Y)
+    Invoke-Release($nx2.X, $nx2.Y)
     Start-Sleep -Milliseconds 1900
     $all = @(Trace-After (Get-State) $seq1)
     if ($all.Count -lt 5) { $r.detail = ('free glide: {0} -> {1} px; the pressed glide produced only {2} sample(s)' -f $startFree, $freeEnd, $all.Count); return $r }
@@ -1185,7 +1190,7 @@ function Picker-First-Second {
     $st = Get-State
     $tb = Px-Point $st.rects.detailTrailer
     if (-not $tb) { $r.detail = 'the sheet has no Trailer button'; return $r }
-    [Ui3]::Click($tb.X, $tb.Y)
+    Invoke-Click($tb.X, $tb.Y)
     Start-Sleep -Milliseconds 3000
     $st = Get-State
     $lb = Px-Point $st.rects.plList
@@ -1193,7 +1198,7 @@ function Picker-First-Second {
       $r.detail = ('the player offers no list button on screen; its controls read: ' + ((@($st.trailerPlayer.controls) | ForEach-Object { $_.text }) -join ' '))
       return $r
     }
-    [Ui3]::Click($lb.X, $lb.Y)
+    Invoke-Click($lb.X, $lb.Y)
     $r.measured = $true
     $t0 = Get-Date
     $marks = @()
@@ -1215,7 +1220,7 @@ function Picker-First-Second {
     if ($st.picker -and $st.picker.open) {
       $stc = Get-State
       $cb = Px-Point $stc.rects.plBack
-      if ($cb) { [Ui3]::Click($cb.X, $cb.Y); Start-Sleep -Milliseconds 1500 }
+      if ($cb) { Invoke-Click($cb.X, $cb.Y); Start-Sleep -Milliseconds 1500 }
     }
     [void](Close-TrailerState)
     [void](Close-Sheet)
@@ -1352,7 +1357,7 @@ function Hover-Click-User([string]$query) {
     $st = Get-State
     $c = Px-Point $st.rects.searchCard0
     if (-not $c) { $r.detail = 'no card rect'; return $r }
-    [Ui3]::MoveTo($c.X, $c.Y)
+    Invoke-MoveTo($c.X, $c.Y)
     Start-Sleep -Milliseconds 2600
     $h = Get-State
     Say ("hover-then-click: panel open {0} with the pointer resting on the card" -f $h.phOn)
@@ -1362,7 +1367,7 @@ function Hover-Click-User([string]$query) {
     }
     $before = Get-State
     $c2 = Px-Point $before.rects.searchCard0
-    [Ui3]::Click($c2.X, $c2.Y)
+    Invoke-Click($c2.X, $c2.Y)
     Start-Sleep -Milliseconds 2200
     $after = Get-State
     $r.sheet = [bool]$after.detailOpen
@@ -1375,10 +1380,10 @@ function Hover-Click-User([string]$query) {
     # and the exact point that failed on 1.2.2, a fifth of the way down the card
     $c3 = Px-Point (Get-State).rects.searchCard0
     if ($c3) {
-      [Ui3]::MoveTo($c3.X, $c3.Y)
+      Invoke-MoveTo($c3.X, $c3.Y)
       Start-Sleep -Milliseconds 2600
       $up = Px-Frac (Get-State).rects.searchCard0 0.5 0.18
-      [Ui3]::Click($up.X, $up.Y)
+      Invoke-Click($up.X, $up.Y)
       Start-Sleep -Milliseconds 2200
       $after2 = Get-State
       Say ("hover-then-click: clicking a fifth of the way down the hovered card gave detail sheet {0}, player {1}" -f $after2.detailOpen, $after2.playerOpen)
@@ -1389,7 +1394,7 @@ function Hover-Click-User([string]$query) {
   } catch {
     $r.detail = ("the hover-then-click check threw: " + $_.Exception.Message)
   } finally {
-    [Ui3]::MoveTo(1010, 500)
+    Invoke-MoveTo(1010, 500)
     Start-Sleep -Milliseconds 700
   }
   return $r
@@ -1415,7 +1420,7 @@ function Close-Sheet {
     if (-not $st.detailOpen -and -not $st.trailer.open) { return $true }
     if ($st.trailer.open) {
       $tc = Px-Point $st.rects.tmClose
-      if ($tc) { [Ui3]::Click($tc.X, $tc.Y) } else { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B) }
+      if ($tc) { Invoke-Click($tc.X, $tc.Y) } else { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B) }
     } else {
       # The sheet's own way out is the back button, not a close button: looking
       # for [data-close-detail] found nothing, so the probe pressed Escape into a
@@ -1424,7 +1429,7 @@ function Close-Sheet {
       Start-Sleep -Milliseconds 200
       $dc = Px-Point $st.rects.detailBack
       if (-not $dc) { $dc = Px-Point $st.rects.detailClose }
-      if ($dc) { [Ui3]::Click($dc.X, $dc.Y) } else { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B) }
+      if ($dc) { Invoke-Click($dc.X, $dc.Y) } else { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B) }
     }
     Start-Sleep -Milliseconds 1300
   }
@@ -1450,7 +1455,7 @@ function Cold-Sheet {
   $hb = Px-Point $st.rects.heroMore
   if (-not $hb) { Say 'cold sheet: no More info button on the hero, so the first sheet was not opened'; return }
   $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-  [Ui3]::Click($hb.X, $hb.Y)
+  Invoke-Click($hb.X, $hb.Y)
   $ms = -1
   while (([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $t0) -lt 8000) {
     if ((Get-State).detailOpen) { $ms = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $t0; break }
@@ -1491,14 +1496,14 @@ function Ensure-Home {
   if ($st.playerOpen) {
     [void][Ui3]::SetForegroundWindow($script:hwnd)
     $pb = Px-Point $st.rects.plBack
-    if ($pb) { [Ui3]::Click($pb.X, $pb.Y); Start-Sleep -Milliseconds 1600 }
+    if ($pb) { Invoke-Click($pb.X, $pb.Y); Start-Sleep -Milliseconds 1600 }
     $st = Get-State
     if ($st.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1300 }
   }
   for ($i = 0; $i -lt 3; $i++) {
     $st = Get-State
     $nh = Px-Point $st.rects.navHome
-    if ($nh) { [Ui3]::Click($nh.X, $nh.Y); Start-Sleep -Milliseconds 1600 }
+    if ($nh) { Invoke-Click($nh.X, $nh.Y); Start-Sleep -Milliseconds 1600 }
     $st = Get-State
     if ($st.rects.searchInput -and -not $st.detailOpen -and -not $st.playerOpen) { return $true }
   }
@@ -1512,7 +1517,7 @@ function Open-Detail([string]$query) {
   Say ("open '{0}': starting on view '{1}', search box holds '{2}', result cards {3}" -f $query, $st.view, $st.searchVal, $st.searchCards)
   $si = Px-Point $st.rects.searchInput
   if (-not $si) { Say ("open '{0}': the search box is not on screen" -f $query); return $false }
-  [Ui3]::Click($si.X, $si.Y)
+  Invoke-Click($si.X, $si.Y)
   Start-Sleep -Milliseconds 400
   # The box keeps whatever the last search left in it, and Ctrl+A does not
   # clear it, so it is emptied from the end with backspaces like a person
@@ -1546,14 +1551,14 @@ function Open-Detail([string]$query) {
   # button, which is what happened on 1.2.2: the sheet never opened and the
   # player did. So the pointer is parked first, the panel is given time to
   # close, and the click is one move-and-click that lands before it reopens.
-  [Ui3]::MoveTo(1010, 500)
+  Invoke-MoveTo(1010, 500)
   Start-Sleep -Milliseconds 900
   $calm = Get-State
   if ($calm.phOn) { Start-Sleep -Milliseconds 1600; $calm = Get-State }
   Say ("open '{0}': hover panel open before the click {1}" -f $query, $calm.phOn)
   if ($calm.rects.searchCard0) { $card = $calm.rects.searchCard0 }
   $sc = Px-Frac $card 0.5 0.5
-  [Ui3]::Click($sc.X, $sc.Y)
+  Invoke-Click($sc.X, $sc.Y)
   [void](Wait-Until { param($s) ($s.detailOpen -or $s.playerOpen) } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
   Start-Sleep -Milliseconds 1600
   $landed = Get-State
@@ -1564,11 +1569,11 @@ function Open-Detail([string]$query) {
     $again = Get-State
     $c2 = $again.rects.searchCard0
     if ($c2) { $sc = Px-Frac $c2 0.5 0.25 }
-    [Ui3]::Click($sc.X, $sc.Y)
+    Invoke-Click($sc.X, $sc.Y)
     [void](Wait-Until { param($s) $s.detailOpen } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
     Start-Sleep -Milliseconds 1600
   }
-  [Ui3]::MoveTo(1010, 500)
+  Invoke-MoveTo(1010, 500)
   Start-Sleep -Milliseconds 3600
   $st = Get-State
   Say ("opened '{0}': detail sheet {1} is showing '{2}'; trailer caption now '{3}'; its buttons read '{4}'" -f $query, $st.detailOpen, $st.detailTitle, $st.trailer.kind, $st.detailCta)
@@ -1596,9 +1601,9 @@ function Trailer-Test([string]$label, [string]$query) {
       Say ("trailer ({0}): the sheet is open but there is no Trailer button on it; the sheet's buttons read '{1}'" -f $label, $st.detailCta)
       return
     }
-    [Ui3]::Click($tb.X, $tb.Y)
+    Invoke-Click($tb.X, $tb.Y)
     Start-Sleep -Milliseconds 3000
-    [Ui3]::MoveTo(1010, 500)
+    Invoke-MoveTo(1010, 500)
     $tr = (Get-State).trailer
     Say ("trailer ({0}) at +3s: sheet open {1}; caption '{2}'; iframe '{3}'; youtube messages {4}; player state {5}; time {6}; error {7}; stage '{8}'" -f $label, $tr.open, $tr.kind, $tr.iframe, $tr.ytMsgs, $tr.state, $tr.time, $tr.err, $tr.stageText)
     Start-Sleep -Milliseconds 5000
@@ -1774,7 +1779,7 @@ try {
   if ($st -and $st.hitWin) { $hit = [string]$st.hitWin.max }
   $willClick = ($hit -eq 'itself')
   if (-not $willClick) { Say ("maximize: what is under the Maximise control's centre is '{0}', not the control, so it is not clicked" -f $hit) }
-  if ($willClick) { [Ui3]::Click($mp.X, $mp.Y) }
+  if ($willClick) { Invoke-Click($mp.X, $mp.Y) }
   Start-Sleep -Milliseconds 2200
   $after1 = Get-WinRect
   $st1 = Get-State
@@ -1797,7 +1802,7 @@ try {
   if (-not $script:windowLost) {
     $mp2 = Px-Point $st1.rects.max
     $c1b = ClickCount $st1 'max'
-    [Ui3]::Click($mp2.X, $mp2.Y)
+    Invoke-Click($mp2.X, $mp2.Y)
     Start-Sleep -Milliseconds 2200
     $after2 = Get-WinRect
     $st2 = Get-State
@@ -1828,7 +1833,7 @@ try {
   $mn = Px-Point $st.rects.min
   $hitMin = ''
   if ($st -and $st.hitWin) { $hitMin = [string]$st.hitWin.min }
-  if ($hitMin -eq 'itself') { [Ui3]::Click($mn.X, $mn.Y) }
+  if ($hitMin -eq 'itself') { Invoke-Click($mn.X, $mn.Y) }
   else { Say ("minimize: what is under the control's centre is '{0}', not the control, so it is not clicked and the window manager minimises instead" -f $hitMin); [void][Ui3]::ShowWindow($script:hwnd, 6) }
   Start-Sleep -Milliseconds 1500
   $iconic = [Ui3]::IsIconic($script:hwnd)
@@ -1864,7 +1869,7 @@ try {
   $found = $false
   $si = Px-Point $st.rects.searchInput
   if ($si) {
-    [Ui3]::Click($si.X, $si.Y)
+    Invoke-Click($si.X, $si.Y)
     Start-Sleep -Milliseconds 500
     # clear first: pasting into a box that already holds a word gives
     # 'InceptionInception', no results, and every later check a bad start
@@ -1892,10 +1897,10 @@ try {
     # user action: pointer on the card, panel open, click the card centre.
     $hc = Px-Point $st.rects.searchCard0
     if ($hc) {
-      [Ui3]::MoveTo($hc.X, $hc.Y)
+      Invoke-MoveTo($hc.X, $hc.Y)
       Start-Sleep -Milliseconds 1000
       $hp2 = Get-State
-      [Ui3]::Click($hc.X, $hc.Y)
+      Invoke-Click($hc.X, $hc.Y)
       Start-Sleep -Milliseconds 3200
       $hst = Get-State
       $verdict = 'FAIL'
@@ -1907,8 +1912,8 @@ try {
 
     $sc = Px-Frac $st.rects.searchCard0 0.5 0.18
     if ($sc) {
-      [Ui3]::Click($sc.X, $sc.Y)
-      [Ui3]::MoveTo(1010, 500)
+      Invoke-Click($sc.X, $sc.Y)
+      Invoke-MoveTo(1010, 500)
       [void](Wait-Until { param($s) $s.detailOpen } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
       Start-Sleep -Milliseconds 7000
       $st = Get-State
@@ -1919,14 +1924,14 @@ try {
       if ($st.castCards -gt 0) {
         $cp = Px-Point $st.rects.castCard0
         $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-        [Ui3]::Click($cp.X, $cp.Y)
+        Invoke-Click($cp.X, $cp.Y)
         [void](Wait-Until { param($s) ($s.actorCount -ne '') } 30 $t0)
         Start-Sleep -Milliseconds 4000
         $st2 = Get-State
         Say ("actor page: '{0}'; titles in the grid {1}; face image {2}; note '{3}'" -f $st2.actorCount, $st2.actorGrid, $st2.actorFace, $st2.actorEmpty)
         Shot 'actor'
         $bp = Px-Point $st2.rects.detailBack
-        if ($bp) { [Ui3]::Click($bp.X, $bp.Y); Start-Sleep -Milliseconds 2500 }
+        if ($bp) { Invoke-Click($bp.X, $bp.Y); Start-Sleep -Milliseconds 2500 }
       }
     }
   }
@@ -1937,17 +1942,17 @@ try {
     if (-not $st.detailOpen) {
       $sc2 = Px-Frac $st.rects.searchCard0 0.5 0.18
       if ($sc2) {
-        [Ui3]::Click($sc2.X, $sc2.Y)
+        Invoke-Click($sc2.X, $sc2.Y)
         [void](Wait-Until { param($s) $s.detailOpen } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
         Start-Sleep -Milliseconds 3000
-        [Ui3]::MoveTo(1010, 500)
+        Invoke-MoveTo(1010, 500)
       }
       $st = Get-State
     }
     $pp = Px-Point $st.rects.detailPlay
     if ($pp) {
       $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-      [Ui3]::Click($pp.X, $pp.Y)
+      Invoke-Click($pp.X, $pp.Y)
       $w3 = Wait-Until { param($s) $s.playerOpen } 40 $t0
       Start-Sleep -Milliseconds 8000
       $st3 = Get-State
@@ -1983,17 +1988,17 @@ try {
           $pt = Px-Outside $off
           if ($null -eq $pt) { Say ("back button, +{0} px: no back button on screen" -f $off); continue }
           $uiBefore = (Get-State).playerUI
-          [Ui3]::Click($pt.X, $pt.Y)
+          Invoke-Click($pt.X, $pt.Y)
           Start-Sleep -Milliseconds 2200
           $sx = Get-State
           Say ("back button, +{0} px outside the drawn circle: clicked screen {1},{2} (window {3}); controls showing before the click {4}; player still open {5}" -f $off, $pt.X, $pt.Y, (RectStr $pt.Rect), $uiBefore, $sx.playerOpen)
           if ($sx.playerOpen) {
             # it did not close: does a drag from that same point move the window?
             $before = Get-WinRect
-            [Ui3]::Press($pt.X, $pt.Y); Start-Sleep -Milliseconds 150
-            [Ui3]::MoveTo($pt.X + 35, $pt.Y + 20); Start-Sleep -Milliseconds 150
-            [Ui3]::MoveTo($pt.X + 70, $pt.Y + 40); Start-Sleep -Milliseconds 200
-            [Ui3]::Release($pt.X + 70, $pt.Y + 40); Start-Sleep -Milliseconds 700
+            Invoke-Press($pt.X, $pt.Y); Start-Sleep -Milliseconds 150
+            Invoke-MoveTo($pt.X + 35, $pt.Y + 20); Start-Sleep -Milliseconds 150
+            Invoke-MoveTo($pt.X + 70, $pt.Y + 40); Start-Sleep -Milliseconds 200
+            Invoke-Release($pt.X + 70, $pt.Y + 40); Start-Sleep -Milliseconds 700
             $after = Get-WinRect
             Say ("  drag from that point: window {0} -> {1} (moved {2} px)" -f (RectStr $before), (RectStr $after), ([Math]::Abs($after.L - $before.L) + [Math]::Abs($after.T - $before.T)))
             if (($after.L -ne $before.L) -or ($after.T -ne $before.T)) {
@@ -2004,7 +2009,7 @@ try {
             # it closed: reopen the player from the detail sheet for the next offset
             $pp2 = Px-Point (Get-State).rects.detailPlay
             if ($pp2) {
-              [Ui3]::Click($pp2.X, $pp2.Y)
+              Invoke-Click($pp2.X, $pp2.Y)
               [void](Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
               Start-Sleep -Milliseconds 2500
             } else {
@@ -2018,20 +2023,20 @@ try {
         if (-not $sf.playerOpen) {
           $rp = Px-Point $sf.rects.detailPlay
           if ($rp) {
-            [Ui3]::Click($rp.X, $rp.Y)
+            Invoke-Click($rp.X, $rp.Y)
             [void](Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
             Start-Sleep -Milliseconds 2000
             $sf = Get-State
           }
         }
         if ($sf.playerOpen) {
-          [Ui3]::MoveTo(1010, 500)
+          Invoke-MoveTo(1010, 500)
           Start-Sleep -Milliseconds 4500
           $idle = Get-State
           $hit = $idle.hitBackCentre
           $bp2 = Px-Point $idle.rects.plBack
           if ($bp2) {
-            [Ui3]::Click($bp2.X, $bp2.Y)
+            Invoke-Click($bp2.X, $bp2.Y)
             Start-Sleep -Milliseconds 2200
             $sx2 = Get-State
             $v = 'FAIL'
@@ -2112,7 +2117,7 @@ try {
     Start-Sleep -Milliseconds 1500
     Mlt-Compare 'Inception' 'The Godfather'
     $gc = Px-Point (Get-State).rects.detailClose
-    if ($gc) { [Ui3]::Click($gc.X, $gc.Y); Start-Sleep -Milliseconds 1200 }
+    if ($gc) { Invoke-Click($gc.X, $gc.Y); Start-Sleep -Milliseconds 1200 }
   } else { Say 'more like this: the sheet for The Godfather did not open' }
 
   # ---- did the app come up on the profile it already had -------------------
