@@ -40,6 +40,10 @@
         return;
       }
       this.attach(this.url, ext);
+      if (App.settings.playerFull) {
+        const h = this.host();
+        try { const p = h.requestFullscreen && h.requestFullscreen(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+      }
       App.addRecent({ kind: kind === 'live' ? 'live' : kind, id, name: this.item.name, art: o.art || item.art || '', ext, epgId: this.item.epgId });
     },
 
@@ -101,6 +105,17 @@
       volRange.addEventListener('input', () => this.setVolume(Number(volRange.value) / 100));
       volRange.addEventListener('focus', () => volBox.classList.add('open'));
       $('#pl-full', host).onclick = () => this.fullscreen();
+      /* Keep the bar behaving the same in and out of fullscreen: the controls
+         still hide on idle, and the button still says what it will do. */
+      const onFsChange = () => {
+        const on = !!document.fullscreenElement;
+        this.rememberFull(on);
+        const b = $('#pl-full', host);
+        if (b) b.title = on ? 'Exit fullscreen (F)' : 'Fullscreen (F)';
+        showUI();
+      };
+      document.addEventListener('fullscreenchange', onFsChange);
+      this._fsChange = onFsChange;
       $('#pl-pip', host).onclick = async () => { try { document.pictureInPictureElement ? await document.exitPictureInPicture() : await video.requestPictureInPicture(); } catch (e) {} };
       $('#pl-cc', host).onclick = () => this.menu('subs');
       $('#pl-audio', host).onclick = () => this.menu('audio');
@@ -419,10 +434,21 @@
       }
     },
 
+    /* Fullscreen is the player element, not the window: the window keeps its
+       own size, so leaving fullscreen puts the picture back on exactly the
+       rectangle it had, without a resize in between. The mode is remembered
+       and reopened in, because a person who watches full screen watches full
+       screen. */
     fullscreen() {
       const host = this.host();
-      if (document.fullscreenElement) document.exitFullscreen();
-      else host.requestFullscreen().catch(() => {});
+      if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+      const p = host.requestFullscreen && host.requestFullscreen();
+      if (p && p.catch) p.catch(() => {});
+    },
+
+    rememberFull(on) {
+      App.settings.playerFull = !!on;
+      try { API.setSettings({ playerFull: !!on }).catch(() => {}); } catch (e) {}
     },
 
     fail(title, body) {
@@ -448,6 +474,7 @@
       this.persist();
       clearInterval(this.saveTimer);
       document.removeEventListener('keydown', this._keys);
+      if (this._fsChange) { document.removeEventListener('fullscreenchange', this._fsChange); this._fsChange = null; }
       this.destroyEngines();
       const host = this.host();
       host.classList.add('hidden');
