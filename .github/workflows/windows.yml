@@ -222,6 +222,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          retention-days: 1
           name: nova-evidence
           path: |
             first-run.png
@@ -230,10 +231,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          retention-days: 1
           name: nova-windows
+          # The installer is published to the tag's release in the next step, so
+          # it is not kept here as well. Two copies of a 115MB file on every
+          # push is what filled the account's Actions storage.
           path: |
-            dist/*-Setup-*.exe
-            dist/*-Portable-*.exe
             first-run.png
             verify.txt
 
