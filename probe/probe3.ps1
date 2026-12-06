@@ -351,11 +351,26 @@ function Hero-Check([string]$label, [int]$w, [int]$hgt) {
 
 function Hover-Preview {
   $st = Get-State
-  $hc = Px-Point $st.rects.searchCard0
+  # A live channel card gets no preview panel by design, so hovering one and
+  # finding no panel is not a fault. Pick a poster; say which card was chosen.
+  $pick = $null
+  foreach ($c in @($st.rects.searchCards)) {
+    if (-not $c) { continue }
+    $k = [string]$c.kind
+    if ($k -eq 'channel' -or $k -eq 'live') { continue }
+    $pick = $c
+    break
+  }
+  if ($pick) { Say ("hover preview: hovering the search result '{0}' (kind '{1}'); any channel cards were passed over because a live channel card gets no panel" -f $pick.name, $pick.kind) }
+  $hc = $null
+  if ($pick) { $hc = Px-Point $pick.rect }
+  if (-not $hc) { $hc = Px-Point $st.rects.searchCard0 }
   if (-not $hc) { $hc = Px-Point $st.rects.card0 }
   if (-not $hc) { Say 'hover preview: no card on screen to hover'; return }
   [Ui3]::MoveTo($hc.X, $hc.Y)
-  Start-Sleep -Milliseconds 1200
+  # The panel does not exist at 250 ms, is fading in at 500 ms and is fully open
+  # by 900 ms, so the first sample waits past the fade.
+  Start-Sleep -Milliseconds 1400
   $p1 = (Get-State).hoverPanel
   Say ("hover preview: his preview setting is on: {0}; panel open {1}; a video in the panel {2}; an iframe {3}; what it is playing: mode '{4}' tier '{5}'; panel art mode '{6}'" -f $p1.previewEnabled, $p1.on, $p1.video, $p1.iframe, $p1.mode, $p1.tier, $p1.artMode)
   Start-Sleep -Milliseconds 5000
@@ -1533,11 +1548,11 @@ try {
   # not a gate: an identical pair is reported as what it is.
   $hpa = (Get-State).heroPrint
   Shot 'hero_motion_a'
-  Say ("hero motion, sample A: the print's transform {0}, scale {1}, class '{2}'" -f $hpa.transform, $hpa.scale, $hpa.cls)
+  Say ("hero motion, sample A: the print's transform {0}, scale {1}, class '{2}'; this machine asks for reduced motion: {3}" -f $hpa.transform, $hpa.scale, $hpa.cls, $hpa.reduce)
   Start-Sleep -Milliseconds 4000
   $hpb = (Get-State).heroPrint
   Shot 'hero_motion_b'
-  Say ("hero motion, sample B: the print's transform {0}, scale {1}, class '{2}'" -f $hpb.transform, $hpb.scale, $hpb.cls)
+  Say ("hero motion, sample B: the print's transform {0}, scale {1}, class '{2}'; this machine asks for reduced motion: {3}" -f $hpb.transform, $hpb.scale, $hpb.cls, $hpb.reduce)
   $hmA = @($script:shots | Where-Object { $_.name -eq 'hero_motion_a' })
   $hmB = @($script:shots | Where-Object { $_.name -eq 'hero_motion_b' })
   if ($hmA.Count -gt 0 -and $hmB.Count -gt 0 -and $hmA[0].md5 -and $hmB[0].md5) {
@@ -1547,7 +1562,8 @@ try {
     if ($bytesSame -and $scaleSame) { $reading = 'the print did not move either, so the billboard is frozen in this build and that is a real defect' }
     elseif ($bytesSame -and -not $scaleSame) { $reading = 'the print moved but the pixels did not, so the capture is what is stale, not the billboard' }
     elseif ((-not $bytesSame) -and $scaleSame) { $reading = 'the pixels changed while the print transform did not, which needs explaining' }
-    Say ("hero motion: md5 {0} and {1}; identical {2}; print scale {3} and {4}; {5}" -f $hmA[0].md5.Substring(0, 8), $hmB[0].md5.Substring(0, 8), $bytesSame, $hpa.scale, $hpb.scale, $reading)
+    Say ("hero motion: md5 {0} and {1}; identical {2}; print scale {3} and {4}; reduced motion asked for {5} and {6}; {7}" -f $hmA[0].md5.Substring(0, 8), $hmB[0].md5.Substring(0, 8), $bytesSame, $hpa.scale, $hpb.scale, $hpa.reduce, $hpb.reduce, $reading)
+    if ($hpa.reduce -or $hpb.reduce) { Say 'hero motion: this machine is asking for reduced motion, so a still billboard here is the app honouring that setting and is not evidence of a frozen hero' }
   }
 
   # ---- nothing may be playing before he asks for anything -------------------

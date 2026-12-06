@@ -95,6 +95,15 @@ jobs:
           # The trending snapshot has to be inside the packaged app, not just in
           # the tree it was built from. This check used to live in the redundant
           # push build; it is here now so one run proves the build and the gate.
+          # The key has to travel inside the app: every live lookup (posters past
+          # the packaged snapshot, ratings, cast, trailers) needs it. This is
+          # checked on the built app, where the answer is about the build, not on
+          # the installed app after the probe has already uninstalled it.
+          $packedKey = Join-Path $PWD 'dist\win-unpacked\resources\tmdb-key.txt'
+          if (-not (Test-Path $packedKey)) { throw 'the built app carries no tmdb-key.txt in resources, so every live TMDB lookup would fail' }
+          $pkLen = (Get-Item $packedKey).Length
+          if ($pkLen -lt 20) { throw "the packaged tmdb-key.txt is $pkLen bytes, which is not a key" }
+          "packaged key file: present in resources, $pkLen bytes" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
           $asar = Join-Path $PWD 'dist\win-unpacked\resources\app.asar'
           if (-not (Test-Path $asar)) { throw 'app.asar missing from the built app' }
           $out = node -e "const asar=require('@electron/asar');const fs=require('fs'),os=require('os'),path=require('path');const d=fs.mkdtempSync(path.join(os.tmpdir(),'asar-'));asar.extractAll(process.argv[1],d);const j=JSON.parse(fs.readFileSync(path.join(d,'lib','data','trending.json'),'utf8'));console.log(j.entries.length+'|'+j.source+'|'+j.region);" $asar
@@ -178,6 +187,9 @@ jobs:
           foreach ($e in $exes) { "  $($e.FullName) version $($e.VersionInfo.ProductVersion)" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt }
           if ($exes.Count -ne 1) { throw "expected one install, found $($exes.Count)" }
           if ($exes[0].VersionInfo.ProductVersion -notlike "$ver*") { throw "installed version is $($exes[0].VersionInfo.ProductVersion), expected $ver" }
+          $instKey = Join-Path $exes[0].DirectoryName 'resources\tmdb-key.txt'
+          if (-not (Test-Path $instKey)) { throw "the installed app carries no tmdb-key.txt at $instKey, so it would ship with every live TMDB lookup dead" }
+          "installed key file: present, $((Get-Item $instKey).Length) bytes" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
           $un = @()
           foreach ($k in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*')) {
             $un += Get-ItemProperty $k -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*Cinema*' -or $_.DisplayName -like '*Nova*' }
@@ -208,12 +220,10 @@ jobs:
           $dst = Join-Path $env:GITHUB_WORKSPACE 'out3'
           New-Item -ItemType Directory -Force $dst | Out-Null
           if (Test-Path C:\probe\out3) { Copy-Item -Recurse -Force C:\probe\out3\* $dst }
-          $res = Join-Path (Join-Path $env:LOCALAPPDATA 'Programs') 'nova-player\resources\tmdb-key.txt'
-          if (Test-Path $res) {
-            "installed key file: present, $((Get-Item $res).Length) bytes" | Out-File -Append -Encoding utf8 (Join-Path $dst 'results.txt')
-          } else {
-            "installed key file: MISSING at $res" | Out-File -Append -Encoding utf8 (Join-Path $dst 'results.txt')
-          }
+          # The probe uninstalls the app, so the key file is gone by the time this
+          # step runs; that is the uninstall working, not the build losing the key.
+          # The packaging and installed checks earlier in the run are the real ones.
+          "key file after uninstall: not checked here, the app was uninstalled by the probe; see the packaged and installed key lines above" | Out-File -Append -Encoding utf8 (Join-Path $dst 'results.txt')
 
       # Evidence only. The installer itself never travels as an artifact: on a
       # public repo an artifact is reachable by anyone with read access, and this

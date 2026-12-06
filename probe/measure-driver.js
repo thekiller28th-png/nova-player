@@ -40,9 +40,14 @@ const PROBE = `(() => {
                        b.bottom <= window.innerHeight && b.right <= window.innerWidth;
   let card0 = null;
   let searchCard0 = null;
+  let searchCards = [];
   for (const c of document.querySelectorAll('#view-search .poster')) {
     const b = c.getBoundingClientRect();
-    if (inView(b)) { searchCard0 = [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; break; }
+    if (!inView(b)) continue;
+    const kind = String(c.dataset.kind || c.dataset.type || (c.closest('.chan-card') ? 'channel' : ''));
+    const nm = (() => { const q = c.querySelector('.poster-cap b'); return q ? String(q.textContent || '').trim() : ''; })();
+    searchCards.push({ rect: [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)], kind: kind, name: nm });
+    if (!searchCard0) searchCard0 = [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)];
   }
   for (const c of document.querySelectorAll('#view-home .poster, #view-home .t10-card, #view-home .chan-card')) {
     const b = c.getBoundingClientRect();
@@ -431,11 +436,12 @@ const PROBE = `(() => {
     heroPrint: (() => {
       const el = document.querySelector('#view-home .hero-art') || document.querySelector('#view-home .hero');
       if (!el) return { ok: false };
+      const reduce = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return null; } })();
       const t = getComputedStyle(el).transform;
       const m = /matrix\(([^)]+)\)/.exec(t);
       let scale = null;
       if (m) { const n = m[1].split(',').map(Number); scale = n.length >= 4 ? Math.round(Math.sqrt(n[0] * n[0] + n[1] * n[1]) * 10000) / 10000 : null; }
-      return { ok: true, transform: String(t).slice(0, 60), scale: scale, cls: String(el.className || '').slice(0, 40) };
+      return { ok: true, transform: String(t).slice(0, 60), scale: scale, cls: String(el.className || '').slice(0, 40), reduce: reduce };
     })(),
     /* The row's scroll position, sampled inside the page every 40 ms, so a
        glide's curve does not depend on how often this state file can be read.
@@ -566,7 +572,7 @@ const PROBE = `(() => {
     rects: {
       max: r('[data-win="max"]'), min: r('[data-win="min"]'), close: r('[data-win="close"]'),
       search: r('#searchbox'), navHome: r('.nav [data-view="home"]'), navMovies: r('.nav [data-view="movies"]'),
-      poster0: r('#view-home .poster'), card0: card0,
+      poster0: r('#view-home .poster'), card0: card0, searchCards: searchCards.slice(0, 8),
       heroMore: r('#view-home [data-open-detail]'), heroPlay: r('#view-home [data-open]'),
       ph: r('.ph'), phPlay: r('.ph [data-ph="play"]'), phOpen: r('.ph [data-ph="open"]'),
       detailPlay: r('[data-play]'), detailClose: r('[data-close-detail]'),
@@ -721,6 +727,17 @@ app.whenReady().then(async () => {
   if (!w) { line('timeline.log', 'noWindow'); return; }
   seen.window = Date.now();
   line('timeline.log', 'window\t' + seen.window);
+  /* The gate measures the experience a viewer gets, so the machine's own
+     accessibility setting must not be allowed to still the billboard and
+     then be read as a frozen hero. Motion is emulated as allowed, and the
+     page-side flag is printed beside the transforms so the reading can be
+     checked rather than assumed. */
+  try {
+    const dbg = w.webContents.debugger;
+    if (!dbg.isAttached()) dbg.attach('1.3');
+    await dbg.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    line('timeline.log', 'motionEmulated\tno-preference');
+  } catch (e) { line('timeline.log', 'motionEmulateFailed\t' + (e && e.message)); }
   let beats = 0;
   for (;;) {
     if (++beats % 25 === 0) { try { line('timeline.log', 'beat\t' + beats + '\t' + Date.now()); } catch (e) { } }
