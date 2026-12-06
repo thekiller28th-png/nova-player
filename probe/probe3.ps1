@@ -470,26 +470,30 @@ function Hover-Clip([string]$query) {
 # reads Preview or Trailer.
 function Get-Surface($s) {
   if ($s.trailerUI -and $s.trailerUI.open) {
+    $spinsM = @($s.trailerUI.spinners | ForEach-Object { $_.cls })
     return @{ surface = 'the trailer modal'; caption = [string]$s.trailerUI.kind;
-              spinners = @($s.trailerUI.spinners).Count; playish = @($s.trailerUI.playish).Count;
+              spinners = @($s.trailerUI.spinners).Count; spinnerNames = ($spinsM -join ' ');
+              playish = @($s.trailerUI.playish).Count;
               stage = [string]$s.trailerUI.stageText; controls = @($s.trailerUI.controls);
-              playing = [bool]$s.trailerUI.hasVideo; clock = $null }
+              playing = [bool]$s.trailerUI.hasVideo; clock = $null; ready = $null }
   }
   if ($s.trailerPlayer -and $s.trailerPlayer.open) {
     $playing = $false
     if ($null -ne $s.trailerPlayer.time -and [double]$s.trailerPlayer.time -gt 0 -and -not $s.trailerPlayer.paused) { $playing = $true }
+    $spins = @($s.trailerPlayer.spinners | ForEach-Object { $_.cls })
     return @{ surface = 'the app player'; caption = [string]$s.trailerPlayer.subtitle;
-              spinners = @($s.trailerPlayer.spinners).Count; playish = 0;
-              stage = ("player showing '" + $s.trailerPlayer.title + "', clock " + $s.trailerPlayer.time + "s, readyState " + $s.trailerPlayer.readyState);
-              controls = @($s.trailerPlayer.controls); playing = $playing; clock = $s.trailerPlayer.time }
+              spinners = @($s.trailerPlayer.spinners).Count; spinnerNames = ($spins -join ' ');
+              playish = 0;
+              stage = ("player showing '" + $s.trailerPlayer.title + "', clock " + $s.trailerPlayer.time + "s, readyState " + $s.trailerPlayer.readyState + ", paused " + $s.trailerPlayer.paused);
+              controls = @($s.trailerPlayer.controls); playing = $playing; clock = $s.trailerPlayer.time; ready = $s.trailerPlayer.readyState }
   }
-  return @{ surface = 'nothing'; caption = ''; spinners = 0; playish = 0; stage = ''; controls = @(); playing = $false; clock = $null }
+  return @{ surface = 'nothing'; caption = ''; spinners = 0; spinnerNames = ''; playish = 0; stage = ''; controls = @(); playing = $false; clock = $null; ready = $null }
 }
 
 function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
   $r = @{ label = $label; query = $query; kind = ''; kind12 = ''; spinners = 0; playish = 0; stage = '';
           iframe = $false; video = $false; controls = @(); browserBy = ''; browserCmd = ''; browserOpened = $false;
-          embeds = 0; attempts = $attempts; handed = ''; videoId = ''; btnClicks = 0; byTrailerButton = $false; surface = 'nothing'; playing = $false }
+          embeds = 0; attempts = $attempts; handed = ''; videoId = ''; btnClicks = 0; byTrailerButton = $false; surface = 'nothing'; playing = $false; clock = $null; ready = $null; spinnerNames = '' }
   try {
     if (-not (Open-Detail $query)) { Say ("gate({0}): the sheet for '{1}' did not open" -f $label, $query); return $r }
     $pre = @(Browser-Watch | ForEach-Object { [int]$_.ProcessId })
@@ -509,7 +513,7 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
       Start-Sleep -Milliseconds 6000
       $u12 = Get-Surface (Get-State)
       $emb = @(Net-Lines | Where-Object { $_ -match 'youtube\.com/embed' }).Count - $embBefore
-      Say ("gate({0}) attempt {1}: the trailer arrived on {2}; caption '{3}' at +1s, '{4}' at +6s, '{5}' at +12s; something playing {6}; spinner(s) {7}; play-ish control(s) {8}; youtube embed request(s) {9}; a browser opened by the click itself {10}" -f $label, $i, $u12.surface, $u1.caption, $u6.caption, $u12.caption, $u12.playing, $u12.spinners, $u12.playish, $emb, [bool]$byClick)
+      Say ("gate({0}) attempt {1}: the trailer arrived on {2}; caption '{3}' at +1s, '{4}' at +6s, '{5}' at +12s; something playing {6}; spinner(s) {7} ({11}); play-ish control(s) {8}; youtube embed request(s) {9}; a browser opened by the click itself {10}" -f $label, $i, $u12.surface, $u1.caption, $u6.caption, $u12.caption, $u12.playing, $u12.spinners, $u12.playish, $emb, [bool]$byClick, $u12.spinnerNames)
       Say ("gate({0}) attempt {1}: what is on screen reads '{2}'" -f $label, $i, $u12.stage)
       if ($i -eq 1) {
         $r.surface = [string]$u12.surface
@@ -519,6 +523,9 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
         $r.playish = [int]$u12.playish
         $r.stage = [string]$u12.stage
         $r.playing = [bool]$u12.playing
+        $r.clock = $u12.clock
+        $r.ready = $u12.ready
+        $r.spinnerNames = [string]$u12.spinnerNames
         $r.controls = @($u12.controls)
         if (-not $r.handed -and $r.browserCmd -match 'watch\?v=([A-Za-z0-9_-]{6,})') { $r.handed = $r.browserCmd; $r.videoId = $Matches[1] }
         if (@($u12.controls).Count -gt 0) {
@@ -607,8 +614,10 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
       $stc = Get-State
       if ($stc.trailerPlayer.open -or $stc.playerOpen) {
         [void][Ui3]::SetForegroundWindow($script:hwnd)
-        [Ui3]::Down(0x1B); [Ui3]::Up(0x1B)
-        Start-Sleep -Milliseconds 1200
+        $pb2 = Px-Point $stc.rects.plBack
+        if ($pb2) { [Ui3]::Click($pb2.X, $pb2.Y); Start-Sleep -Milliseconds 1600 }
+        $stc = Get-State
+        if ($stc.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1300 }
       }
       foreach ($k in @(Browser-Watch)) {
         if ($pre -notcontains [int]$k.ProcessId) { Stop-Process -Id $k.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -625,9 +634,15 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
 }
 
 function Preview-Verdict($g) {
-  $d = ("on {0}: caption at +1s '{1}' and at +12s '{2}'; something playing {3}; visible spinner(s) {4}; play-ish control(s) {5}; what is on screen '{6}'" -f $g.surface, $g.kind, $g.kind12, $g.playing, $g.spinners, $g.playish, $g.stage)
+  # Real media decoded is the test, not "the clock is still moving": the mock
+  # provider's one stream file is 45 seconds long, so a clip that seeks a third
+  # of the way into a two-hour film lands at the end of it here and stops, which
+  # cannot happen with his real films.
+  $decoded = $false
+  if ($null -ne $g.clock -and [double]$g.clock -gt 0 -and $null -ne $g.ready -and [int]$g.ready -ge 2) { $decoded = $true }
+  $d = ("on {0}: caption at +1s '{1}' and at +12s '{2}'; media decoded {3}; clock {4}s, readyState {5}; visible spinner(s) {6} ({7}); play-ish control(s) {8}; what is on screen '{9}'" -f $g.surface, $g.kind, $g.kind12, $decoded, $g.clock, $g.ready, $g.spinners, $g.spinnerNames, $g.playish, $g.stage)
   $v = 'FAIL'
-  if ($g.kind12 -match '(?i)preview' -and $g.spinners -eq 0 -and $g.playish -eq 0 -and $g.playing -and $g.stage -notmatch '(?i)loading|buffering|please wait|preparing') { $v = 'PASS' }
+  if ($g.kind12 -match '(?i)preview' -and $g.spinners -eq 0 -and $g.playish -eq 0 -and $decoded -and $g.stage -notmatch '(?i)loading|buffering|please wait|preparing') { $v = 'PASS' }
   return @{ verdict = $v; detail = $d }
 }
 
@@ -785,7 +800,13 @@ function Mlt-Compare([string]$one, [string]$two) {
 function Ensure-Home {
   $st = Get-State
   if ($st.detailOpen) { [void](Close-Sheet) }
-  if ($st.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1100 }
+  if ($st.playerOpen) {
+    [void][Ui3]::SetForegroundWindow($script:hwnd)
+    $pb = Px-Point $st.rects.plBack
+    if ($pb) { [Ui3]::Click($pb.X, $pb.Y); Start-Sleep -Milliseconds 1600 }
+    $st = Get-State
+    if ($st.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1300 }
+  }
   for ($i = 0; $i -lt 3; $i++) {
     $st = Get-State
     $nh = Px-Point $st.rects.navHome
