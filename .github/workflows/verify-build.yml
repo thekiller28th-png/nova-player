@@ -55,7 +55,9 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           New-Item -ItemType Directory -Force C:\probe\out3 | Out-Null
-          $ver = $env:TAG -replace '^v', ''
+          # A gate run is tagged v1.2.4-gate-<sha> so the plain v1.2.4 belongs to a
+          # build that passed; the version the app reports is the part before it.
+          $ver = ($env:TAG -replace '^v', '') -replace '-gate-[0-9a-fA-F]{4,40}$', ''
           "tag $($env:TAG); expected version $ver" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
           $v = $env:TMDB
           if ([string]::IsNullOrWhiteSpace($v)) { throw 'no TMDB key in secrets' }
@@ -95,7 +97,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
         run: |
-          $ver = $env:TAG -replace '^v', ''
+          $ver = ($env:TAG -replace '^v', '') -replace '-gate-[0-9a-fA-F]{4,40}$', ''
           # The v1.0.0 baseline is a DRAFT release, because its installer has the
           # TMDB key baked inside it and a published asset would hand that key to
           # anyone once this repo is public. gh release download resolves a tag,
@@ -252,30 +254,40 @@ jobs:
           $repo = '${{ github.repository }}'
           $tag = $env:TAG
           if ([string]::IsNullOrWhiteSpace($tag)) { throw 'no tag was given, so there is nowhere to attach the build' }
+          # A gate run is tagged v1.2.4-gate-<sha>; the release it may attach to is
+          # the plain version, so a passing gate build is what v1.2.4 ends up being.
+          $relTag = 'v' + (($tag -replace '^v', '') -replace '-gate-[0-9a-fA-F]{4,40}$', '')
+          $gated = ''
+          try { $gated = (git -C app rev-parse HEAD).Trim() } catch { $gated = '' }
+          Write-Output "gate tag $tag; release tag $relTag; gated commit $gated"
           $setup = Get-ChildItem 'app\dist\*-Setup-*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
           $portable = Get-ChildItem 'app\dist\*-Portable-*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $setup) { throw 'the gate passed but there is no Setup to attach' }
           if (-not $portable) { throw 'the gate passed but there is no Portable to attach' }
           $h = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
           $rels = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=100" -Headers $h
-          $rel = $rels | Where-Object { $_.tag_name -eq $tag } | Select-Object -First 1
+          $rel = $rels | Where-Object { $_.tag_name -eq $relTag } | Select-Object -First 1
           if ($rel) {
-            if (-not $rel.draft) { throw "refusing: the release $tag is published, and this workflow only ever writes drafts. The installer carries the TMDB key, so it must not be attached to a published release." }
-            & gh release upload $tag $setup.FullName $portable.FullName --repo $repo --clobber
-            if ($LASTEXITCODE -ne 0) { throw "the upload to the draft release $tag failed" }
-            Write-Output "attached to the existing draft $tag"
+            if (-not $rel.draft) { throw "refusing: the release $relTag is published, and this workflow only ever writes drafts. The installer carries the TMDB key, so it must not be attached to a published release." }
+            & gh release upload $relTag $setup.FullName $portable.FullName --repo $repo --clobber
+            if ($LASTEXITCODE -ne 0) { throw "the upload to the draft release $relTag failed" }
+            Write-Output "attached to the existing draft $relTag"
           } else {
-            & gh release create $tag $setup.FullName $portable.FullName --repo $repo --draft --title "Cinema $tag" --notes 'Windows build, unsigned. SmartScreen will ask: click More info, then Run anyway. Where a trailer cannot be played, the app shows a silent preview instead.'
-            if ($LASTEXITCODE -ne 0) { throw "the draft release $tag was not created" }
-            Write-Output "created the draft $tag"
+            # The release tag is created at the commit this run gated, never at
+            # whatever the default branch happens to hold when the attach runs.
+            $target = @()
+            if ($gated) { $target = @('--target', $gated) }
+            & gh release create $relTag $setup.FullName $portable.FullName --repo $repo --draft @target --title "Cinema $relTag" --notes 'Windows build, unsigned. SmartScreen will ask: click More info, then Run anyway. Where a trailer cannot be played, the app shows a silent preview instead.'
+            if ($LASTEXITCODE -ne 0) { throw "the draft release $relTag was not created" }
+            Write-Output "created the draft $relTag at $gated"
           }
           $rels2 = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=100" -Headers $h
-          $rel2 = $rels2 | Where-Object { $_.tag_name -eq $tag } | Select-Object -First 1
+          $rel2 = $rels2 | Where-Object { $_.tag_name -eq $relTag } | Select-Object -First 1
           if (-not $rel2) { throw "the release $tag cannot be found after attaching, which should be impossible" }
-          if (-not $rel2.draft) { throw "the release $tag is not a draft after attaching; refusing to go on" }
+          if (-not $rel2.draft) { throw "the release $relTag is not a draft after attaching; refusing to go on" }
           $names = @($rel2.assets | ForEach-Object { $_.name })
           if ($names -notcontains $setup.Name) { throw "the Setup is not on the draft release after attaching" }
           if ($names -notcontains $portable.Name) { throw "the Portable is not on the draft release after attaching" }
-          "draft release $tag holds: $($names -join ', '); page $($rel2.html_url); drafts are visible only to people with write access" | Out-File -Append -Encoding utf8 (Join-Path $env:GITHUB_WORKSPACE 'out3\results.txt')
+          "draft release $relTag holds: $($names -join ', '); page $($rel2.html_url); drafts are visible only to people with write access" | Out-File -Append -Encoding utf8 (Join-Path $env:GITHUB_WORKSPACE 'out3\results.txt')
           Write-Output "draft release: $($rel2.html_url) holding $($names -join ', ')"
 
