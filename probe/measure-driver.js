@@ -432,6 +432,32 @@ const PROBE = `(() => {
     now: Math.round(performance.now()),
     shelfSeq: (window.__shelfSampler ? window.__shelfSampler.seq : 0),
     shelfTrace: (window.__shelfSampler ? window.__shelfSampler.buf.slice(-160) : []),
+    /* The sheet itself: whether it is up, whether its close button exists and
+       is visible, whether a title or a spinner is painted, and the title as a
+       data attribute when the app sets one. 'Sheet open' with a spinner and no
+       close button is a different fault from a close button that does nothing. */
+    detailState: (() => {
+      const d = document.getElementById('detail');
+      if (!d) return { open: false };
+      const open = !d.classList.contains('hidden');
+      const cb = d.querySelector('[data-close-detail]');
+      let closeVis = false, closeRect = null;
+      if (cb) {
+        const b = cb.getBoundingClientRect();
+        const cs = getComputedStyle(cb);
+        closeVis = b.width > 2 && b.height > 2 && cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05;
+        closeRect = [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)];
+      }
+      const h = d.querySelector('.detail-head h1, .detail-title h1, .detail-title, h1, h2');
+      const img = h ? h.querySelector('img') : null;
+      const spins = [...d.querySelectorAll('[class*=spin],[class*=load],progress')].filter((e) => {
+        const b = e.getBoundingClientRect(); return b.width > 2 && b.height > 2; }).length;
+      return { open: open, closeButton: !!cb, closeVisible: closeVis, closeRect: closeRect,
+        titleText: h ? String(h.textContent || '').trim().slice(0, 80) : '',
+        titleImage: img ? String(img.currentSrc || img.src || '').slice(0, 90) : '',
+        titleAttr: String(d.dataset.title || ''), kindAttr: String(d.dataset.kind || ''),
+        spinners: spins, buttons: [...d.querySelectorAll('button')].slice(0, 8).map((b) => String(b.textContent || '').trim().slice(0, 18)) };
+    })(),
     /* The first shelf's own header and the titles in it, so a populated
        snapshot can be told from a shelf that renders nothing. */
     shelfInfo: (() => {      const secs = [...document.querySelectorAll('.shelf')];
@@ -512,6 +538,7 @@ const PROBE = `(() => {
     posterClicks: window.__probePosterClicks || 0,
     docClicks: window.__probeDocClicks || 0,
     lastClick: window.__probeLastClick || '',
+    lastCard: window.__probeLastCard || null,
     hitSearchCard: (() => { if (!searchCard0) return ''; const e = document.elementFromPoint(searchCard0[0] + searchCard0[2] / 2, searchCard0[1] + searchCard0[3] / 2); return e ? (e.tagName.toLowerCase() + '.' + String(e.className || '').replace(/\s+/g, '.') + (e.closest('.poster') ? ' [poster]' : e.closest('.ph') ? ' [hoverpanel]' : '')) : 'none'; })(),
     winStates: window.__probeWinStates || 0,
     winSeq: window.__probeWinSeq || [],
@@ -580,7 +607,22 @@ const HOOK = `(() => { try {
         window.__probeDocClicks = (window.__probeDocClicks || 0) + 1;
         const t = e.target;
         window.__probeLastClick = t ? (t.tagName.toLowerCase() + '.' + String(t.className || '').replace(/\s+/g, '.')) : '';
-        if (t && t.closest && t.closest('.poster')) window.__probePosterClicks++;
+        if (t && t.closest && t.closest('.poster')) {
+          window.__probePosterClicks++;
+          try {
+            const c = t.closest('.poster');
+            const shelf = c.closest('.shelf');
+            const head = shelf ? String((shelf.querySelector('.shelf-head h2') || {}).textContent || '').trim() : '';
+            const view = c.closest('[id^=view-]');
+            window.__probeLastCard = {
+              kind: String(c.dataset.kind || c.dataset.type || ''),
+              id: String(c.dataset.id || ''),
+              name: String((c.querySelector('.poster-cap b') || {}).textContent || '').trim().slice(0, 60),
+              row: head || (view ? view.id : ''),
+              cls: String(c.className || '').slice(0, 60)
+            };
+          } catch (e) { }
+        }
       } catch (er) {}
     }, true);
   }

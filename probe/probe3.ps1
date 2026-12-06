@@ -1246,7 +1246,12 @@ function Close-Sheet {
   }
   $st = Get-State
   $ok = (-not $st.detailOpen -and -not $st.trailer.open)
-  if (-not $ok) { Say ("close sheet: STILL OPEN after three tries (sheet {0}, trailer {1})" -f $st.detailOpen, $st.trailer.open) }
+  if (-not $ok) {
+    $ds = $st.detailState
+    Say ("close sheet: STILL OPEN after three tries (sheet {0}, trailer {1}); close button exists {2} and is visible {3}; title text '{4}', title image '{5}', the app states '{6}'; {7} spinner(s) showing" -f $st.detailOpen, $st.trailer.open, $ds.closeButton, $ds.closeVisible, $ds.titleText, $ds.titleImage, $ds.titleAttr, $ds.spinners)
+    $lc = $st.lastCard
+    if ($lc) { Say ("close sheet: the card behind it was '{0}', kind '{1}', from row '{2}'" -f $lc.name, $lc.kind, $lc.row) }
+  }
   return $ok
 }
 
@@ -1377,6 +1382,12 @@ function Open-Detail([string]$query) {
   Start-Sleep -Milliseconds 3600
   $st = Get-State
   Say ("opened '{0}': detail sheet {1} is showing '{2}'; trailer caption now '{3}'; its buttons read '{4}'" -f $query, $st.detailOpen, $st.detailTitle, $st.trailer.kind, $st.detailCta)
+  $lc = $st.lastCard
+  if ($lc) { Say ("  the card that was clicked: name '{0}', kind '{1}', id '{2}', from row '{3}', class '{4}'" -f $lc.name, $lc.kind, $lc.id, $lc.row, $lc.cls) }
+  else { Say '  the card that was clicked: the page did not record one, so its kind and row are unknown' }
+  $ds = $st.detailState
+  if ($ds) { Say ("  the sheet itself: open {0}; a close button exists {1} and is visible {2} at {3}; a title is painted as text '{4}' or as an image '{5}'; the app states the title as '{6}' and the kind as '{7}'; {8} spinner(s) showing; its buttons: {9}" -f $ds.open, $ds.closeButton, $ds.closeVisible, (@($ds.closeRect) -join ','), $ds.titleText, $ds.titleImage, $ds.titleAttr, $ds.kindAttr, $ds.spinners, ((@($ds.buttons)) -join ' | ')) }
+  else { Say '  the sheet itself: no detail element on the page to read' }
   $script:mltByTitle[$query] = @{ count = $st.mlt.count; names = @($st.mlt.names); ids = @($st.mlt.ids) }
   Say ("  more like this on '{0}': {1} card(s): {2}" -f $query, $st.mlt.count, (($st.mlt.names) -join ' | '))
   return $st.detailOpen
