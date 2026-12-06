@@ -119,17 +119,36 @@ body{background:var(--p-ground);color:var(--p-ink)}
 .topbar{height:60px;gap:16px;padding:0 16px 0 30px;background:linear-gradient(180deg,var(--p-bar),var(--p-ground));border-bottom:1px solid var(--p-line)}
 .brand-word{font-family:'Playfair Display','Amiri',serif;font-size:19px;font-weight:500;letter-spacing:.18em;color:var(--p-ink)}
 /* the spec's 26k resolves to 42px at 1920 and 22px at 1000; 1vw lands on both */
-.nav{gap:clamp(22px,2.2vw,42px);margin-left:14px}
+/* two steps, not a clamp: the big bar carries 46px between labels, the narrow
+   one 14, and a clamp spent the narrow bar's room on the search field */
+.nav{gap:46px;margin-left:14px}
+@media (max-width:1439px){ .nav{gap:20px} }
+@media (max-width:1120px){ .nav{gap:14px} }
+@media (min-width:1440px){ .topbar .searchbox{width:300px;flex:0 1 300px} }
 /* Item 6, the nav at the spec's size: 18px at 1920 and 10px at 1000, weight
    500, .16em, uppercase, inactive gold 72%, active gold 100% with a 2px gold
    rule on the bar's own bottom edge, full label width, 2px radius on its top
    corners. The gap is the approved render's 42px at 1920, which is what the
    spec's "26k" resolves to through its own scale; 22px at 1000. The app's old
    nav was 9.5px at .20em with a 1px rule 14px up from the edge. */
-.topbar .nav-item{height:auto;padding:18px 0 18px;font-size:clamp(10px,1vw,18px);letter-spacing:.16em;color:rgba(210,166,43,.72);background:none;font-weight:500}
+.topbar .nav-item{height:auto;padding:18px 0 18px;font-size:clamp(12px,1.15vw,22px);letter-spacing:.16em;color:rgba(210,166,43,.72);background:none;font-weight:500;position:relative}
 .topbar .nav-item:hover{color:var(--p-ink);background:none}
-.topbar .nav-item.on{color:var(--p-ink);font-weight:500}
-.topbar .nav-item.on::after{content:'';position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:2px 2px 0 0;background:var(--p-accent)}
+/* the active item at the bigger size: a 3px rule instead of 2, a warm wash
+   behind the label and a soft glow under it, and the label itself a weight
+   heavier. Still one gold, still no second colour. */
+.topbar .nav-item.on{color:var(--p-ink);font-weight:600}
+.topbar .nav-item.on::after{content:'';position:absolute;left:0;right:0;bottom:0;height:3px;border-radius:2px 2px 0 0;
+  background:var(--p-accent);box-shadow:0 0 14px rgba(210,166,43,.55)}
+.topbar .nav-item.on::before{content:'';position:absolute;left:-10px;right:-10px;top:5px;bottom:7px;border-radius:9px;
+  background:linear-gradient(180deg,rgba(210,166,43,.14),rgba(210,166,43,.02));z-index:-1}
+/* the narrow bar prints the short label for the two multi-word items; the full
+   one is still the title and the accessible name */
+.topbar .nav-item .sm{display:none}
+@media (max-width:1439px){ .topbar .nav-item .lg{display:none} .topbar .nav-item .sm{display:inline} }
+/* the field, the pill and the avatar take the same step as the labels */
+.topbar .searchbox{height:38px;padding:0 12px;border-radius:8px}
+.topbar .searchbox input{font-size:13.5px}
+.topbar .searchbox svg{width:16px;height:16px}
 
 /* search field: the spec's .field, still a real input */
 .searchbox{height:34px;width:244px;flex:0 1 244px;min-width:132px;padding:0 8px 0 12px;gap:9px;margin-left:auto;
@@ -150,11 +169,11 @@ body{background:var(--p-ground);color:var(--p-ink)}
 
 
 /* connection pill + avatar */
-.account{height:26px;padding:0 11px;gap:7px;border-radius:999px;border:1px solid var(--sec-line);
+.account{height:30px;padding:0 13px;gap:8px;border-radius:999px;border:1px solid var(--sec-line);
   background:rgba(255,232,186,.04);font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:rgba(210,166,43,.86)}
 .acct-dot{width:5px;height:5px;background:#C8D08A;box-shadow:0 0 8px rgba(200,208,138,.65)}
 .acct-dot.off{background:#E0705A;box-shadow:0 0 8px rgba(224,112,90,.65)}
-.avatar{width:30px;height:30px;background:linear-gradient(160deg,#F7E3A6,#C79A2E 70%,#9A7418);color:var(--p-on);
+.avatar{width:34px;height:34px;background:linear-gradient(160deg,#F7E3A6,#C79A2E 70%,#9A7418);color:var(--p-on);
   font-family:'Playfair Display','Amiri',serif;font-size:13px;letter-spacing:0;
   box-shadow:0 0 0 1px rgba(255,226,170,.22)}
 .avatar:hover{box-shadow:0 0 0 2px rgba(210,166,43,.55)}
@@ -537,7 +556,7 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
    These controls carry .ctl for the glass surface and the optical
    corrections, but keep the app's own box. .v15 lifts them over the
    control base without duplicating any of its values. */
-.v15 .avatar{width:30px;height:30px;background:linear-gradient(160deg,#F7E3A6,#C79A2E 70%,#9A7418);color:var(--p-on);
+.v15 .avatar{width:34px;height:34px;background:linear-gradient(160deg,#F7E3A6,#C79A2E 70%,#9A7418);color:var(--p-on);
   box-shadow:0 0 0 1px rgba(255,226,170,.22)}
 .v15 .avatar:hover{box-shadow:0 0 0 2px rgba(210,166,43,.55)}
 .v15 .pl-btn{width:38px;height:38px;--ico:17px}

@@ -191,18 +191,31 @@
   }
 
   const NAV = [
+    /* `short` is what the narrow bar prints instead of the full label: the two
+       multi-word ones are the only ones that need it, and the full label is
+       still the button's title and its accessible name. */
     { id: 'home', label: 'Home', icon: ICONS.logo },
-    { id: 'live', label: 'Live TV', icon: ICONS.tv },
+    { id: 'live', label: 'Live TV', short: 'Live', icon: ICONS.tv },
     { id: 'movies', label: 'Movies', icon: ICONS.film },
     { id: 'series', label: 'Series', icon: ICONS.series },
-    { id: 'favs', label: 'My list', icon: ICONS.heart },
+    { id: 'favs', label: 'My list', short: 'List', icon: ICONS.heart },
     { id: 'settings', label: 'Settings', icon: ICONS.settings }
   ];
+
+  /* The narrow bar has no room for the long placeholder: at 1000 the field is
+     150px and "Search movies, series" needs 130 of it before the icon and the
+     padding. The word is the same one the field does at every size, just short. */
+  function fitSearch() {
+    const i = $('#search-input');
+    if (i) i.placeholder = window.innerWidth < 1120 ? 'Search' : 'Search movies, series';
+  }
+  window.addEventListener('resize', fitSearch);
 
   function buildNav() {
     /* The approved bar is text-only: the nav carries the quiet navitem control,
        so it gets the same optical correction as every other label. */
-    $('#nav').innerHTML = NAV.map(n => `<button class="nav-item ctl navitem ${n.id === App.view ? 'on' : ''}" data-view="${n.id}" title="${n.label}"><span class="ct"><span class="lbl">${n.label}</span></span></button>`).join('');
+    fitSearch();
+    $('#nav').innerHTML = NAV.map(n => `<button class="nav-item ctl navitem ${n.id === App.view ? 'on' : ''}" data-view="${n.id}" title="${n.label}" aria-label="${n.label}"><span class="ct"><span class="lbl">${n.short ? `<span class="lg">${n.label}</span><span class="sm">${n.short}</span>` : n.label}</span></span></button>`).join('');
   }
 
   /* The hover panel is a view of one card. When a click takes over the screen,

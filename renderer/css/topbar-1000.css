@@ -8,23 +8,30 @@
   .topbar{
     height:60px;
     padding:0 16px 0 30px;
-    gap:0;
+    gap:6px;
     align-items:center;
   }
 
   /* the wordmark is a logotype, not a nav item: it gets the widest gap in the bar */
   /* 44 -> 22: at 1000 that 22px is what stops the search field clipping its
      own placeholder, and the wordmark still sits clear of the nav. */
-  .topbar .brand{ margin-right:22px; }
+  .topbar .brand{ margin-right:12px; }
 
   /* nav sits as one block, then a clear break before the field */
-  .topbar nav{ gap:22px; margin-right:20px; }
+  /* three classes: the bar's own .nav rule carries a bigger gap for the wide
+     window and was winning this block class for class */
+  .t10 .topbar nav{ gap:14px; margin-right:14px; }
 
   /* the field gives up width first, and gives up the shortcut chip before that */
-  .topbar .searchbox{ width:200px; min-width:168px; margin-right:24px; }
+  .topbar .searchbox{ width:132px; min-width:132px; flex:0 1 132px; margin-right:12px; }
   .topbar .searchbox kbd{ display:none; }
 
-  .topbar .account{ margin-right:18px; }
-  .topbar .avatar{ margin-right:16px; }
+  .topbar .account{ margin-right:12px; height:26px; padding:0 8px; font-size:9.5px; }
+  .topbar .avatar{ margin-right:10px; width:28px; height:28px; }
+  /* the step up at 1920 is 38px tall; at 1000 the bar cannot carry it and keep
+     the placeholder whole, so the field comes back to 34 and keeps its width */
+  .topbar .searchbox{ height:34px; padding:0 10px; }
+  .topbar .searchbox input{ font-size:12.5px; }
+  .topbar .searchbox svg{ width:14px; height:14px; }
   .topbar .wctl{ margin-left:0; }
 }
