@@ -268,14 +268,14 @@ function Act-Send($obj) {
       $r = $null
       try { $r = (Get-Content $resp -Raw) | ConvertFrom-Json } catch { $r = $null }
       if ($r -and $r.id -eq $obj.id) {
-        if (-not $r.ok) { $script:inputGaps += [string]$r.error; Say ('NOT MEASURED action: ' + [string]$r.error) }
+        if (-not $r.ok) { if (-not $script:gapMute) { $script:inputGaps += [string]$r.error }; Say ('NOT MEASURED action: ' + [string]$r.error) }
         if ($obj.type -eq 'mousePressed') { Say ('press evidence: ' + ($r | ConvertTo-Json -Compress -Depth 5)) }
         return $r
       }
     }
     Start-Sleep -Milliseconds 40
   }
-  $script:inputGaps += ('no action response: ' + $obj.t)
+  if (-not $script:gapMute) { $script:inputGaps += ('no action response: ' + $obj.t) }
   Say ("action: the page gave no answer for '{0}'" -f $obj.t)
   return $null
 }
@@ -372,6 +372,12 @@ function Px-Frac($css, [double]$fx, [double]$fy) {
 # short window puts the sheet's own buttons below the fold. Both numbers are
 # printed: the window's, and the page's, which is what a press is measured in.
 $script:inputGaps = @()
+# Teardown is not a press. Walking back to the home screen looks for controls a
+# build may legitimately not have, and those "no element" gaps used to be
+# recorded against whichever gate came next: on 1.2.6 that turned gate 16, whose
+# three rows had all measured, into NOT MEASURED. The mute is raised only around
+# teardown navigation, so a press that really could not land still downgrades.
+$script:gapMute = 0
 $script:pinW = 1280
 $script:pinH = 960
 $script:lastPinSaid = ''
@@ -1918,6 +1924,8 @@ function Gate-Summary {
 }
 
 function Close-Sheet {
+  $script:gapMute = 1 + [int]$script:gapMute
+  try {
   for ($i = 0; $i -lt 3; $i++) {
     $st = Get-State
     if (-not $st.detailOpen -and -not $st.trailer.open) { return $true }
@@ -1951,6 +1959,7 @@ function Close-Sheet {
     if ($lc) { Say ("close sheet: the card behind it was '{0}', kind '{1}', from row '{2}'" -f $lc.name, $lc.kind, $lc.row) }
   }
   return $ok
+  } finally { $script:gapMute = [int]$script:gapMute - 1 }
 }
 
 function Cold-Sheet {
@@ -1994,6 +2003,8 @@ function Mlt-Compare([string]$one, [string]$two) {
 }
 
 function Ensure-Home {
+  $script:gapMute = 1 + [int]$script:gapMute
+  try {
   $st = Get-State
   if ($st.detailOpen) { [void](Close-Sheet) }
   if ($st.playerOpen) {
@@ -2012,6 +2023,7 @@ function Ensure-Home {
   }
   Say ("could not get back to the screen with the search box (player {0}, sheet {1}, view {2})" -f $st.playerOpen, $st.detailOpen, $st.view)
   return $false
+  } finally { $script:gapMute = [int]$script:gapMute - 1 }
 }
 
 function Open-Detail([string]$query, [switch]$NoPin) {
