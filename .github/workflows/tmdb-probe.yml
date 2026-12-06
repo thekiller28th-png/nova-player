@@ -25,7 +25,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           New-Item -ItemType Directory -Force C:\probe\out | Out-Null
-          gh release download v1.0.0 --repo "${{ github.repository }}" --pattern 'Cinema-Setup-1.0.0.exe' --dir C:\probe --clobber
+          # The v1.0.0 baseline is a DRAFT release, because its installer has the
+          # TMDB key baked inside it and a published asset would hand that key to
+          # anyone once this repo is public. gh release download resolves a tag,
+          # and GitHub hides drafts from that endpoint, so the release and its
+          # asset are resolved by id here and fetched with the token.
+          $repo = '${{ github.repository }}'
+          $h = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          $rels = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=100" -Headers $h
+          $rel = $rels | Where-Object { $_.tag_name -eq 'v1.0.0' } | Select-Object -First 1
+          if (-not $rel) { throw 'the v1.0.0 baseline release is gone; the upgrade test has nothing to install first' }
+          $asset = $rel.assets | Where-Object { $_.name -eq 'Cinema-Setup-1.0.0.exe' } | Select-Object -First 1
+          if (-not $asset) { throw 'the baseline installer is not on the v1.0.0 release' }
+          & curl.exe -sSL -H "Authorization: Bearer $env:GH_TOKEN" -H 'Accept: application/octet-stream' -o 'C:\probe\Cinema-Setup-1.0.0.exe' "https://api.github.com/repos/$repo/releases/assets/$($asset.id)"
+          if ($LASTEXITCODE -ne 0) { throw 'the baseline installer would not download' }
+          $bl = Get-Item 'C:\probe\Cinema-Setup-1.0.0.exe' -ErrorAction SilentlyContinue
+          if (-not $bl -or $bl.Length -lt 100MB) { throw "the baseline installer did not land on disk properly: $(if ($bl) { $bl.Length } else { 'no file' })" }
+          "baseline: $($asset.name) $($bl.Length) bytes, from the draft release" | Out-File -Append -Encoding utf8 'C:\probe\out\tmdb.txt'
           $p = Start-Process -FilePath C:\probe\Cinema-Setup-1.0.0.exe -ArgumentList '/S' -Wait -PassThru
           "installer exit code: $($p.ExitCode)" | Out-File -Append -Encoding utf8 C:\probe\out\tmdb.txt
           $deadline = (Get-Date).AddSeconds(90)

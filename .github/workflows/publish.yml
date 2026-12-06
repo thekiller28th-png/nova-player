@@ -51,17 +51,28 @@ jobs:
           echo "SETUP=$setup" >> "$GITHUB_ENV"
           echo "PORTABLE=$portable" >> "$GITHUB_ENV"
 
-      - name: Create or update the release
+      - name: Attach the gated build to a draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           notes="Windows build, unsigned. SmartScreen will ask: click More info, then Run anyway. Where a trailer cannot be played, the app shows a silent preview instead."
+          # A DRAFT, always. The installer has the TMDB key baked inside it, so a
+          # published release would hand that key to anyone who can read the repo.
+          # A draft and its assets are visible only to people with write access.
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "${{ github.repository }}" --draft
             gh release upload "$TAG" "$SETUP" "$PORTABLE" --repo "${{ github.repository }}" --clobber
-            echo "updated the release $TAG with the gated build"
+            echo "updated the draft release $TAG with the gated build"
           else
-            gh release create "$TAG" "$SETUP" "$PORTABLE" --repo "${{ github.repository }}" --title "Cinema $TAG" --notes "$notes"
-            echo "created the release $TAG with the gated build"
+            gh release create "$TAG" "$SETUP" "$PORTABLE" --repo "${{ github.repository }}" --draft --title "Cinema $TAG" --notes "$notes"
+            echo "created the draft release $TAG with the gated build"
           fi
+          url=$(gh release view "$TAG" --repo "${{ github.repository }}" --json url --jq .url)
+          echo "::notice::draft release for $TAG: $url (drafts are visible only to people with write access)"
+          {
+            echo "### Draft release: $url"
+            echo ""
+            echo "Drafts are not public. The owner downloads the Setup and the Portable from that page while signed in."
+          } >> "$GITHUB_STEP_SUMMARY"
