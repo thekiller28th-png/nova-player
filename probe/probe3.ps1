@@ -275,7 +275,7 @@ function Hover-Preview {
       $hd = ("the panel has a video but its clock stayed at {0}s (readyState {1}, source host '{2}')" -f $p3.time, $p3.readyState, $p3.videoHost)
     }
   }
-  Gate-Line '5 hover plays a clip where the embed failed' $hv $hd
+  Say ("hover preview, plain hover before any trailer was tried: {0} - {1}" -f $hv, $hd)
   Shot 'hoverpreview'
 }
 
@@ -361,7 +361,13 @@ function Wait-BrowserWatch([int[]]$before, [int]$timeoutSec) {
 }
 
 function Close-TrailerState {
+  # Escape is what the app itself listens for; the close button is the fallback.
   for ($i = 0; $i -lt 3; $i++) {
+    $st = Get-State
+    if (-not $st.trailer.open) { return $true }
+    [void][Ui3]::SetForegroundWindow($script:hwnd)
+    [Ui3]::Down(0x1B); [Ui3]::Up(0x1B)
+    Start-Sleep -Milliseconds 800
     $st = Get-State
     if (-not $st.trailer.open) { return $true }
     $ui = $st.trailerUI
@@ -378,6 +384,81 @@ function Close-TrailerState {
   return (-not $st.trailer.open)
 }
 
+function Search-Only([string]$query) {
+  if (-not (Ensure-Home)) { return $false }
+  $st = Get-State
+  $si = Px-Point $st.rects.searchInput
+  if (-not $si) { Say ("search '{0}': the search box is not on screen" -f $query); return $false }
+  [Ui3]::Click($si.X, $si.Y)
+  Start-Sleep -Milliseconds 400
+  [Ui3]::Down(0x23); [Ui3]::Up(0x23)
+  for ($k = 0; $k -lt 45; $k++) { [Ui3]::Down(0x08); [Ui3]::Up(0x08) }
+  Start-Sleep -Milliseconds 400
+  Set-Clipboard -Value $query
+  [Ui3]::Down(0x11); Start-Sleep -Milliseconds 60
+  [Ui3]::Down(0x56); Start-Sleep -Milliseconds 60
+  [Ui3]::Up(0x56); Start-Sleep -Milliseconds 60
+  [Ui3]::Up(0x11)
+  Start-Sleep -Milliseconds 800
+  [void](Wait-Until { param($s) ([int]$s.searchCards -gt 0) } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+  Start-Sleep -Milliseconds 1200
+  $st = Get-State
+  Say ("search '{0}': box holds '{1}'; result cards {2}" -f $query, $st.searchVal, $st.searchCards)
+  return [bool]$st.rects.searchCard0
+}
+
+# Criterion 5: hover a title whose embed has already been refused, and watch the
+# panel's own video clock. This is the case the criterion is about: the embed is
+# gone, so what should be playing is the clip from the title's own stream.
+function Hover-Clip([string]$query) {
+  $r = @{ video = $false; ready = 0; host = ''; moved = $false; t1 = $null; t2 = $null; verdict = 'FAIL'; detail = '' }
+  try {
+    if (-not (Search-Only $query)) { $r.detail = ("the search for '{0}' gave no card to hover" -f $query); return $r }
+    $st = Get-State
+    $c = Px-Point $st.rects.searchCard0
+    if (-not $c) { $r.detail = 'no card rectangle to hover'; return $r }
+    [Ui3]::MoveTo($c.X, $c.Y)
+    Start-Sleep -Milliseconds 1200
+    $h1 = (Get-State).hoverPanel
+    Start-Sleep -Milliseconds 5000
+    $h6 = (Get-State).hoverPanel
+    Start-Sleep -Milliseconds 6000
+    $h12 = (Get-State).hoverPanel
+    Start-Sleep -Milliseconds 7000
+    $h19 = (Get-State).hoverPanel
+    Start-Sleep -Milliseconds 6000
+    $h25 = (Get-State).hoverPanel
+    Say ("hover clip: panel open {0}; video {1}; iframe {2}; art mode '{3}'" -f $h1.on, $h1.video, $h1.iframe, $h1.artMode)
+    Say ("hover clip at +6s: video {0}; clock {1}s; paused {2}; readyState {3}; host '{4}'" -f $h6.video, $h6.time, $h6.paused, $h6.readyState, $h6.videoHost)
+    Say ("hover clip at +12s: video {0}; clock {1}s; paused {2}; readyState {3}" -f $h12.video, $h12.time, $h12.paused, $h12.readyState)
+    Say ("hover clip at +19s: video {0}; clock {1}s; paused {2}; readyState {3}" -f $h19.video, $h19.time, $h19.paused, $h19.readyState)
+    Say ("hover clip at +25s: video {0}; clock {1}s; paused {2}; readyState {3}" -f $h25.video, $h25.time, $h25.paused, $h25.readyState)
+    Shot 'hoverclip'
+    $r.video = [bool]$h12.video
+    $r.ready = [int]$h12.readyState
+    $r.host = [string]$h12.videoHost
+    if ($h12.video -and $null -ne $h12.time -and $null -ne $h6.time) {
+      $r.t1 = $h6.time
+      $r.t2 = $h12.time
+      if ([double]$h12.time -gt [double]$h6.time) { $r.moved = $true }
+    }
+    if ($r.moved -and $r.ready -ge 2) {
+      $r.verdict = 'PASS'
+      $r.detail = ("the panel's video clock moved {0}s -> {1}s, readyState {2}, source host '{3}'" -f $r.t1, $r.t2, $r.ready, $r.host)
+    } elseif ($h12.video) {
+      $r.detail = ("a video is in the panel but its clock reads {0}s at +6s and {1}s at +12s, readyState {2}" -f $h6.time, $h12.time, $r.ready)
+    } else {
+      $r.detail = ("no video element in the panel at +12s (panel open {0}, iframe {1}, art mode '{2}')" -f $h12.on, $h12.iframe, $h12.artMode)
+    }
+  } catch {
+    $r.detail = ("the hover clip check threw: " + $_.Exception.Message)
+  } finally {
+    [Ui3]::MoveTo(1010, 500)
+    Start-Sleep -Milliseconds 700
+  }
+  return $r
+}
+
 function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
   $r = @{ label = $label; query = $query; kind = ''; kind12 = ''; spinners = 0; playish = 0; stage = '';
           iframe = $false; video = $false; controls = @(); browserBy = ''; browserCmd = ''; browserOpened = $false;
@@ -389,7 +470,7 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
       $st = Get-State
       $tb = Px-Point $st.rects.detailTrailer
       if (-not $tb) { Say ("gate({0}) attempt {1}: no Trailer button on the sheet; its buttons read '{2}'" -f $label, $i, $st.detailCta); break }
-      $mark = @(Net-Lines).Count
+      $embBefore = @(Net-Lines | Where-Object { $_ -match 'youtube\.com/embed' }).Count
       [Ui3]::Click($tb.X, $tb.Y)
       Start-Sleep -Milliseconds 1000
       [Ui3]::MoveTo(1010, 500)
@@ -399,7 +480,7 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
       $u6 = (Get-State).trailerUI
       Start-Sleep -Milliseconds 6000
       $u12 = (Get-State).trailerUI
-      $emb = @(Net-Lines | Select-Object -Skip $mark | Where-Object { $_ -match 'youtube\.com/embed' }).Count
+      $emb = @(Net-Lines | Where-Object { $_ -match 'youtube\.com/embed' }).Count - $embBefore
       Say ("gate({0}) attempt {1}: caption '{2}' at +1s, '{3}' at +6s, '{4}' at +12s; iframe {5}; video {6}; spinner(s) {7}; play-ish control(s) {8}; youtube embed request(s) {9}; a browser opened by the click itself {10}" -f $label, $i, $u1.kind, $u6.kind, $u12.kind, $u12.hasIframe, $u12.hasVideo, @($u12.spinners).Count, @($u12.playish).Count, $emb, [bool]$byClick)
       Say ("gate({0}) attempt {1}: the trailer state reads '{2}'" -f $label, $i, $u12.modalText)
       Say ("gate({0}) attempt {1}: the stage reads '{2}'" -f $label, $i, $u12.stageText)
@@ -426,15 +507,26 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
           Say ("gate({0}): found a control reading '{1}'; clicking it" -f $label, $btn.text)
           $bp = Px-Point $btn.rect
           if ($bp) {
+            # what Windows would open, so a silent failure can be explained
+            $def = ''
+            try {
+              $u = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice' -ErrorAction Stop
+              $def = [string]$u.ProgId
+            } catch { $def = 'no default http handler recorded' }
+            $anyBrowser = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(msedge|chrome|firefox|brave|opera|vivaldi)' } | Select-Object Id, Name)
+            $pidsBefore = @(Get-Process -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+            Say ("gate({0}): default http handler '{1}'; browser processes running before the click: {2}" -f $label, $def, $anyBrowser.Count)
             [Ui3]::Click($bp.X, $bp.Y)
-            $after = Wait-BrowserWatch $pre 12
+            $after = Wait-BrowserWatch $pre 20
+            $newPids = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $pidsBefore -notcontains $_.Id })
+            Say ("gate({0}): after the click, {1} new process(es) started: {2}; renderer asked the shell to open: {3}" -f $label, $newPids.Count, (($newPids | ForEach-Object { $_.Name + '(' + $_.Id + ')' }) -join ' '), (((Get-State).opens) -join ' | '))
             if ($after) {
               $r.browserOpened = $true
               $r.browserBy = ("a control reading '" + $btn.text + "'")
               $r.browserCmd = [string]$after.CommandLine
               Say ("gate({0}): a browser now holds a youtube watch page: {1} (pid {2})" -f $label, $after.Name, $after.ProcessId)
             } else {
-              Say ("gate({0}): clicking '{1}' opened no browser holding a youtube watch page within 12s" -f $label, $btn.text)
+              Say ("gate({0}): clicking '{1}' opened no browser holding a youtube watch page within 20s" -f $label, $btn.text)
             }
           }
         } else { Say ("gate({0}): no visible control in the trailer state mentions a browser" -f $label) }
@@ -954,6 +1046,9 @@ try {
   $d3 = 'no browser holding a youtube watch page appeared after the trailer button or any control in the trailer state'
   if ($gFilm.browserOpened) { $v3 = 'PASS'; $d3 = ("opened by {0}; command line: {1}" -f $gFilm.browserBy, $gFilm.browserCmd) }
   Gate-Line '3 trailer opens in his browser' $v3 $d3
+
+  $hc = Hover-Clip 'Inception'
+  Gate-Line '5 hover plays a clip where the embed failed' $hc.verdict $hc.detail
 
   $gSeries = Trailer-Gate 'series' 'Breaking Bad' 1
   $v4 = 'FAIL'

@@ -284,6 +284,7 @@ const PROBE = `(() => {
     ddOpts: n('#view-movies .dd-opt'),
     ddLabel: (document.querySelector('#view-movies .dd-label') || {}).textContent || '',
     clicks: window.__probeClicks || {},
+    opens: window.__probeOpens || [],
     posterClicks: window.__probePosterClicks || 0,
     docClicks: window.__probeDocClicks || 0,
     lastClick: window.__probeLastClick || '',
@@ -312,7 +313,8 @@ const PROBE = `(() => {
 const HOOK = `(() => { try {
   const map = { max: '[data-win="max"]', plBack: '#pl-back', phPlay: '.ph [data-ph="play"]',
                 phOpen: '.ph [data-ph="open"]', catBtn: '#view-movies .cat-dd .dd-btn',
-                navMovies: '.nav [data-view="movies"]', navHome: '.nav [data-view="home"]' };
+                navMovies: '.nav [data-view="movies"]', navHome: '.nav [data-view="home"]',
+                tmBrowser: '[data-tm-browser]', tmClose: '.trailer-modal [data-tm-close]' };
   window.__probeClicks = window.__probeClicks || {};
   for (const k in map) {
     const e = document.querySelector(map[k]);
@@ -334,6 +336,16 @@ const HOOK = `(() => { try {
         if (t && t.closest && t.closest('.poster')) window.__probePosterClicks++;
       } catch (er) {}
     }, true);
+  }
+  if (window.API && window.API.open && !window.__probeOpenHooked) {
+    window.__probeOpenHooked = 1;
+    window.__probeOpens = [];
+    const origOpen = window.API.open;
+    const wrapped = function (u) {
+      try { window.__probeOpens.push(String(u || '').slice(0, 160)); } catch (e) {}
+      return origOpen.apply(window.API, arguments);
+    };
+    try { window.API.open = wrapped; } catch (e) {}
   }
   if (window.nova && window.nova.onWinState && !window.__probeWinHooked) {
     window.__probeWinHooked = 1;
