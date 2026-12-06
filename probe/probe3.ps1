@@ -413,6 +413,51 @@ function Sel-Point([string]$sel) {
   return $null
 }
 
+# A control's box can sit under a neighbour's: #pl-list's centre resolves to the
+# Aspect ratio pill beside it, and a press there would measure that pill. This
+# finds a point inside the control's own box that actually resolves to the
+# control, prints the box, the covering element's box and the point it chose, and
+# refuses when there is no such point. Both rects are printed because an overlap
+# is the build side's business.
+function Sel-Press-Point([string]$sel) {
+  $js = @'
+(() => {
+  const el = document.querySelector(SEL);
+  if (!el) return { ok: false, why: 'no element' };
+  const b = el.getBoundingClientRect();
+  const box = (e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; };
+  const pts = [];
+  for (const fy of [0.5, 0.28, 0.72]) for (const fx of [0.5, 0.3, 0.7, 0.16, 0.84]) pts.push([Math.round(b.left + b.width * fx), Math.round(b.top + b.height * fy)]);
+  const hits = pts.map((p) => {
+    const e = document.elementFromPoint(p[0], p[1]);
+    const cs = e ? getComputedStyle(e) : null;
+    return { x: p[0], y: p[1], tag: e ? e.tagName : '', cls: e ? String(e.className || '').slice(0, 40) : '', id: e ? String(e.id || '') : '',
+      target: !!(e && (e === el || el.contains(e))), opacity: cs ? String(cs.opacity) : '', pe: cs ? String(cs.pointerEvents) : '',
+      coverBox: (e && !(e === el || el.contains(e))) ? box(e) : null };
+  });
+  const good = hits.find((h) => h.target && Number(h.opacity) > 0.01 && h.pe !== 'none' && h.x > 0 && h.y > 0 && h.x < innerWidth && h.y < innerHeight);
+  return { ok: true, rect: box(el), centre: hits[0], chosen: good || null };
+})()
+'@
+  $js = $js.Replace('SEL', ("'" + $sel + "'"))
+  $r = Act-Send @{ t = 'eval'; code = $js }
+  if (-not ($r -and $r.ok -and $r.value.ok)) {
+    Say ("point for '{0}': {1}" -f $sel, $(if ($r -and $r.error) { [string]$r.error } else { 'the page gave no answer' }))
+    return $null
+  }
+  $v = $r.value
+  $boxTxt = ('its box {0},{1} {2}x{3}' -f $v.rect.x, $v.rect.y, $v.rect.w, $v.rect.h)
+  $c = $v.centre
+  $coverTxt = ('the element at its centre {0},{1} is {2}{3}' -f $c.x, $c.y, $c.tag, $(if ($c.id) { '#' + $c.id } else { '.' + $c.cls }))
+  if ($c.coverBox) { $coverTxt += (' whose box is {0},{1} {2}x{3}' -f $c.coverBox.x, $c.coverBox.y, $c.coverBox.w, $c.coverBox.h) }
+  if ($v.chosen) {
+    Say ("press point for '{0}': {1}; {2}; that is the control: {3}; pressing {4},{5}, which resolves to {6}{7}" -f $sel, $boxTxt, $coverTxt, $c.target, $v.chosen.x, $v.chosen.y, $v.chosen.tag, $(if ($v.chosen.id) { '#' + $v.chosen.id } else { '.' + $v.chosen.cls }))
+    return @{ X = [int]$v.chosen.x; Y = [int]$v.chosen.y }
+  }
+  Say ("press point for '{0}': {1}; {2}; no point inside it resolves to the control" -f $sel, $boxTxt, $coverTxt)
+  return $null
+}
+
 function Shot([string]$name) {
   # The app's own surface through the driver is the only capture this run
   # accepts. PrintWindow hands back stale frames and a screen copy of a window
@@ -1291,12 +1336,19 @@ function Shelf-Glide {
     $started = Act-Send @{ t = 'eval'; code = $jsStart }
     if (-not ($started -and $started.ok -and $started.value.ok)) { $r.detail = 'the row did not answer when the frame sampler was started, so nothing was recorded'; return $r }
     Say ('shelf: frame sampler started on the More like this row at {0} px of overflow' -f [int]$started.value.max)
-    Invoke-Click($nx.X, $nx.Y)
-    # Pressed within a frame or two of the click, while the row still has almost
-    # all of its distance to cover.
-    Invoke-Press($nx.X, $nx.Y)
+    # One click, then the same point pressed and held as tight behind it as the
+    # bridge allows. A click's own event fires on its release, and the app's ease
+    # is front-loaded, so a press that waits a hundred milliseconds lands on the
+    # last few pixels - which is what the last two runs measured.
+    [void](Act-Send @{ t = 'mouse'; type = 'mouseMoved'; x = $nx.X; y = $nx.Y; buttons = 0 })
+    Start-Sleep -Milliseconds 60
+    [void](Act-Send @{ t = 'mouse'; type = 'mousePressed'; x = $nx.X; y = $nx.Y; buttons = 1; clickCount = 1 })
+    Start-Sleep -Milliseconds 20
+    [void](Act-Send @{ t = 'mouse'; type = 'mouseReleased'; x = $nx.X; y = $nx.Y; buttons = 0; clickCount = 1 })
+    Start-Sleep -Milliseconds 40
+    [void](Act-Send @{ t = 'mouse'; type = 'mousePressed'; x = $nx.X; y = $nx.Y; buttons = 1; clickCount = 1 })
     Start-Sleep -Milliseconds 320
-    Invoke-Release($nx.X, $nx.Y)
+    [void](Act-Send @{ t = 'mouse'; type = 'mouseReleased'; x = $nx.X; y = $nx.Y; buttons = 0; clickCount = 1 })
     Start-Sleep -Milliseconds 2600
     $rd = Act-Send @{ t = 'eval'; code = '(() => ({ ok: !!(window.__glide), max: window.__glide.max, buf: window.__glide.buf, marks: window.__pressMarks || [] }))()' }
     if (-not ($rd -and $rd.ok -and $rd.value.ok)) { $r.detail = 'the page did not hand back the glide trace'; return $r }
@@ -1320,10 +1372,18 @@ function Shelf-Glide {
       $end = [int]$sm.l
     }
     $remainingAtPress = $maxG - $lPress
-    # The longest run of frames with the position unchanged while there was
-    # still somewhere to go: this is the stall, and nothing in the tail counts.
+    # The glide begins when the click's own event fires, which is on its release,
+    # so the row sits still for a moment after the press that made the click. The
+    # stall window therefore starts at the first frame that actually moved: a row
+    # that never moves at all is caught by the end check, not by this count. The
+    # last run's 344 ms "stall" was 209 ms of the sampler running before the click.
+    $tGlide = -1
+    for ($i = 0; $i -lt $all.Count; $i++) {
+      if ([int]$all[$i].t -ge $tClick -and [int]$all[$i].l -gt $lClick) { $tGlide = [int]$all[$i].t; break }
+    }
     $stall = 0; $run = 0; $runStart = 0; $worstAt = 0
     for ($i = 1; $i -lt $all.Count; $i++) {
+      if ([int]$all[$i].t -lt $tGlide) { continue }
       $rem = $maxG - [int]$all[$i].l
       if ([int]$all[$i].t -gt ($tRelease + 150)) { break }
       if ($rem -gt 4 -and [int]$all[$i].l -eq [int]$all[$i - 1].l) {
@@ -1340,16 +1400,17 @@ function Shelf-Glide {
     $settled = 0
     foreach ($sm in $all) { if ([int]$sm.l -ge $maxG) { $settled = [int]$sm.t - $tClick; break } }
     $rateBefore = 0; $rateHold = 0; $rateAfter = 0
-    if ($tPress -gt $tClick) { $rateBefore = [math]::Round((($lPress - $lClick) / [double]($tPress - $tClick)) * 100, 1) }
+    $lagGlide = if ($tGlide -gt 0) { $tGlide - $tClick } else { -1 }
+    if ($tGlide -gt 0 -and $tPress -gt $tGlide) { $rateBefore = [math]::Round((($lPress - $lClick) / [double]($tPress - $tGlide)) * 100, 1) }
     if ($tRelease -gt $tPress) { $rateHold = [math]::Round((($lRelease - $lPress) / [double]($tRelease - $tPress)) * 100, 1) }
     if ($settled -gt ($tRelease - $tClick) -and $settled -gt 0) { $rateAfter = [math]::Round((($end - $lRelease) / [double]($settled - ($tRelease - $tClick))) * 100, 1) }
-    $trace = [ordered]@{ row = '#detail #more-row .row'; max = $maxG; clickAt = $tClick; pressAt = $tPress; releaseAt = $tRelease
+    $trace = [ordered]@{ row = '#detail #more-row .row'; max = $maxG; clickAt = $tClick; glideAt = $tGlide; glideLagMs = $lagGlide; pressAt = $tPress; releaseAt = $tRelease
       leftAtClick = $lClick; leftAtPress = $lPress; leftAtRelease = $lRelease; end = $end; remainingAtPress = $remainingAtPress
       longestStallSamples = $stall; longestStallMs = $worstAt; settledMs = $settled
       rateBeforePressPxPer100ms = $rateBefore; rateDuringHoldPxPer100ms = $rateHold; rateAfterReleasePxPer100ms = $rateAfter
       monotonic = $mono; reversed = $reversed; frames = $all.Count; samples = $all; marks = $marks }
     try { $trace | ConvertTo-Json -Depth 6 | Out-File -Encoding utf8 (Join-Path $out 'shelf_glide.json') } catch { }
-    $r.detail = ('row {0} px of overflow; the press landed with {1} px still to go ({2}% of the glide); the row moved {3} px/100ms before the press, {4} px/100ms while it was held, {5} px/100ms after the release; longest run with the position unchanged between the click and 150 ms after the release while 4 px or more remained: {6} frame(s), {7} ms; reached the end at {8} ms; monotonic {9}; ever went backwards {10}; {11} frames and {12} mouse marks saved as shelf_glide.json' -f $maxG, $remainingAtPress, [math]::Round(100 * $remainingAtPress / [double]([math]::Max(1, $maxG)), 1), $rateBefore, $rateHold, $rateAfter, $stall, $worstAt, $settled, $mono, $reversed, $all.Count, $marks.Count)
+    $r.detail = ('row {0} px of overflow; the glide began {13} ms after the click; the press landed {14} ms into it with {1} px still to go ({2}% of the glide); the row moved {3} px/100ms before the press, {4} px/100ms while it was held, {5} px/100ms after the release; longest run with the position unchanged between the click and 150 ms after the release while 4 px or more remained: {6} frame(s), {7} ms; reached the end at {8} ms; monotonic {9}; ever went backwards {10}; {11} frames and {12} mouse marks saved as shelf_glide.json' -f $maxG, $remainingAtPress, [math]::Round(100 * $remainingAtPress / [double]([math]::Max(1, $maxG)), 1), $rateBefore, $rateHold, $rateAfter, $stall, $worstAt, $settled, $mono, $reversed, $all.Count, $marks.Count, $lagGlide, $(if ($tGlide -gt 0) { $tPress - $tGlide } else { -1 }))
     if ((-not $mono) -or $reversed -or ($end -lt ($maxG - 4))) { $r.verdict = 'FAIL' }
     elseif ($stall -ge 6 -and $worstAt -ge 90) { $r.verdict = 'FAIL' }
     elseif ($remainingAtPress -le 4) { $r.verdict = 'NOT MEASURED'; $r.detail = ('the press landed with only {0} px of the glide left, so a stall cannot be told from a tail || ' -f $remainingAtPress) + $r.detail }
@@ -1405,7 +1466,7 @@ function Picker-Probe([string]$title) {
   $stP = Get-State
   $o.player = ('the first press at {0},{1} brought the player up {2} (wait returned after {3} ms); player open now {4}; trailer player {5}; modal {6}; its controls read: {7}' -f $tb.X, $tb.Y, $came1, $ms1, $stP.playerOpen, $stP.trailerPlayer.open, $stP.trailer.open, ((@($stP.trailerPlayer.controls) | ForEach-Object { $_.text }) -join ' '))
   Say ('picker, press 1 on Trailer: ' + $o.player)
-  $lb = Sel-Point '#pl-list'
+  $lb = Sel-Press-Point '#pl-list'
   if (-not $lb) {
     # No list button means either the player never came up or it came up and
     # went. The wait's own answer is kept, and one more press says which: both
@@ -1422,7 +1483,7 @@ function Picker-Probe([string]$title) {
       Start-Sleep -Milliseconds 1200
       $stP2 = Get-State
       $o.press2 = ('the second press at {0},{1} brought the player up {2} (wait returned after {3} ms); player open now {4}; its controls read: {5}' -f $tb2.X, $tb2.Y, $came2, $ms2, $stP2.playerOpen, ((@($stP2.trailerPlayer.controls) | ForEach-Object { $_.text }) -join ' '))
-      $lb = Sel-Point '#pl-list'
+      $lb = Sel-Press-Point '#pl-list'
       if ($lb) { $stP = $stP2; $o.player = $o.player + ' || ' + $o.press2 }
     }
     Say ('picker, press 2 on Trailer: ' + $o.press2)
