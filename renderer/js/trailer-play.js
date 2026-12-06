@@ -34,10 +34,18 @@
         ext: r.ext || 'mp4',
         transient: true,
         source: r.source,
+        /* The title that resolved this trailer travels with it. Without these
+           the picker asks main for a tconst by name with no year, which lands
+           on a remake's gallery, misses the page the chain already cached, and
+           paints an empty strip. */
+        tconst: r.tconst || item.tconst || item.imdbId || '',
+        year: Number(item.year || item.released || 0) || 0,
         kind: item.kind || 'movie',
         id: item.id,
         name: item.name || '',
         art: item.art || item.cover || '',
+        /* The caption and the player's source word come from this one branch,
+           so they can never disagree. */
         subtitle: o.subtitle || (r.source === 'clip' ? 'Preview' : 'Trailer')
       };
 
@@ -67,6 +75,7 @@
       if (!r || !r.ok || !r.url) return false;
       window.Player.play({
         url: r.url, ext: r.ext || 'mp4', transient: true, source: r.source,
+        tconst: r.tconst || item.tconst || '', year: Number(item.year || item.released || 0) || 0,
         kind: item.kind || 'movie', id: item.id, name: item.name || '', art: item.art || item.cover || ''
       });
       return true;

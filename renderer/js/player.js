@@ -28,6 +28,13 @@
         tconst: o.tconst || item.tconst || '', year: Number(o.year || item.year || item.released || 0) || 0,
         startAt: o.startAt || 0, endAt: o.endAt || 0, titleCard: o.titleCard || '', cardSeconds: o.cardSeconds || 0 };
       this.next = o.next || null;
+      /* What is playing, in the two words anything outside this file acts on:
+         a real trailer, or the film's own preview. Set from the same `source`
+         string that chose the caption, so the field and the caption cannot
+         disagree. `sourceName` keeps which source won, a different question. */
+      const srcName = String(this.item.source || '');
+      this.sourceName = srcName;
+      this.source = o.transient ? (srcName === 'clip' ? 'preview' : 'trailer') : 'provider';
       /* A trailer is not a viewing: no resume point, and nothing written to
          Recent. */
       this.resume = o.transient ? null : (o.resume || null);
@@ -38,6 +45,7 @@
       this.render();
       const host = this.host();
       host.classList.remove('hidden');
+      host.dataset.source = this.source;
       document.body.style.overflow = 'hidden';
       try {
         /* A caller that already holds a playable URL (a trailer) skips the
@@ -587,6 +595,7 @@
       if (!it || !p) return;
       this.pickerOpen = true;
       this.pickerMore = false;
+      this.pickerFail = null;
       const btn = $('#pl-list', this.host());
       if (btn) btn.classList.add('on');
       p.hidden = false;
@@ -595,7 +604,9 @@
       let g = null;
       try { g = await API.trailerGallery({ tconst: it.tconst || '', name: it.name || '', year: it.year || 0, kind: it.kind }); } catch (e) { g = null; }
       if (tok !== this.pickerTok || !this.pickerOpen) return;
-      if (!g || !g.ok) { p.innerHTML = '<div class="pk-state">No trailer list for this title</div>'; return; }
+      /* A failed read is said out loud, with a way to try again and a way out
+         to IMDb. It is never drawn as an empty list. */
+      if (!g || !g.ok) { this.picker = null; this.pickerFail = (g && g.reason) || 'error'; this.paintPicker(); return; }
       this.picker = g;
       this.paintPicker();
       let seasonCount = g.totals ? g.totals.seasonCount : null;
@@ -609,28 +620,37 @@
         if (s && s.ok && s.seasonCount) seasonCount = s.seasonCount;
       }
       /* Phase two: keep paging behind the panel the viewer is already reading,
-         and repaint only when the answer lands. */
+         and repaint only when the answer lands. A walk that stopped early is
+         kept on the record: what is on screen is then a partial list, and the
+         panel says so rather than pretending the list is finished. */
       if (g.more) {
         let g2 = null;
         try { g2 = await API.trailerGallery({ tconst: g.tconst, name: it.name || '', year: it.year || 0, kind: it.kind, continue: true, seasonCount: seasonCount }); } catch (e) { g2 = null; }
         if (tok !== this.pickerTok || !this.pickerOpen) return;
-        if (g2 && g2.ok) { this.picker = g2; this.paintPicker(); }
+        if (g2 && g2.ok) {
+          this.picker = g2;
+          this.pickerFail = g2.complete ? null : (g2.stop || 'partial');
+        } else {
+          this.pickerFail = 'error';
+        }
+        this.paintPicker();
       }
     },
 
     paintPicker() {
       const g = this.picker;
       const p = $('#pl-picker', this.host());
-      if (!g || !p) return;
+      if (!p) return;
       const more = !!this.pickerMore;
+      const fail = this.pickerFail;
       const dur = (s) => { const n = Number(s); if (!n) return ''; const m = Math.floor(n / 60); const r = Math.round(n % 60); return m + ':' + String(r < 10 ? '0' + r : r); };
       const row = (v) => `<button class="pk-row" data-vid="${esc(v.videoId || '')}">` +
         `<span class="pk-k">${esc(v.kindLabel || v.kind || '')}</span>` +
         `<span class="pk-n">${esc(v.name || 'Untitled')}</span>` +
         (dur(v.seconds) ? `<span class="pk-d">${dur(v.seconds)}</span>` : '') +
         `</button>`;
-      const complete = !!(g.totals && g.totals.complete);
-      const body = (g.order || []).map((entry) => {
+      const complete = !!(g && g.totals && g.totals.complete);
+      const body = (g && g.order ? g.order : []).map((entry) => {
         const label = entry.group === 'series' ? 'Series' : 'Season ' + entry.group;
         const items = entry.items || [];
         const extras = more ? (entry.extras || []) : [];
@@ -647,15 +667,41 @@
         const count = list.length ? list.length + (list.length === 1 ? ' video' : ' videos') : (state === 'none' ? 'none' : '');
         return `<div class="pk-group"><div class="pk-head"><b>${esc(label)}</b><span>${esc(count)}</span></div>${inner}</div>`;
       }).join('');
-      const extrasCount = g.picker ? g.picker.extrasCount : 0;
+      const shown = (g && g.order ? g.order : []).reduce((n, e) => n + (e.items || []).length + (more ? (e.extras || []).length : 0), 0);
+      /* Three states, never two. An empty list is only "No trailers" when the
+         source stated there are none; anything else says it is still looking,
+         and a read that failed says so and offers a way on. */
+      let inner = body;
+      if (!g) {
+        inner = `<div class="pk-state">${fail === 'no-match' ? 'No IMDb match for this title' : 'Could not read the trailer list'}</div>`;
+      } else if (!body) {
+        inner = complete ? '<div class="pk-state">No trailers</div>' : '<div class="pk-state looking">Still looking</div>';
+      }
+      /* A partial or failed read keeps its rows and says underneath that it is
+         not the whole list, with the two honest ways forward. */
+      const foot = (fail || !complete)
+        ? `<div class="pk-foot">${shown ? `<span class="pk-state${fail ? '' : ' looking'}">${fail ? 'The list could not be read' : 'Still looking'}</span>` : ''}` +
+          `<button class="pk-again" id="pk-again">Try again</button>` +
+          (fail ? '<button class="pk-again" id="pk-imdb">Open on IMDb</button>' : '') + '</div>'
+        : '';
+      const extrasCount = g && g.picker ? g.picker.extrasCount : 0;
       p.innerHTML = `<div class="pk-top"><span class="pk-title">Trailers</span>` +
         (extrasCount ? `<button class="pk-toggle${more ? ' on' : ''}" id="pk-more">${more ? 'Hide extras' : 'More'}</button>` : '') +
         `<button class="pk-x" id="pk-close" title="Close">${ICONS.close}</button></div>` +
-        `<div class="pk-body">${body || '<div class="pk-state">Nothing listed</div>'}</div>`;
+        `<div class="pk-body">${inner}</div>` + foot;
       const x = $('#pk-close', p);
       if (x) x.onclick = () => this.closePicker();
       const m = $('#pk-more', p);
       if (m) m.onclick = () => { this.pickerMore = !this.pickerMore; this.paintPicker(); };
+      const again = $('#pk-again', p);
+      if (again) again.onclick = () => this.openPicker();
+      const im = $('#pk-imdb', p);
+      if (im) im.onclick = () => {
+        const it = this.item || {};
+        const t = String(it.tconst || '');
+        API.openExternal(/^tt\d+$/.test(t) ? 'https://www.imdb.com/title/' + t + '/'
+          : 'https://www.imdb.com/find/?q=' + encodeURIComponent(it.name || ''));
+      };
       $$('.pk-row', p).forEach((b) => { b.onclick = () => this.playPick(b.getAttribute('data-vid')); });
     },
 
@@ -716,6 +762,10 @@
       if (!this.open) return;
       this.closePicker();
       this.picker = null;
+      this.pickerFail = null;
+      this.source = '';
+      this.sourceName = '';
+      try { const h = this.host(); if (h) h.dataset.source = ''; } catch (e) {}
       this.persist();
       clearInterval(this.saveTimer);
       if (this.cardTimer) { clearTimeout(this.cardTimer); this.cardTimer = null; }
@@ -939,4 +989,7 @@
   window.Preview = Preview;
 
   window.Player = P;
+  /* The player's own state, reachable from outside the app: the gate reads
+     App.player.source to tell a real trailer from the film's own preview. */
+  App.player = P;
 })();

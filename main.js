@@ -990,6 +990,18 @@ function nodesFromCache(entry) {
   return out;
 }
 
+/* A gallery with no videos in it is never written to the cache: the only thing
+   a remembered empty gallery can do is answer a later open with "No trailers"
+   before reading anything at all. */
+function saveGallery(showTconst, nodes, cursor, total, complete, stop) {
+  if (!Array.isArray(nodes) || !nodes.length) return false;
+  G.saveCache({ dir: galleryDir, tconst: showTconst, entry: {
+    pages: [pageOfNodes(nodes, total)], cursor: cursor || null, total: total == null ? null : total,
+    complete: complete === true, stop: stop || null, pagesFetched: 1
+  } });
+  return true;
+}
+
 /* One retry per show, well after the sheet is on screen. It only ever writes
    the cache; nothing is pushed into a picker that is already open. */
 function scheduleGalleryRetry(showTconst) {
@@ -1000,10 +1012,7 @@ function scheduleGalleryRetry(showTconst) {
       const hit = G.loadCache({ dir: galleryDir, tconst: showTconst });
       if (!hit.usable || hit.entry.complete) return;
       const w = await walkGallery(showTconst, { nodes: nodesFromCache(hit.entry), cursor: hit.cursor });
-      G.saveCache({ dir: galleryDir, tconst: showTconst, entry: {
-        pages: [pageOfNodes(w.nodes, w.total)], cursor: w.cursor, total: w.total,
-        complete: w.complete, stop: w.stop, pagesFetched: 1
-      } });
+      saveGallery(showTconst, w.nodes, w.cursor, w.total, w.complete, w.stop);
     } catch (e) { /* a retry that fails is not an error the viewer sees */ }
     finally { galleryRetry.delete(showTconst); }
   }, 20000);
@@ -1110,11 +1119,16 @@ ipcMain.handle('trailer:gallery', async (_e, req) => {
       const tp = imdb.cachedTitleProps(show);
       if (tp) extra.seasonCount = G.seasonCount(tp);
     }
-    G.saveCache({ dir: galleryDir, tconst: show, entry: {
-      pages: [pageOfNodes(nodes, info.total)], cursor: info.endCursor || null, total: info.total,
-      complete: false, stop: 'partial', pagesFetched: 1
-    } });
-    const first = galleryAnswer(show, nodes, false, 'partial', extra);
+    /* A page that lists as many videos as it says exist is the whole gallery:
+       asking for a walk on top of that is twelve seconds spent to learn nothing,
+       and a walk that then fails must never be able to call a finished list
+       partial. The page's own total travels with the answer for the same reason,
+       and a page that never came back says so instead of looking finished. */
+    const stated = info.total == null ? null : Number(info.total);
+    const reached = stated != null && nodes.length >= stated;
+    saveGallery(show, nodes, info.endCursor, info.total, reached, reached ? 'complete' : 'partial');
+    const first = galleryAnswer(show, nodes, reached, pp ? (reached ? 'complete' : 'partial') : 'no-page',
+      Object.assign({}, extra, { imdbTotal: info.total }));
     first.fromPage = !!pp;
     return first;
   }
@@ -1122,15 +1136,23 @@ ipcMain.handle('trailer:gallery', async (_e, req) => {
   /* Phase two: walk the rest from where the cache stopped, then answer again. */
   const hit = G.loadCache({ dir: galleryDir, tconst: show });
   const start = hit.usable ? { nodes: nodesFromCache(hit.entry), cursor: hit.cursor } : { nodes: [], cursor: null };
+  /* A walk can add pages to a gallery; it can never take one back. A gallery
+     that was already complete stays complete even when this walk runs out of
+     budget or fails outright, and a walk that did not state a total keeps the
+     one the cached entry carried. */
+  const wasComplete = hit.usable === true && hit.entry.complete === true;
   let w = null;
   try { w = await walkGallery(show, start); } catch (e) { w = null; }
-  if (!w) return Object.assign(galleryAnswer(show, start.nodes, false, 'error', extra), { cached: hit.usable === true, walkFailed: true });
-  G.saveCache({ dir: galleryDir, tconst: show, entry: {
-    pages: [pageOfNodes(w.nodes, w.total)], cursor: w.cursor, total: w.total,
-    complete: w.complete, stop: w.stop, pagesFetched: 1
-  } });
-  if (!w.complete) scheduleGalleryRetry(show);
-  return Object.assign(galleryAnswer(show, w.nodes, w.complete, w.stop, extra), {
+  if (!w) {
+    return Object.assign(galleryAnswer(show, start.nodes, wasComplete, wasComplete ? 'complete' : 'error', extra),
+      { cached: hit.usable === true, walkFailed: true });
+  }
+  const complete = wasComplete || w.complete;
+  const total = w.total != null ? w.total : (hit.usable ? hit.entry.total : null);
+  if (!wasComplete) saveGallery(show, w.nodes, w.cursor, w.total, complete, complete ? 'complete' : w.stop);
+  if (!complete) scheduleGalleryRetry(show);
+  return Object.assign(galleryAnswer(show, w.nodes, complete, complete ? 'complete' : w.stop,
+    Object.assign({}, extra, { imdbTotal: total })), {
     cached: hit.usable === true, walkedPages: w.nodes.length
   });
 });

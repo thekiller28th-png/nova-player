@@ -361,6 +361,44 @@ const GOT_PAGE = page([
     assert.strictEqual(partial.groups.seasons.filter((s) => s.state === 'none').length, 0);
   });
 
+  /* The three-state rule where it was broken: an empty read is not an empty
+     title. */
+  await ok('an empty first page is a read that answered nothing, not a finished walk', async () => {
+    const res = await paginate({ maxPages: 4, budgetMs: 60000, minSpacingMs: 0, sleep: async () => {},
+      fetchPage: async () => ({ edges: [], nextCursor: null, total: null }) });
+    assert.strictEqual(res.stop, 'empty');
+    assert.strictEqual(res.complete, false);
+    assert.strictEqual(res.nodes.length, 0);
+  });
+
+  await ok('an empty page the source states as zero is a finished walk', async () => {
+    const res = await paginate({ maxPages: 4, budgetMs: 60000, minSpacingMs: 0, sleep: async () => {},
+      fetchPage: async () => ({ edges: [], nextCursor: null, total: 0 }) });
+    assert.strictEqual(res.stop, 'complete');
+    assert.strictEqual(res.complete, true);
+  });
+
+  await ok('a gallery with no stated total is never complete', () => {
+    const empty = page([], null, null);
+    const r = buildGallery({ pages: [empty], showTconst: GOT, complete: false });
+    assert.strictEqual(r.totals.complete, false);
+    assert.strictEqual(r.order[0].state || 'unknown', 'unknown');
+    const unstated = buildGallery({ pages: [empty], showTconst: GOT });
+    assert.strictEqual(unstated.totals.complete, false);
+  });
+
+  await ok('a source that states zero videos is complete, and only then says none', () => {
+    const r = buildGallery({ pages: [page([], 0, null)], showTconst: GOT, complete: false });
+    assert.strictEqual(r.totals.complete, true);
+    assert.strictEqual(r.items.length, 0);
+  });
+
+  await ok('a cached gallery with no videos in it is a miss, even when it says complete', () => {
+    const r = cacheUsable({ tconst: 'tt1', pages: [page([], 0, null)], complete: true, fetchedAt: 1000 }, { tconst: 'tt1', now: 2000 });
+    assert.strictEqual(r.usable, false);
+    assert.strictEqual(r.reason, 'no-videos');
+  });
+
   console.log(passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })();

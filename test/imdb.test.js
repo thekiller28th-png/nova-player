@@ -252,6 +252,28 @@ function node(id, type, urls) {
     assert(r.rating == null && r.ratingVotes == null, 'a rating outlived the page');
   });
 
+  await ok('a missing year with two candidates is a miss, not the most popular one', async () => {
+    stub({ fetchJson: async () => ({ d: [
+      { id: 'tt1160419', l: 'Dune', y: 2021, qid: 'movie' },
+      { id: 'tt0087182', l: 'Dune', y: 1984, qid: 'movie' }
+    ] }), now: () => 1000 });
+    assert.strictEqual(await imdb.findTconst('Dune', 0), null);
+  });
+
+  await ok('a missing year with exactly one candidate is an answer', async () => {
+    stub({ fetchJson: async () => ({ d: [{ id: 'tt0087182', l: 'Dune', y: 1984, qid: 'movie' }] }), now: () => 1000 });
+    assert.strictEqual(await imdb.findTconst('Dune', 0), 'tt0087182');
+  });
+
+  await ok('the year separates a remake pair', async () => {
+    stub({ fetchJson: async () => ({ d: [
+      { id: 'tt1160419', l: 'Dune', y: 2021, qid: 'movie' },
+      { id: 'tt0087182', l: 'Dune', y: 1984, qid: 'movie' }
+    ] }), now: () => 1000 });
+    assert.strictEqual(await imdb.findTconst('Dune', 1984), 'tt0087182');
+    assert.strictEqual(await imdb.findTconst('Dune', 2021), 'tt1160419');
+  });
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })();

@@ -1013,4 +1013,8 @@
   if (window.Motion) Motion.watchBar(document.getElementById('views'));
   App.setView = setView;
   window.Nova = { boot, setView, resolvePlay };
+  /* The app object itself, for anything outside this file that has to read its
+     state: App.player.source says whether a real trailer or the film's own
+     preview is playing. */
+  window.App = App;
 })();
