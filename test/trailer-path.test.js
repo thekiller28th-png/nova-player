@@ -59,7 +59,11 @@ check('the home file does not know TrailerPlay exists', countIn(views, 'TrailerP
   countIn(views, 'TrailerPlay') + ' mentions');
 check('the home file never calls the viewer-act entry point', countIn(views, 'Trailer.play(') === 0,
   countIn(views, 'Trailer.play(') + ' calls');
-check('the billboard calls the inline player', countIn(views, 'Trailer.playInline(') === 1,
+/* The user asked for the opposite of what this check used to hold: the home
+   billboard shows a still, and a hero that starts playing the moment the app
+   opens reads as a video player rather than a billboard. So the billboard must
+   have NO route to a trailer any more. */
+check('the billboard is a still and has no route to a trailer', countIn(views, 'Trailer.playInline(') === 0,
   countIn(views, 'Trailer.playInline(') + ' calls');
 
 const inline = body(trailer, 'async playInline(host, item, opts)');

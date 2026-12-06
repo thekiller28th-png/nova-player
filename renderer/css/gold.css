@@ -754,3 +754,9 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
   .v15 .pl-controls .pl-btn.pri{width:28px;height:28px}
   .v15 .pl-controls .pl-btn.pri svg{width:14px;height:14px}
 }
+
+/* ---------- the billboard's still ----------
+   A poster standing in for the wide frame is drawn as itself: cover, cropped
+   from just above centre so the subject stays in frame, and sharp. It used to
+   be a blurred wash, which reads as an image that failed to load. */
+.v15 .hero-art img.portrait-fit{filter:none;object-position:50% 16%}

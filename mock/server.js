@@ -222,7 +222,9 @@ const server = http.createServer((req, res) => {
         const m = VOD.find(x => String(x.stream_id) === String(q.get('vod_id'))) || VOD[0];
         return json(res, {
           info: {
-            movie_image: m.stream_icon, backdrop_path: [m.stream_icon], plot: `${m.name} - a mock title served by the local test provider so playback can be verified end to end.`,
+            /* Film 101 carries a real wide backdrop so the billboard's landscape
+               case is measurable; every other film has only its poster. */
+            movie_image: m.stream_icon, backdrop_path: [String(m.stream_id) === '101' ? '/art/backdrop1.png' : m.stream_icon], plot: `${m.name} - a mock title served by the local test provider so playback can be verified end to end.`,
             cast: 'M. Okafor, L. Brandt, S. Reyes', director: 'Ana Vidal', genre: 'Drama', releasedate: '2024-05-01',
             duration: '01:30:00', rating: m.rating, tmdb_id: '', subtitles: [{ language: 'English', url: `/subs/en.srt` }]
           },

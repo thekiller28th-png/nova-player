@@ -397,7 +397,7 @@
     const hasBackdrop = !!(item.backdrop || (info && info.backdrop));
     /* The arch's matte is a real element: the approved hero clips the still
        inside a 2px rim, so the image sits in .matte, not straight in the frame. */
-    if (backdrop) art.innerHTML = `<div class="matte"><img src="${esc(backdrop)}" alt="" onerror="this.remove()"${hasBackdrop ? '' : ' class="ambient"'}></div>`;
+    if (backdrop) art.innerHTML = `<div class="matte"><img src="${esc(backdrop)}" alt="" onerror="this.remove()"${hasBackdrop ? '' : ' class="portrait-fit"'}></div>`;
     /* No wide art from the provider means the poster is standing in for one.
        Stretched across a 1900px hero a poster is what "blurry billboard" looks
        like, so it is used only as a soft wash underneath, and a real backdrop
@@ -408,7 +408,7 @@
        a real wide frame is fetched for the hero. */
     const demoteIfPortrait = (node) => {
       if (!node || !node.naturalWidth) return;
-      if (node.naturalHeight > node.naturalWidth * 1.05) { node.className = 'ambient'; node.dataset.portrait = '1'; }
+      if (node.naturalHeight > node.naturalWidth * 1.05) { node.className = 'portrait-fit'; node.dataset.portrait = '1'; }
     };
     const firstImg = art.querySelector('img');
     if (firstImg) {
@@ -641,22 +641,16 @@
       if (window.P && P.open) return;
       const tok = ++this.token;
       const art = $('.hero-art', this.hero) || this.hero;
-      const h = await Trailer.playInline(art, item, {
-        muted: !Trailer.unmuted(),
-        maxSeconds: 24,
-        onEnd: () => { if (tok === this.token) this.next(); },
-        onFail: () => {}
-      });
-      if (tok !== this.token) return;
-      if (h) {
-        art.classList.remove('kenburns');
-        this.showAudio();
-      } else {
-        // no trailer: the still keeps moving instead of playing anything
-        art.classList.remove('has-video');
-        art.classList.add('kenburns');
-        this.hideAudio();
-      }
+      /* The billboard is a still. It used to play the title's trailer here, so
+         the app opened on a video and the hero read as a player rather than a
+         billboard. The still is the title's own art, cropped by the stylesheet;
+         the featured titles still take turns on the clock the trailer used to
+         provide, so nothing else about the hero changes. */
+      art.classList.remove('has-video');
+      art.classList.add('kenburns');
+      this.hideAudio();
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => { if (tok === this.token) this.next(); }, 12000);
     },
     async next() {
       if (!this.hero || !this.items.length) return;
