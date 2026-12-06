@@ -320,7 +320,19 @@ function Hero-Check([string]$label, [int]$w, [int]$hgt) {
   elseif ($wash -gt 0 -and $orig.Count -gt 0) { $verdict = 'PASS: TMDB had no wide frame for this title, so the demoted wash is the intended fallback' }
   elseif ($wash -gt 0) { $verdict = 'FAIL: only a wash, and nothing shows TMDB was asked' }
   Say ("hero {0} verdict: sharp {1} of {2} drawn samples, soft {3}, ambient wash {4}; {5}" -f $label, $sharp, $real.Count, $soft, $wash, $verdict)
-  Shot ("hero_" + $label)
+  # The billboard froze after nine seconds on every launch in the build before
+  # this one, and a still picture is the whole symptom. Two captures a few
+  # seconds apart are compared. This is a line, not a gate: an identical pair is
+  # reported as what it is (nothing on the billboard moved in that window) and
+  # left to the parent to weigh.
+  Shot ("hero_" + $label + "_a")
+  Start-Sleep -Milliseconds 4000
+  Shot ("hero_" + $label + "_b")
+  $ha = @($script:shots | Where-Object { $_.name -eq ('hero_' + $label + '_a') })
+  $hb = @($script:shots | Where-Object { $_.name -eq ('hero_' + $label + '_b') })
+  if ($ha.Count -gt 0 -and $hb.Count -gt 0) {
+    Say ("hero {0} motion: two captures 4 s apart, md5 {1} and {2}; identical {3}; on this screen a still billboard is what a frozen hero looks like, so an identical pair is a fault here and not a legitimate repeat" -f $label, $ha[0].md5.Substring(0, 8), $hb[0].md5.Substring(0, 8), ($ha[0].md5 -eq $hb[0].md5))
+  }
 }
 
 function Hover-Preview {
