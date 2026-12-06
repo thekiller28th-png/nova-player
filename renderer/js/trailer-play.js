@@ -72,16 +72,6 @@
       return true;
     },
 
-    /* The IMDb number that came with this title's page read, or null. It is
-       the same load that produced the trailer, so a rating can never outlive a
-       trailer that failed: a challenged page gives neither. */
-    ratingFor(item) {
-      const r = this.last;
-      if (!r || !item || !this.lastItem) return null;
-      if (String(this.lastItem.id) !== String(item.id)) return null;
-      return typeof r.rating === 'number' ? r.rating : null;
-    },
-
     /* What the badge should say: a real trailer, a teaser, or the preview. */
     label() {
       const r = this.last;

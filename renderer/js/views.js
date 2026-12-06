@@ -249,7 +249,6 @@
     }
     $('#h-shelves', v).innerHTML = shelves.join('');
     paintRatings(v);
-    wireRatings();
     API.bootMark && API.bootMark('home-shelves');
     if (window.Motion) Motion.firstPaint(v);
     popPromise.then((html) => {
@@ -469,6 +468,8 @@
     if (hero) hero.dataset.heroId = String(item.id);
     if (changing) Motion.heroSwap(hero, () => paintHero(v, item, null));
     else paintHero(v, item, null);
+    /* Off the critical path: the number lands later and paints itself. */
+    requestHeroRating(item);
     if (item.kind !== 'movie') return;
     try {
       const info = await API.vodInfo(item.id);
@@ -478,17 +479,32 @@
     } catch (e) {}
   }
   /* ---------------- IMDb ratings ----------------
-     The featured block's number arrives with the billboard's own trailer
-     resolve, so it is written into the row the hero already has rather than
-     repainting the hero around it. The shelves ask the local index per title;
-     a title it cannot place keeps a blank caption, because a wrong number is
-     worse than none. */
-  let ratingsWired = false;
+     One source for the hero and the shelves. The hero's number is asked for by
+     title and written into the row the hero already has rather than repainting
+     the hero around it; the shelves ask once per shelf. A title that cannot be
+     placed keeps a blank caption, because a wrong number is worse than none. */
   /* The featured block's rating, per title, as it arrives: the billboard asks
      for one title's trailer and the hero may have moved on by the time the page
      read answers, so the number is kept against the title it belongs to and
      painted only onto the title the hero is actually showing. */
   const imdbKnown = new Map();
+
+  /* The hero's number, by title. Asked after the billboard is painted and never
+     awaited, so nothing about it can delay the shelves. */
+  async function requestHeroRating(item) {
+    if (!item || !window.API || typeof API.ratingsFeatured !== 'function') return;
+    let r = null;
+    try {
+      r = await API.ratingsFeatured({
+        tconst: item.tconst || item.imdbId || '',
+        name: item.name || '',
+        year: Number(item.year || item.released || 0) || 0
+      });
+    } catch (e) { return; }
+    if (!r || !r.ok || typeof r.rating !== 'number') return;
+    imdbKnown.set(String(item.id), r.rating);
+    paintHeroRating(document.querySelector('#view-home .hero'));
+  }
 
   function paintHeroRating(hero) {
     if (!hero) return;
@@ -511,39 +527,38 @@
   async function paintRatings(root) {
     const host = root || document.querySelector('#view-home');
     if (!host || !window.API || typeof API.ratingsLookupMany !== 'function') return;
-    const cards = [].slice.call(host.querySelectorAll('.poster[data-rt-name]'))
-      .filter((c) => !c.dataset.rtDone).slice(0, 300);
-    if (!cards.length) return;
-    const items = cards.map((c) => ({
-      tconst: c.getAttribute('data-rt-tconst') || '',
-      name: c.getAttribute('data-rt-name') || '',
-      year: Number(c.getAttribute('data-rt-year')) || 0
-    }));
-    cards.forEach((c) => { c.dataset.rtDone = '1'; });
-    let out = [];
-    try { out = await API.ratingsLookupMany(items) || []; } catch (e) { return; }
-    out.forEach((r, i) => {
-      if (!r || !r.ok || typeof r.rating !== 'number') return;
-      const cap = cards[i] && cards[i].querySelector('.poster-cap span');
-      if (!cap || cap.querySelector('.imdb')) return;
-      const chip = document.createElement('em');
-      chip.className = 'imdb';
-      chip.textContent = 'IMDb ' + r.rating.toFixed(1);
-      if (cap.textContent.trim()) cap.appendChild(document.createTextNode(' · '));
-      cap.appendChild(chip);
-    });
-  }
-
-  /* One repaint when the index reports itself ready, and only one. */
-  function wireRatings() {
-    if (ratingsWired || !window.API || typeof API.onRatingsReady !== 'function') return;
-    ratingsWired = true;
-    API.onRatingsReady(() => {
-      const host = document.querySelector('#view-home');
-      if (!host) return;
-      [].slice.call(host.querySelectorAll('.poster[data-rt-done]')).forEach((c) => { delete c.dataset.rtDone; });
-      paintRatings(host);
-    });
+    /* One batch per shelf, in document order, so the first shelf paints while
+       the ones below it are still being asked about. A card already answered
+       is skipped, which is what makes the late Top 10 shelf cost nothing for
+       the cards the first pass covered. */
+    const groups = new Map();
+    [].slice.call(host.querySelectorAll('.poster[data-rt-name]'))
+      .filter((c) => !c.dataset.rtDone).slice(0, 300)
+      .forEach((c) => {
+        const key = c.closest('.shelf') || host;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(c);
+      });
+    for (const cards of groups.values()) {
+      const items = cards.map((c) => ({
+        tconst: c.getAttribute('data-rt-tconst') || '',
+        name: c.getAttribute('data-rt-name') || '',
+        year: Number(c.getAttribute('data-rt-year')) || 0
+      }));
+      cards.forEach((c) => { c.dataset.rtDone = '1'; });
+      let out = [];
+      try { out = await API.ratingsLookupMany(items) || []; } catch (e) { continue; }
+      out.forEach((r, i) => {
+        if (!r || !r.ok || typeof r.rating !== 'number') return;
+        const cap = cards[i] && cards[i].querySelector('.poster-cap span');
+        if (!cap || cap.querySelector('.imdb')) return;
+        const chip = document.createElement('em');
+        chip.className = 'imdb';
+        chip.textContent = 'IMDb ' + r.rating.toFixed(1);
+        if (cap.textContent.trim()) cap.appendChild(document.createTextNode(' · '));
+        cap.appendChild(chip);
+      });
+    }
   }
 
   /* ---------------- billboard ---------------- */
@@ -625,12 +640,6 @@
         onEnd: () => { if (tok === this.token) this.next(); },
         onFail: () => {}
       });
-      /* The rating rode on the same page read as that trailer: a challenged
-         page yields neither. It is recorded before the rotation guard, because
-         the answer belongs to the title that was asked about, not to whatever
-         the hero is showing by now. */
-      const imdb = (window.TrailerPlay && TrailerPlay.ratingFor) ? TrailerPlay.ratingFor(item) : null;
-      if (imdb != null) { imdbKnown.set(String(item.id), imdb); paintHeroRating(this.hero); }
       if (tok !== this.token) return;
       if (h) {
         art.classList.remove('kenburns');

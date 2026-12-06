@@ -227,20 +227,22 @@ function node(id, type, urls) {
     assert(lines.some((l) => /tconst=tt1375666/.test(l)), 'did not name the title: ' + lines.join(' | '));
   });
 
-  console.log('ratings ride along');
+  console.log('ratings stay out of the page read');
 
-  /* The featured block's number is the page's own JSON-LD aggregateRating,
-     read from the same response that carries the trailer. */
+  /* The trailer read yields a trailer and nothing else. Ratings come from the
+     ratings module, which asks IMDb directly, so there is exactly one source
+     for a number and a page that changes shape cannot change it. This page
+     states a rating on purpose: it must not leak into the resolve result. */
   const RATED = '<!doctype html><html><head><script type="application/ld+json">'
     + JSON.stringify({ '@type': 'Movie', aggregateRating: { '@type': 'AggregateRating', ratingValue: 8.8, ratingCount: 2472341, bestRating: 10 } })
     + '</script></head><body><script id="__NEXT_DATA__" type="application/json">' + JSON.stringify(payload) + '</script></body></html>';
 
-  await ok('the same page read that yields the trailer yields the rating', async () => {
+  await ok('a page that states a rating yields the trailer and no rating of its own', async () => {
     stub({ fetchText: async () => RATED, now: () => 1000 });
     const r = await imdb.resolve({ tconst: 'tt1375666' });
     assert(r.ok, JSON.stringify(r));
-    assert.strictEqual(r.rating, 8.8);
-    assert.strictEqual(r.ratingVotes, 2472341);
+    assert.strictEqual(r.rating, undefined);
+    assert.strictEqual(r.ratingVotes, undefined);
   });
 
   await ok('a challenged page yields no trailer and no rating together', async () => {

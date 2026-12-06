@@ -11,7 +11,8 @@ const { Epg } = require('./lib/epg');
 const { Catalog } = require('./lib/catalog');
 const tmdb = require('./lib/tmdb');
 const imdb = require('./lib/imdb');
-const { Ratings } = require('./lib/ratings.js');
+const imdbRating = require('./lib/imdb-rating-gql.js');
+const shelf = require('./lib/ratings-shelf');
 
 /* IMDb answers 202 with a ~2KB challenge page to a plain GET from some
    networks. A real Chromium reads the same payload, so when the fast path is
@@ -179,7 +180,6 @@ let store = null;
 let epg = null;
 let catalog = null;
 let popularSvc = null;
-let ratingsSvc = null;
 let session = null;
 let syncState = { running: false, phase: 'idle', section: null, count: 0, total: 0, error: null };
 const TEST = process.env.NOVA_TEST === '1';
@@ -296,24 +296,11 @@ app.whenReady().then(() => {
     }
   });
   popularSvc.startTimer();
-  /* IMDb ratings for the shelves. The index ships with the installer, so a
-     launch opens two files and reads a sparse offset table; a cold app is
-     reported as cold rather than starting a 767 MB download of its own. A
-     present index that has aged out refreshes quietly in the background and
-     tells the shelves once when it is done. */
-  ratingsSvc = new Ratings({
-    dir: path.join(app.getPath('userData'), 'imdb-ratings'),
-    log: (e) => console.log(JSON.stringify(e))
-  });
-  if (ratingsSvc.loadIndex()) {
-    ratingsSvc.refresh().then((r) => {
-      if (r && r.ok && !r.skipped) {
-        for (const w of BrowserWindow.getAllWindows()) {
-          try { w.webContents.send('ratings:ready', ratingsSvc.status()); } catch (e) {}
-        }
-      }
-    });
-  }
+  /* IMDb ratings. No index ships and nothing is downloaded in bulk: a shelf is
+     one GraphQL call, a title the provider only names is resolved through IMDb's
+     own suggestion endpoint first, and the answers are cached for 30 days with
+     stale-while-revalidate in userData. */
+  imdbRating.configure({ dir: path.join(app.getPath('userData'), 'imdb-ratings') });
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
@@ -828,17 +815,15 @@ ipcMain.handle('trailer:test', async () => {
   catch (e) { return { ok: false, error: e.message || 'The key was refused.' }; }
 });
 /* ---------------- IMDb ratings ----------------
-   The featured block's number does not come from here: it rides on the IMDb
-   page read that produced the trailer (lib/imdb.js). These handlers serve the
-   local index, which is what the shelves use. A title the index cannot place
-   answers ok:false and the card shows nothing: blank rather than wrong. */
-const COLD = { ok: false, reason: 'cold', source: 'imdb' };
-ipcMain.handle('ratings:status', () => (ratingsSvc ? ratingsSvc.status() : {
-  state: 'cold', source: 'imdb', ready: false, titles: 0, keys: 0, builtAt: null, stale: true, error: null
-}));
-ipcMain.handle('ratings:lookup', (_e, item) => (ratingsSvc ? ratingsSvc.lookup(item) : COLD));
-ipcMain.handle('ratings:lookup-many', (_e, items) => (Array.isArray(items) ? items : [])
-  .map((i) => (ratingsSvc ? ratingsSvc.lookup(i) : COLD)));
+   One source for the featured block and the shelves: the GraphQL endpoint the
+   trailer gallery already talks to, which answers a whole shelf in one request.
+   The hero asks by title, the shelves ask by the batch. A title that cannot be
+   placed answers ok:false and draws nothing: blank rather than wrong. */
+const NO_RATING = { ok: false, reason: 'no-rating', source: 'imdb' };
+ipcMain.handle('ratings:status', () => ({ state: 'live', source: 'imdb', ready: true, cache: imdbRating.CACHE_FILE }));
+ipcMain.handle('ratings:lookup', (_e, item) => imdbRating.ratingForItem(item));
+ipcMain.handle('ratings:lookup-many', (_e, items) => shelf.forShelf(items));
+ipcMain.handle('ratings:featured', (_e, item) => imdbRating.ratingForItem(item));
 
 /* ---------------- connection diagnostics ----------------
    The four calls the sync makes, run one at a time and reported in a form a

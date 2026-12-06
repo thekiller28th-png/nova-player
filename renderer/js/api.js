@@ -236,13 +236,12 @@
        process owns its own cache and its own Expires. */
     trailerResolve: (item) => nova.trailerResolve(item),
     trailerResolveRefresh: (item) => nova.trailerResolveRefresh(item),
-    /* IMDb ratings from the local index. Not cached here: the main process
-       answers from a sparse offset table, and the answer changes once the
-       index is built. */
+    /* IMDb ratings, asked of the main process and not cached here: it owns the
+       30-day cache and answers a whole shelf in one call. */
     ratingsStatus: () => nova.ratings.status(),
     ratingsLookup: (item) => nova.ratings.lookup(item),
     ratingsLookupMany: (items) => nova.ratings.lookupMany(items),
-    onRatingsReady: (cb) => nova.ratings.onReady(cb),
+    ratingsFeatured: (item) => nova.ratings.featured(item),
     subtitles: (url) => nova.subs(url),
 
     // ---- library
