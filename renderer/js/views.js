@@ -214,15 +214,14 @@
         const films = pool.filter((x) => x && x.kind !== 'series');
         const shows = pool.filter((x) => x && x.kind === 'series');
         const out = [];
-        if (films.length) out.push(top10Shelf(films.slice(0, 10), { label: 'Top 10 films', sub: 'Ranked by popularity' }));
-        if (shows.length) out.push(top10Shelf(shows.slice(0, 10), { label: 'Top 10 series', sub: 'Ranked by popularity' }));
-        else {
-          /* The popularity row is matched against film releases, so it carries
-             no series. Rank the series he actually has instead of leaving him
-             with one row where he asked for two. */
-          const pool2 = (series && series.length ? series : []).slice().sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0));
-          if (pool2.length >= 4) out.push(top10Shelf(pool2.slice(0, 10), { label: 'Top 10 series', sub: 'Ranked by rating' }));
-        }
+        /* Ten cards or the row does not deserve the name. The popularity match
+           decides the order; his own catalogue fills whatever it did not match,
+           because his provider's series names will not match TMDB's either and
+           a one-card row is worse than the row he complained about. */
+        const filmRow = top10Fill(films, vod);
+        const showRow = top10Fill(shows, series);
+        if (filmRow.length) out.push(top10Shelf(filmRow, { label: 'Top 10 films', sub: top10Sub(films.length) }));
+        if (showRow.length) out.push(top10Shelf(showRow, { label: 'Top 10 series', sub: top10Sub(shows.length) }));
         if (out.length) return out.join('');
         /* One pool only: say what the single row actually is rather than
            printing the same list twice under two headings. */
@@ -359,7 +358,14 @@
     }
     if ((!hasBackdrop || (firstImg && firstImg.dataset.portrait === '1')) && backdrop && window.API && API.tmdbBackdrop) {
       const wantId = String(item.id);
-      API.tmdbBackdrop({ kind: item.kind, name: item.name, released: item.released || item.added })
+      /* Only a real release date goes out with this. A catalogue row's `added`
+         is the date the panel ingested the file, not the film's release, and
+         asking TMDB for a film from that year matched nothing and left the hero
+         on its wash. With no release date the lookup is by name, which is how
+         lib/related.js resolves a title too. */
+      const rel = String(item.released || '');
+      const relYear = /^\d{4}/.test(rel) ? rel.slice(0, 4) : '';
+      API.tmdbBackdrop({ kind: item.kind, name: item.name, released: relYear })
         .then((wide) => {
           if (!wide) return;
           const now = $('.hero-art', v);
@@ -551,6 +557,21 @@
     if (!cards) return '';
     return `<section class="shelf"><div class="shelf-head"><h2>Continue watching</h2><span class="more">${esc(App.user ? App.user.username : '')}</span></div><div class="row">${cards}</div></section>`;
   }
+  /* A Top 10 row is ten cards whenever the catalogue has ten of that kind.
+     lib/more.js owns the fill so the rule is unit tested. */
+  function top10Fill(matched, pool) {
+    if (window.More && More.fillRow) return More.fillRow(matched, pool, 10);
+    return (matched || []).slice(0, 10);
+  }
+
+  /* What the row is actually ranked by, said honestly: popularity only when the
+     popularity match filled the row by itself. */
+  function top10Sub(matchedCount) {
+    if (matchedCount >= 10) return 'Ranked by popularity';
+    if (!matchedCount) return 'Ranked by rating';
+    return 'Popular, then top rated';
+  }
+
   function top10Shelf(items, meta) {
     const m = meta || {};
     const label = m.label || 'Top 10 on your server';

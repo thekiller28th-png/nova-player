@@ -158,6 +158,30 @@ check('the index is reused while the catalogue is unchanged', again === index);
 const grown = More.buildIndex({ vod: CAT.vod.concat([{ kind: 'movie', id: 'z', name: 'New' }]), series: CAT.series }, index);
 check('the index rebuilds when the catalogue changes', grown !== index && grown.rows.length === index.rows.length + 1);
 
+/* --------------------------------------------------------------- top 10 -- */
+
+/* "A row always has ten cards when the catalogue has ten of that kind,
+   whatever TMDB returns." The popularity match decides the order; the fill
+   comes from his own catalogue. */
+const shelf = FILMS.slice(0, 14);
+const junk = [];
+for (let i = 0; i < 12; i++) junk.push({ id: 900 + i, kind: 'movie', title: 'Not In This Catalogue ' + i, names: ['Not In This Catalogue ' + i], year: 1999 });
+
+const filledNone = More.fillRow([], shelf, 10);
+const filledOne = More.fillRow([shelf[3]], shelf, 10);
+const filledJunk = More.fillRow(More.matchEntries(junk, index, { kind: 'movie', limit: 10 }), shelf, 10);
+
+check('ten cards when the popularity match found nothing', filledNone.length === 10, filledNone.length);
+check('ten cards when it found one', filledOne.length === 10, filledOne.length);
+check('ten cards when TMDB returned only titles he does not have', filledJunk.length === 10, filledJunk.length);
+check('the matched card keeps the front of the row', filledOne[0] === shelf[3]);
+check('a filled row never repeats a title',
+  new Set(More.fillRow([shelf[0], shelf[0], shelf[1]], shelf, 10).map((m) => m.id)).size === 10);
+check('a catalogue with four of that kind gives four cards, not ten',
+  More.fillRow([], shelf.slice(0, 4), 10).length === 4);
+check('the fill is ordered by rating',
+  More.fillRow([], [{ kind: 'movie', id: 'a', name: 'Low Rated', rating: 3 }, { kind: 'movie', id: 'b', name: 'High Rated', rating: 9 }], 10)[0].id === 'b');
+
 /* --------------------------------------------------------------- report -- */
 
 for (const c of checks) {
