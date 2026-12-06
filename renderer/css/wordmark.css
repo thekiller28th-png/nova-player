@@ -1,0 +1,35 @@
+/* ===== CINEMA wordmark - Playfair Display italic =====
+   Bundle PlayfairDisplay-italic-400-700-latin.woff2 next to this file.
+   Load this AFTER the app's own .brand rule. ===== */
+
+@font-face{
+  font-family:'Cinema Serif';
+  src:url('PlayfairDisplay-italic-400-700-latin.woff2') format('woff2');
+  font-style:italic;
+  font-weight:400;
+  font-display:block;
+}
+
+.topbar .brand{
+  font-family:'Cinema Serif','Playfair Display',Georgia,'Times New Roman',serif;
+  font-style:italic;
+  font-weight:400;
+  letter-spacing:.18em;
+  color:#FFF6E9;
+  white-space:nowrap;
+  flex:0 0 auto;
+}
+
+/* the app keeps the word itself in a .brand-word span at 19px Inter, so the
+   mark inherits from .brand instead of carrying its own type */
+.topbar .brand .brand-word{ font:inherit; letter-spacing:inherit; color:inherit; }
+
+/* 1920 window: renders 149.38 wide */
+@media (min-width:1280px){
+  .topbar .brand{ font-size:34px; }
+}
+
+/* 1000 window: renders 89.02 wide, exactly the width the Inter wordmark already used */
+@media (max-width:1279px){
+  .topbar .brand{ font-size:20.25px; }
+}
