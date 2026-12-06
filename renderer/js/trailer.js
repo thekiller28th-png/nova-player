@@ -358,24 +358,19 @@
          nothing to show and closes instead of sitting behind the player. */
       if (h && h.source === 'imdb') { this.closeModal(); return; }
       if (h && h.source === 'preview') {
-        /* The embed cannot play here. Use the film itself, a third of the way
-           in, and say Preview rather than pretend it is a trailer. */
-        if (kindEl) kindEl.textContent = 'Preview';
+        /* A trailer exists, the embed will not play it here. The film itself is
+           not a trailer, so the sheet says what happened and offers the one
+           route that works instead of playing the title from a random point. */
         this._browserFallback(wrap, h.trailerKey);
-        const ph = await this.stagePreview(stage, item);
-        if (ph) { this.current = ph; this.modal.handle = ph; return; }
-        if (kindEl) kindEl.textContent = 'Preview';
+        if (kindEl) kindEl.textContent = 'Trailer unavailable';
         stage.innerHTML = '<div class="tm-empty">This trailer cannot play inside the app.</div>';
         return;
       }
       if (!h) {
-        /* Nothing to stream as a trailer. Play the title itself, say it is a
-           preview, and say why: a sheet that closes in the same second reads as
-           a broken button, and that is what he had. */
+        /* Pressing Trailer either plays a trailer or says there is none. The
+           title's own stream is never a stand-in for a trailer, even labelled:
+           he pressed Trailer and got the film, which reads as a broken promise. */
         console.info('[trailer] no trailer for', item.name || item.id);
-        if (kindEl) kindEl.textContent = 'Preview \u00b7 no trailer found';
-        const ph = await this.stagePreview(stage, item);
-        if (ph) { this.current = ph; this.modal.handle = ph; return; }
         if (kindEl) kindEl.textContent = 'No trailer';
         stage.innerHTML = '<div class="tm-empty">No trailer for this title.</div>';
       }
@@ -402,54 +397,6 @@
       bar.appendChild(b);
     },
 
-    /* A mid-film moment in the modal, using the same attach/seek path the card
-       preview uses so there is one implementation of "play from inside". */
-    async stagePreview(host, item) {
-      if (!host || !item) return null;
-      const v = document.createElement('video');
-      v.className = 'preview-video on';
-      v.playsInline = true; v.preload = 'auto'; v.controls = true;
-      v.muted = true;
-      host.appendChild(v);
-      const handle = { host, item, node: v, video: v, hls: null, mpeg: null, timer: null, source: 'preview' };
-      let url = null;
-      try {
-        const kind = item.kind === 'live' ? 'live' : item.kind === 'series' ? 'series' : 'movie';
-        const ext = item.kind === 'live' ? (App.settings.streamFormat === 'ts' ? 'ts' : 'm3u8') : (item.ext || 'mp4');
-        url = await API.streamUrl(kind, item.id, ext);
-      } catch (e) { url = null; }
-      if (!url) { try { v.remove(); } catch (e) {} return null; }
-      /* Self-contained on purpose: the card preview owns Preview.active and
-         calls Preview.stop() when a card is left, which would tear this
-         element out of the modal mid-film. */
-      const seekIn = () => {
-        if (isFinite(v.duration) && v.duration > 12) { try { v.currentTime = Math.round(v.duration / 3); } catch (e) {} }
-      };
-      v.addEventListener('loadedmetadata', seekIn, { once: true });
-      v.addEventListener('playing', () => {
-        v.classList.add('on');
-        /* The stage's black scrim keeps the player hidden until it is really
-           playing. A preview is playing, so drop it. */
-        try { host.classList.add('has-video'); } catch (e) {}
-        try { v.muted = false; } catch (e) {}
-      }, { once: true });
-      try {
-        if (/\.m3u8(\?|$)/i.test(url) && window.Hls && window.Hls.isSupported()) {
-          const hls = new window.Hls({ enableWorker: true, maxBufferLength: 8, manifestLoadingTimeOut: 8000 });
-          handle.hls = hls;
-          hls.on(window.Hls.Events.ERROR, (_e, d) => { if (d && d.fatal) window.__spDbg = 'hls: ' + d.type + '/' + d.details; });
-          hls.loadSource(url); hls.attachMedia(v);
-        } else if (/\.ts(\?|$)/i.test(url) && window.mpegts && window.mpegts.isSupported()) {
-          const mp = window.mpegts.createPlayer({ type: 'mpegts', isLive: item.kind === 'live', url }, { enableWorker: true, lazyLoad: false });
-          handle.mpeg = mp; mp.attachMediaElement(v); mp.load();
-        } else {
-          v.src = url;
-        }
-        const pr = v.play(); if (pr && pr.catch) pr.catch(() => {});
-      } catch (e) { try { v.remove(); } catch (_) {} return null; }
-      return handle;
-    },
-
     closeModal() {
       const m = this.modal;
       if (!m) return;
@@ -468,8 +415,16 @@
     if (!host || !item) return null;
     const handle = { host, item, node: null, player: null, video: null, hls: null, mpeg: null, timer: null };
     let found = null;
+    /* The lookup is the one step here with no deadline of its own: a slow TMDB
+       or IMDb answer used to leave the hover panel on a still frame for as long
+       as it took, with no clip behind it. Bound it, and let the caller fall
+       through to the clip. A late answer is still cached for next time. */
+    const lookupMs = Number(o.lookupTimeout) > 0 ? Number(o.lookupTimeout) : 6000;
     try {
-      const r = await API.trailerFind({ kind: item.kind, id: item.id, name: item.name, released: item.released, added: item.added });
+      const r = await Promise.race([
+        API.trailerFind({ kind: item.kind, id: item.id, name: item.name, released: item.released, added: item.added }),
+        new Promise((res) => setTimeout(() => res(null), lookupMs))
+      ]);
       if (r && r.trailer && r.trailer.key) found = r.trailer;
     } catch (e) {}
     if (!found) return null;

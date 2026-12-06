@@ -501,10 +501,12 @@ button{background:none;border:0;cursor:pointer}
   opacity:0;transform:scale(.955);transform-origin:top left;pointer-events:none;
   transition:opacity .15s ease,transform .15s ease}
 .ph.on{opacity:1;transform:none}
-/* The panel is a view of the card, not a surface of its own: it must never eat
-   the click that opens the title underneath it. Only the round buttons take
-   pointer events; everywhere else the click falls through to the card. */
-.ph,.ph.on{pointer-events:none}
+/* The panel is a view of the card, not a surface of its own: it never takes the
+   pointer, so crossing from the poster onto it can never close it and a hover
+   on a neighbouring poster still switches the panel to that poster. A press
+   inside the panel is caught by its rect in the click handler and opens the
+   title the panel is showing. */
+.ph{pointer-events:none}
 .ph .ph-btn{pointer-events:auto}
 .ph-art{position:relative;height:190px;background:#0b0f14;overflow:hidden}
 /* The backdrop is the wide artwork the provider sends; it is the only thing
@@ -532,6 +534,9 @@ button{background:none;border:0;cursor:pointer}
   border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.06);color:#fff;transition:background .12s,border-color .12s}
 .ph-btn svg{width:16px;height:16px}
 .ph-btn:hover{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.5)}
+/* With nothing playing there is nothing to mute. The control says so by being
+   disabled instead of being a press that quietly does nothing. */
+.ph-btn.off{opacity:.34;pointer-events:none}
 .ph-btn.on{background:rgba(255,255,255,.9);border-color:transparent;color:#0b0b0b}
 .ph-play{background:#fff;border-color:transparent;color:#0b0b0b}
 .ph-play svg{width:18px;height:18px}

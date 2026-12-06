@@ -391,6 +391,21 @@
 
   /* ------- global wiring ------- */
   document.addEventListener('click', async (e) => {
+    /* The panel is a view of the poster it grew from: a press anywhere on it
+       opens that title, never whichever poster happens to be underneath. The
+       panel keeps pointer-events:none so it can never block the row, so the
+       press is caught here by the panel's own rect. */
+    const hc = window.HoverCard;
+    if (hc && hc.el && hc.el.classList.contains('on') && hc.item && !(e.target.closest && e.target.closest('[data-ph]'))) {
+      const pr = hc.el.getBoundingClientRect();
+      if (e.clientX >= pr.left && e.clientX <= pr.right && e.clientY >= pr.top && e.clientY <= pr.bottom) {
+        const it = hc.item;
+        hc.hide();
+        if (window.Preview) Preview.stop();
+        Views.Detail.open(it.kind || 'movie', it.id);
+        return;
+      }
+    }
     const winBtn = e.target.closest('[data-win]');
     if (winBtn) { window.nova.win(winBtn.dataset.win); return; }
 
@@ -535,8 +550,10 @@
         <div class="ph-genres"></div>
         <div class="ph-still"></div>`;
       document.body.appendChild(el);
-      el.addEventListener('mouseenter', () => clearTimeout(this.hideT));
-      el.addEventListener('mouseleave', () => this.hide());
+      el.addEventListener('mouseenter', () => this.stay());
+      /* Crossing from the panel back onto its poster is still the same hover,
+         so leaving the panel starts the same grace rather than closing it. */
+      el.addEventListener('mouseleave', () => this.leave());
       el.addEventListener('click', (e) => this.click(e));
       this.el = el;
       return el;
@@ -577,11 +594,13 @@
 
     show(card, item) {
       const el = this.ensure();
+      /* A panel that is being swapped to another poster is not leaving: cancel
+         any close that the move between two cards started. */
+      this.stay();
       this.card = card;
       this.item = item;
       const r = card.getBoundingClientRect();
-      const width = 338;
-      const left = Math.max(12, Math.min(r.left - 10, window.innerWidth - width - 12));
+      /* Where the panel goes is derived from this poster's rect, in place(). */
       /* The card's image is lazy: at the moment the panel opens it may have a
          data-src and no src yet, which used to leave the art area empty for the
          whole hover. Read what is there now, fall back to the title's own art
@@ -657,12 +676,13 @@
       const on = App.isFav(item);
       fav.innerHTML = on ? ICONS.check : ICONS.plus;
       fav.classList.toggle('on', on);
-      el.style.left = left + 'px';
-      /* The panel never leaves the window. It sits level with the card when
-         there is room below it, flips above the card when there is not, and is
-         then clamped to the viewport, because a panel whose last control row
-         falls off the bottom edge is a panel with no controls. */
+      /* The panel is this poster expanded, so its rect is derived from the
+         poster's: it shares the poster's leading edge and its top edge, and
+         only slides on an axis when sharing that edge would take it out of the
+         window, in which case it shares the far edge instead. */
       this.place(el, r);
+      el.style.visibility = '';
+      clearTimeout(this.visT);
       el.classList.add('on');
       /* The content can settle after the first measure (an image, the genre
          line): measure again on the next frame and re-clamp. */
@@ -684,6 +704,7 @@
     place(el, r) {
       const margin = 12;
       const ph = el.offsetHeight || 381;
+      const width = el.offsetWidth || 338;
       /* The clamp boundary is the space under the top bar, not the window edge:
          a panel clamped to y=0 draws over the nav and the search field, which
          reads as a floating fragment rather than a panel attached to a card. */
@@ -691,18 +712,25 @@
       const barBottom = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
       const floor = Math.max(margin, Math.round(barBottom) + margin);
       const ceil = window.innerHeight - ph - margin;
-      const belowRoom = window.innerHeight - (r.top - 6) - margin;
-      let top;
-      if (belowRoom >= ph) top = r.top - 6;
-      else top = r.top + r.height - ph + 6;                 /* flip above the card */
-      top = Math.min(top, ceil);
-      top = Math.max(floor, top);
-      if (ceil < floor) top = floor;                        /* taller than the band: keep the header clear */
-      const width = el.offsetWidth || 338;
-      const left = Math.max(margin, Math.min(r.left - 10, window.innerWidth - width - margin));
-      el.style.left = Math.round(left) + 'px';
-      el.style.top = Math.round(top) + 'px';
-      el.classList.toggle('above', top < r.top - 6);
+      /* Leading edge first: the poster's own left edge. When the panel would
+         leave the window it shares the poster's right edge instead, so it is
+         never parked at an offset that lines up with nothing. */
+      let left = Math.round(r.left);
+      let hSide = 'left';
+      if (left + width > window.innerWidth - margin) { left = Math.round(r.right - width); hSide = 'right'; }
+      left = Math.max(margin, Math.min(left, window.innerWidth - width - margin));
+      /* Top edge when the panel fits below the poster, its bottom edge when it
+         has to grow upwards out of the poster. */
+      let top = Math.round(r.top);
+      let vSide = 'top';
+      if (top + ph > window.innerHeight - margin) { top = Math.round(r.bottom - ph); vSide = 'bottom'; }
+      if (ceil < floor) { top = floor; vSide = 'top'; }      /* taller than the band: keep the header clear */
+      top = Math.max(floor, Math.min(top, ceil));
+      el.style.left = left + 'px';
+      el.style.top = top + 'px';
+      /* The panel grows out of the corner it shares with the poster. */
+      el.style.transformOrigin = vSide + ' ' + hSide;
+      el.classList.toggle('above', top < Math.round(r.top));
     },
 
     /* The badge says what is actually happening: a muted preview when one is
@@ -717,15 +745,66 @@
          from inside the title. Nothing running means the still frame. */
       if (t) t.textContent = live ? (a.mode === 'trailer' ? (/teaser/.test(a.tier || '') ? 'Teaser' : 'Trailer') : 'Preview') : 'Still frame';
       this.el.classList.toggle('playing', live);
+      /* The speaker follows what is actually running, on every tick, so it can
+         never show sound-on while the thing playing is muted. */
+      this.syncMute();
+    },
+
+    /* The button tells the truth about the preview that owns the sound. A
+       trailer answers through its own player, a clip through its media element;
+       with nothing playing there is nothing to mute, so the control is disabled
+       rather than left as a press that does nothing. */
+    syncMute() {
+      const b = this.el && this.el.querySelector('[data-ph="mute"]');
+      if (!b) return;
+      const a = window.Preview && Preview.active;
+      const p = a && a.handle && a.handle.player;
+      const v = a && a.video;
+      let state = null;
+      if (p && typeof p.isMuted === 'function') {
+        let vol = 1;
+        try { vol = (p.getVolume() || 0) / 100; } catch (e) {}
+        try { state = { muted: p.isMuted(), volume: vol }; } catch (e) { state = null; }
+      } else if (v) {
+        state = { muted: v.muted, volume: v.volume };
+      }
+      b.innerHTML = state ? VolIcon(state) : ICONS.mute;
+      b.disabled = !state;
+      b.classList.toggle('off', !state);
+      b.title = !state ? 'Nothing playing to unmute' : (state.muted || state.volume === 0 ? 'Unmute the preview' : 'Mute the preview');
+    },
+
+    /* Staying is the default while the pointer is on the poster or on the
+       panel; leaving starts a short grace, and coming back cancels it. */
+    stay() {
+      if (this.hideT) { clearTimeout(this.hideT); this.hideT = null; }
+    },
+    leave() {
+      if (this.hideT || !this.el || !this.el.classList.contains('on')) return;
+      this.hideT = setTimeout(() => {
+        this.hideT = null;
+        this.hide();
+        if (window.Preview) Preview.stop();
+      }, 300);
     },
 
     hide() {
       clearTimeout(this.hideT);
+      this.hideT = null;
       clearInterval(this.badgeT);
       this.badgeT = null;
       if (this._artCleanup) { this._artCleanup(); this._artCleanup = null; }
       this.card = null;
-      if (this.el) this.el.classList.remove('on');
+      if (this.el) {
+        const el = this.el;
+        el.classList.remove('on');
+        /* Opacity 0 is not hidden: a panel left at opacity 0 kept its buttons
+           over the page at the place it had been, and a press there went
+           nowhere. Take it out of hit-testing once the fade is done. */
+        clearTimeout(this.visT);
+        this.visT = setTimeout(() => { if (!el.classList.contains('on')) el.style.visibility = 'hidden'; }, 200);
+      }
+      hoverEl = null;
       /* The billboard was paused for the panel; with the panel gone and no clip
          running, it gets the screen back. */
       if (window.Billboard && !(window.Preview && Preview.active) && !(window.Player && Player.open)) Billboard.resume();
@@ -752,7 +831,27 @@
         return;
       }
       if (act === 'mute') {
-        const v = (window.Preview && Preview.active && Preview.active.video) || null;
+        const a = window.Preview && Preview.active;
+        const p = a && a.handle && a.handle.player;
+        /* A trailer owns its own sound: the YouTube player is the element that
+           is muted, so the button has to ask it and tell it, not the panel. */
+        if (p && typeof p.isMuted === 'function') {
+          let muted = true;
+          try { muted = p.isMuted(); } catch (e) {}
+          if (muted) {
+            const last = Number(App.settings.volumeLast);
+            try { p.unMute(); } catch (e) {}
+            try { if (typeof p.setVolume === 'function') p.setVolume(Math.round((last > 0 ? last : 0.7) * 100)); } catch (e) {}
+          } else {
+            let vol = 1;
+            try { vol = (p.getVolume() || 0) / 100; } catch (e) {}
+            App.settings.volumeLast = vol > 0 ? vol : 0.7;
+            try { p.mute(); } catch (e) {}
+          }
+          this.syncMute();
+          return;
+        }
+        const v = (a && a.video) || null;
         if (v) {
           /* Same three states and the same rule as the player: coming off mute
              restores the level he last chose, never full volume. */
@@ -763,7 +862,7 @@
             App.settings.volumeLast = v.volume;
             v.muted = true;
           }
-          b.innerHTML = VolIcon(v);
+          this.syncMute();
         }
       }
     }
@@ -817,37 +916,53 @@
   /* The category and season pickers are the same dropdown component as the
      Settings controls (js/dropdown.js): it owns its own open/close, its own
      keyboard handling and its own traveller, so nothing here has to. */
+  /* The hover panel is that poster expanded, so the pointer's home is the pair:
+     the poster and the panel. Nothing closes while the pointer is inside either
+     of them, and a short grace absorbs a wobble across an edge. */
   let hoverTimer = null, hoverEl = null;
+  const inRect = (r, x, y) => !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  const hoverHome = () => {
+    const el = window.HoverCard && HoverCard.el;
+    if (!el || !HoverCard.card || !el.classList.contains('on')) return null;
+    return { card: HoverCard.card.getBoundingClientRect(), panel: el.getBoundingClientRect() };
+  };
+  const openPanel = (card) => {
+    const kind = card.dataset.open;
+    const id = card.dataset.id;
+    if (!kind || !id) return;
+    const pool = kind === 'live' ? App.data.live : kind === 'movie' ? App.data.vod : App.data.series;
+    const item = (pool || []).find(x => String(x.id) === String(id)) || { kind, id };
+    if (!/chan-card/.test(card.className)) HoverCard.show(card, item);
+    Preview.start(item, card);
+  };
   document.addEventListener('mouseover', (e) => {
     const card = e.target.closest && e.target.closest('.poster, .chan-card, .t10-card');
     if (!card || card === hoverEl) return;
+    const home = hoverHome();
     hoverEl = card;
+    HoverCard.stay();
     clearTimeout(hoverTimer);
-    hoverTimer = setTimeout(() => {
-      const kind = card.dataset.open;
-      const id = card.dataset.id;
-      if (!kind || !id) return;
-      const pool = kind === 'live' ? App.data.live : kind === 'movie' ? App.data.vod : App.data.series;
-      const item = (pool || []).find(x => String(x.id) === String(id)) || { kind, id };
-      if (!/chan-card/.test(card.className)) HoverCard.show(card, item);
-      Preview.start(item, card);
-    }, 450);
+    /* Straight from one poster onto the next: the panel stays mounted and its
+       content is swapped in place, so there is no blank frame between them. */
+    const warm = !!home;
+    hoverTimer = setTimeout(() => openPanel(card), warm ? 120 : 450);
   });
+  document.addEventListener('mousemove', (e) => {
+    const home = hoverHome();
+    if (!home) return;
+    if (inRect(home.card, e.clientX, e.clientY) || inRect(home.panel, e.clientX, e.clientY)) HoverCard.stay();
+    else HoverCard.leave();
+  }, { capture: true, passive: true });
   document.addEventListener('mouseout', (e) => {
     const card = e.target.closest && e.target.closest('.poster, .chan-card, .t10-card');
     if (!card) return;
     const to = e.relatedTarget;
     if (to && card.contains(to)) return;
-    /* The panel sits over the card and is pointer-transparent except for its
-       buttons, so moving onto a button leaves the card. That is still the same
-       hover, not the end of it. */
     if (to && HoverCard.el && HoverCard.el.contains(to)) return;
-    hoverEl = null;
     clearTimeout(hoverTimer);
-    if (HoverCard.el && (!to || !HoverCard.el.contains(to))) {
-      HoverCard.hideT = setTimeout(() => HoverCard.hide(), 120);
-    }
-    Preview.stop();
+    /* Not an instant close: the panel and its clip belong to the same hover, so
+       the grace in leave() decides and a pointer that comes back cancels it. */
+    HoverCard.leave();
   });
   /* Scrolling cancels a pending or running preview: starting a decode or an HLS
      fetch mid-scroll is the one thing that makes a fast flick stutter. */

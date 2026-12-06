@@ -946,6 +946,13 @@
 
     enabled() { return App.settings.preview !== false; },
 
+    /* The panel's speaker follows the preview as it starts and stops, not only
+       on the next badge tick: a control that is disabled for a second after the
+       clip starts swallows the press that would have unmuted it. */
+    notify() {
+      try { if (window.HoverCard && HoverCard.syncMute) HoverCard.syncMute(); } catch (e) {}
+    },
+
     async start(item, host) {
       this.stop();
       if (!this.enabled() || P.open || !host || !item || !item.id) return;
@@ -981,6 +988,7 @@
       if (this.pending !== key) { if (handle) Trailer.killHandle(handle); this.pending = null; return; }
       if (handle) {
         this.active = { key, handle, box, mode: 'trailer', tier: handle.tier || 'trailer' };
+        this.notify();
         this.timer = setTimeout(() => this.stop(), 20000);
         return;
       }
@@ -994,6 +1002,7 @@
       box.appendChild(v);
       try { box.classList.add('has-video'); } catch (e) {}
       this.active = { key, box, video: v, mode: 'preview', target: null };
+      this.notify();
       let url;
       try {
         const kind = item.kind === 'movie' ? 'movie' : 'series';
@@ -1059,6 +1068,7 @@
       v.addEventListener('error', () => this.fail(item.kind + ':' + item.id), { once: true });
       v.addEventListener('playing', () => {
         if (this.active && this.active.video === v) v.classList.add('on');
+        this.notify();
       }, { once: true });
       try {
         if (/\.m3u8(\?|$)/i.test(url) && window.Hls && window.Hls.isSupported()) {
@@ -1123,6 +1133,7 @@
     stop() {
       clearTimeout(this.timer); this.timer = null;
       this.pending = null;
+      const had = !!this.active;
       const a = this.active;
       this.active = null;
       if (a) {
@@ -1139,6 +1150,7 @@
          a player is open, and not while a hover panel is still up, or it would
          start a trailer that immediately cancels the next preview. */
       const panelUp = !!(window.HoverCard && HoverCard.el && HoverCard.el.classList.contains('on'));
+      if (had) this.notify();
       if (window.Billboard && !P.open && !panelUp) Billboard.resume();
     }
   };
