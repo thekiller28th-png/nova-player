@@ -788,15 +788,27 @@ const HOOK = `(() => { try {
       } catch (er) {}
     }, true);
   }
-  if (window.API && window.API.open && !window.__probeOpenHooked) {
+  if (window.API && !window.__probeOpenHooked) {
+    /* The renderer's route to the shell is API.openExternal (api.js), and the
+       1.2.6 modal called API.open, which does not exist: hooking only the name
+       one build happens to use would have reported "the renderer asked for
+       nothing" for a press that never reached the app at all. Both names are
+       recorded, plus the preload's own nova.open. */
     window.__probeOpenHooked = 1;
     window.__probeOpens = [];
-    const origOpen = window.API.open;
-    const wrapped = function (u) {
-      try { window.__probeOpens.push(String(u || '').slice(0, 160)); } catch (e) {}
-      return origOpen.apply(window.API, arguments);
+    const wrapOpen = (obj, name) => {
+      if (!obj || typeof obj[name] !== 'function' || obj[name].__probeWrapped) return;
+      const orig = obj[name].bind(obj);
+      const wrapped = function (u) {
+        try { window.__probeOpens.push(String(u || '').slice(0, 160)); } catch (e) {}
+        return orig.apply(null, arguments);
+      };
+      wrapped.__probeWrapped = 1;
+      try { obj[name] = wrapped; } catch (e) {}
     };
-    try { window.API.open = wrapped; } catch (e) {}
+    wrapOpen(window.API, 'open');
+    wrapOpen(window.API, 'openExternal');
+    if (window.nova) wrapOpen(window.nova, 'open');
   }
   if (window.nova && window.nova.onWinState && !window.__probeWinHooked) {
     window.__probeWinHooked = 1;

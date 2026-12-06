@@ -1055,10 +1055,21 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
       }
       if ($byClick) { $r.browserOpened = $true; $r.browserBy = 'the trailer button itself'; $r.browserCmd = [string]$byClick.CommandLine }
       if ($i -eq 1 -and -not $r.browserOpened) {
+        # The sheet's browser control is not on screen at +1s: the app builds it
+        # once the embed attempt has settled, which on 1.2.6 was between +7s and
+        # +12s. Reading only the +12s sample calls a control that has not been
+        # built yet a control that is not there, so the state is polled until it
+        # appears, and how long that took is written down.
         $btn = $null
-        foreach ($c in @($u12.controls)) { if ($c.text -match '(?i)browser|watch the real trailer') { $btn = $c; break } }
+        $waited = 0
+        $pollBy = (Get-Date).AddSeconds(20)
+        while (-not $btn -and (Get-Date) -lt $pollBy) {
+          $nowSt = Get-State
+          foreach ($c in @($nowSt.trailerUI.controls)) { if ($c.text -match '(?i)browser|watch the real trailer') { $btn = $c; break } }
+          if (-not $btn) { Start-Sleep -Milliseconds 700; $waited += 700 }
+        }
         if ($btn) {
-          Say ("gate({0}): found a control reading '{1}'; clicking it" -f $label, $btn.text)
+          Say ("gate({0}): a control reading '{1}' appeared about {2} ms after the trailer state was up; clicking it" -f $label, $btn.text, $waited)
           $bp = Px-Point $btn.rect
           if ($bp) {
             # what Windows would open, so a silent failure can be explained
@@ -1115,7 +1126,10 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
               Say ("gate({0}): clicking '{1}' opened no browser holding a youtube watch page within 20s" -f $label, $btn.text)
             }
           }
-        } else { Say ("gate({0}): no visible control in the trailer state mentions a browser" -f $label) }
+        } else {
+          $seen = @((Get-State).trailerUI.controls)
+          Say ("gate({0}): no visible control in the trailer state mentions a browser, {1} ms after the trailer state was up; its controls read: {2}" -f $label, $waited, ((@($seen) | ForEach-Object { "'" + $_.text + "'" }) -join ' '))
+        }
       }
       [void](Close-TrailerState)
       $stc = Get-State
@@ -1984,11 +1998,13 @@ function Ensure-Home {
   return $false
 }
 
-function Open-Detail([string]$query) {
+function Open-Detail([string]$query, [switch]$NoPin) {
   # Every sheet gate starts here, so the size is pinned here too: the caption
   # clamp gate resizes the window on purpose and whatever it leaves behind must
-  # not become the size the next gate measures on.
-  [void](Set-PinnedSize 'before opening a sheet')
+  # not become the size the next gate measures on. The aspect-pill gate asks for
+  # -NoPin: it opens the sheet at the size it judges, because at 1000x600 the
+  # question is whether the sheet opens there at all.
+  if (-not $NoPin) { [void](Set-PinnedSize 'before opening a sheet') }
   if (-not (Ensure-Home)) { return $false }
   $st = Get-State
   Say ("open '{0}': starting on view '{1}', search box holds '{2}', result cards {3}" -f $query, $st.view, $st.searchVal, $st.searchCards)
@@ -2007,7 +2023,24 @@ function Open-Detail([string]$query) {
   Type-Into $query
   Start-Sleep -Milliseconds 700
   $chk = Get-State
-  if ($chk.searchVal -ne $query) { Say ("open '{0}': WARNING the box holds '{1}' instead" -f $query, $chk.searchVal) }
+  if ($chk.searchVal -ne $query) {
+    # At 1000x600 the insert once went unanswered (the page was still reflowing
+    # from the resize) and the search ran on the previous query, which is how
+    # the sheet gate lost its title and read as "no card to click anywhere".
+    # One retry, said out loud, and the box is checked again.
+    Say ("open '{0}': the box holds '{1}' after the first insert, so it is typed again" -f $query, $chk.searchVal)
+    Start-Sleep -Milliseconds 900
+    $si2 = Sel-Point '#search-input'
+    if ($si2) { Invoke-Click($si2.X, $si2.Y); Start-Sleep -Milliseconds 400 }
+    Key-Press 35
+    for ($k = 0; $k -lt 45; $k++) { Key-Press 8 }
+    Start-Sleep -Milliseconds 400
+    Type-Into $query
+    Start-Sleep -Milliseconds 900
+    $chk = Get-State
+    Say ("open '{0}': after the retry the box holds '{1}'" -f $query, $chk.searchVal)
+    if ($chk.searchVal -ne $query) { Say ("open '{0}': WARNING the box holds '{1}' instead" -f $query, $chk.searchVal) }
+  }
   $w = Wait-Until { param($s) ([int]$s.searchCards -gt 0) } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
   Start-Sleep -Milliseconds 1300
   $st = Get-State
@@ -2018,6 +2051,12 @@ function Open-Detail([string]$query) {
     if (-not (Ensure-Home)) { return $false }
     $hs = Get-State
     $card = $hs.rects.card0
+    if (-not $card) {
+      # A scrolled home page reports no card in the viewport, and a press at a
+      # rect read off it lands on nothing. Bring the first poster in first.
+      $hp = Sel-Point '#view-home .poster'
+      if ($hp) { $card = @(($hp.X - [int]($hp.W / 2)), ($hp.Y - [int]($hp.H / 2)), $hp.W, $hp.H) }
+    }
   }
   if (-not $card) { Say ("open '{0}': there is no card to click anywhere" -f $query); return $false }
   # The hover panel can sit over the card and take the click for its own play
@@ -2724,18 +2763,26 @@ function Panel-AtSize([int]$w, [int]$hgt) {
       return $r
     }
     Start-Sleep -Milliseconds 1800
-    $st = Get-State
-    $poster = $st.rects.card0
-    if (-not $poster) { $poster = $st.rects.poster0 }
-    if (-not $poster) { $r.detail = ('at {0}x{1}: no poster on the home screen, so there was nothing to hover' -f $w, $hgt); return $r }
-    $pt = Px-Point $poster
+    # The home page can be left scrolled by an earlier gate (the Trending shelf
+    # scrolls it on purpose), and a rect read from a scrolled page puts the
+    # pointer outside the viewport: at 1280x960 the poster was recorded at
+    # y=1717 in a 960 px page and no panel opened, which is a probe miss and not
+    # a fact about the app. The poster is brought inside the viewport first and
+    # its box is taken from the same call that did the scroll.
+    $pv0 = Sel-Point '#view-home .poster'
+    if (-not $pv0) { $r.detail = ('at {0}x{1}: no poster on the home screen could be brought into the viewport, so there was nothing to hover' -f $w, $hgt); return $r }
+    $pt = @{ X = $pv0.X; Y = $pv0.Y }
+    $poster = @(($pv0.X - [int]($pv0.W / 2)), ($pv0.Y - [int]($pv0.H / 2)), $pv0.W, $pv0.H)
+    Say ('panel at {0}x{1}: the poster is at {2},{3} {4}x{5} in a {6}x{7} page after being brought into view' -f $w, $hgt, $poster[0], $poster[1], $poster[2], $poster[3], $pv0.W, $pv0.H)
     Invoke-MoveTo($pt.X, $pt.Y)
     Start-Sleep -Milliseconds 1500
     $s1 = Get-State
     if (-not $s1.hoverPanel.on) {
-      $r.detail = ('at {0}x{1}: resting the pointer on the poster at {2},{3} opened no panel (panel on: {4}), so there was no panel to measure' -f $w, $hgt, $pt.X, $pt.Y, $s1.hoverPanel.on)
+      $r.detail = ('at {0}x{1}: resting the pointer on the poster at {2},{3} (its box {4},{5} {6}x{7}, page {8}x{9}) opened no panel (panel on: {10}), so there was no panel to measure' -f $w, $hgt, $pt.X, $pt.Y, $poster[0], $poster[1], $poster[2], $poster[3], $s1.iw, $s1.ih, $s1.hoverPanel.on)
       return $r
     }
+    # the poster's box as the page has it once the panel is up
+    if ($s1.rects.card0) { $poster = $s1.rects.card0 }
     $ph = $s1.rects.ph
     if (-not $ph) { $r.detail = ('at {0}x{1}: the panel reported itself open but has no rect' -f $w, $hgt); return $r }
     $pl = [double]$ph[0]; $ptp = [double]$ph[1]; $pw = [double]$ph[2]; $phh = [double]$ph[3]
@@ -2796,9 +2843,21 @@ function Panel-AllSizes {
 function Pill-AtSize([int]$w, [int]$hgt, [string]$title) {
   $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
   try {
-    if (-not (Open-Detail $title)) { $r.detail = ('at {0}x{1}: the sheet for {2} did not open, so the player bar was never reached' -f $w, $hgt, $title); return $r }
+    # The size is set before the sheet is opened, so "the sheet opens at
+    # 1000x600" is what is measured and not a sheet opened at 1280x960 and
+    # resized afterwards.
+    $sz0 = Act-Send @{ t = 'size'; w = $w; h = $hgt }
+    if (-not ($sz0 -and $sz0.ok -and $sz0.value)) {
+      $r.detail = ('at {0}x{1}: the page would not take that size, so the sheet was not opened there' -f $w, $hgt)
+      return $r
+    }
+    Start-Sleep -Milliseconds 900
+    if (-not (Open-Detail $title -NoPin)) { $r.detail = ('at {0}x{1}: the sheet for {2} did not open at that size, so the player bar was never reached (the log above says which step refused)' -f $w, $hgt, $title); return $r }
+    # In a 600 px page the sheet's own controls can sit below the fold, so the
+    # play control is brought into view before its box is hit-tested.
+    [void](Sel-Point '#detail [data-play]')
     $play = Sel-Press-Point '#detail [data-play]'
-    if (-not $play) { $r.detail = ('at {0}x{1}: the sheet offered no play control that could be pressed, so the player bar was never reached' -f $w, $hgt); [void](Close-Sheet); return $r }
+    if (-not $play) { $r.detail = ('at {0}x{1}: the sheet opened at that size but offered no play control that could be pressed, so the player bar was never reached' -f $w, $hgt); [void](Close-Sheet); return $r }
     Invoke-Click($play.X, $play.Y)
     $up = Wait-Until { param($s) $s.playerOpen } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
     Start-Sleep -Milliseconds 2600

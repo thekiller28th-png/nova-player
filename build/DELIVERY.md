@@ -157,3 +157,47 @@ and left four NOT MEASURED lines. What each of them means for the next run:
 The tag is not the problem: `v1.2.6-gate-65c51bd` still points at 65c51bd and may
 be re-dispatched once the criteria are right. Do not move it, and do not move the
 plain `v1.2.6` tag, which was never created because the attach step never ran.
+
+## Probe fixes for the next candidate, written at 15:20 on the 1.2.6 day
+
+The 1.2.6 gate's four NOT MEASURED lines and two FAILs were read against the
+probe, and three of them were the probe. What changed, and what it now measures:
+
+**Gate 15 scrolls the poster into view before it hovers.** `Panel-AtSize` read
+`rects.card0` (which only reports a card already inside the viewport) and fell
+back to `rects.poster0` (which does not), so at 1280x960 it pressed a poster
+recorded at y=1717 in a 960 px page: the page had been left scrolled by the
+Trending gate, the pointer landed outside the viewport and no panel opened. It
+now calls `Sel-Point '#view-home .poster'`, which scrolls the element into the
+viewport and returns the centre it scrolled to, and takes the poster's box from
+that same call. The 1920x1080 measurement is unchanged by this.
+
+**Gate 16 opens the sheet at the size it judges.** `Pill-AtSize` now sets the
+page size first and calls `Open-Detail -NoPin`, so 1000x600 is a sheet opened at
+1000x600 and not a 1280x960 sheet resized afterwards. The 1.2.6 run never got
+that far: at 1000x600 the `insert` action went unanswered while the page was
+still reflowing from the resize, the search box kept the previous query, and the
+gate reported "no card to click anywhere". `Open-Detail` now types again once,
+says so, checks the box, and falls back to scrolling the first home poster into
+view instead of pressing a rect read off a scrolled page. The sheet's own play
+control is scrolled into view before its box is hit-tested.
+
+**Gates 2 and 4 wait for the sheet's browser control instead of sampling once.**
+The control is not on screen at +1s: the app builds it once the embed attempt has
+settled, which on 1.2.6 was between +7s and +12s. The probe now polls the trailer
+state for up to 20 s for a control whose text mentions a browser, records how long
+it waited, and presses it. The criterion is unchanged.
+
+**The renderer hook records the app's real route to the shell.** `measure-driver`
+hooked `window.API.open`, which the app does not have; the app's route is
+`API.openExternal` (api.js) landing on `open:external` -> `shell.openExternal`.
+Both names and `nova.open` are wrapped now, so "the renderer asked for nothing"
+cannot be a hook that was watching the wrong name.
+
+**Gate 14 is unchanged.** Both default self-test ids still answer YouTube error
+150, so the gate reads NOT MEASURED with that evidence; it needs
+`NOVA_SELFTEST_VIDEO` pointed at ids that allow embedding.
+
+**Gate 10 is still open and not touched here.** It reads NOT MEASURED at both
+sizes with "no card caption on the home screen", which is a caption the driver
+never found rather than a clamp that failed. It was not changed in this pass.
