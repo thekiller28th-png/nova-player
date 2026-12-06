@@ -489,7 +489,7 @@
 
     /* Every cast name opens the actor page. */
     const actorBtn = e.target.closest('[data-actor]');
-    if (actorBtn) { Views.Actor.open(actorBtn.dataset.actor); return; }
+    if (actorBtn) { Views.Actor.open(actorBtn.dataset.actor, actorBtn.dataset.from || ''); return; }
 
     const posterEl = e.target.closest('.poster, .t10-card, .chan-card, .cw-tile');
     if (posterEl) window.__mOrigin = posterEl.getBoundingClientRect();

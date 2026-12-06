@@ -1554,7 +1554,7 @@
       return;
     }
     box.innerHTML = `<h2>Cast</h2><div class="cast-list">${cast.map((c) => `
-      <button class="cast-card" data-actor="${esc(c.name)}" title="${esc(c.name)}">
+      <button class="cast-card" data-actor="${esc(c.name)}" data-from="${esc(String(item.kind) + ':' + String(item.id))}" title="${esc(c.name)}">
         <span class="cast-face">${c.profile
           ? `<img src="${esc(c.profile)}" alt="" loading="lazy" onerror="this.remove()"><span class="cast-initials">${esc(initials(c.name))}</span>`
           : `<span class="cast-initials">${esc(initials(c.name))}</span>`}</span>
@@ -1647,7 +1647,7 @@
   }
 
   const Actor = {
-    async open(name) {
+    async open(name, from) {
       const host = $('#detail');
       host.classList.remove('hidden');
       host.innerHTML = `<button class="detail-back ctl icon ghost" data-back-detail title="Back (Esc)"><span class="ct">${ICONS.back}</span></button>
@@ -1672,6 +1672,17 @@
           : 'Nothing in your catalogue with this name';
       }
       if (!hits.length) {
+        /* A name the sheet just showed is never a dead end: with no lookup the
+           page shows the title that carried the name, which is what he pressed
+           it in. Nothing is claimed about the person beyond that. */
+        const src = from && /:/.test(from) ? String(from).split(':') : null;
+        const home = src ? (src[0] === 'series' ? App.data.series : src[0] === 'live' ? App.data.live : App.data.vod).find((x) => String(x.id) === String(src[1])) : null;
+        if (home) {
+          if (count) count.textContent = 'Listed in ' + (home.name || 'this title');
+          grid.innerHTML = `<div class="grid more-grid">${posterCard(home)}</div>
+            <div class="actor-empty">Your provider lists ${esc(name)} in ${esc(home.name || 'this title')}.</div>`;
+          return;
+        }
         grid.innerHTML = `<div class="actor-empty">${
           person
             ? `Your provider's catalogue has no title with ${esc(person.name)} in it. TMDB lists ${person.credits.length} credits for them, none of which match a title you carry.`
