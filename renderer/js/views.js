@@ -861,6 +861,36 @@
     bindEpgFor(v);
   }
 
+  /* Every dropdown in the app is the same component (js/dropdown.js). The hidden
+     input keeps the old id and fires a change event, so each setting's existing
+     handler keeps working without knowing what drew it. */
+  const DD_OPTS = {
+    's-format': [['m3u8', 'HLS (.m3u8)'], ['ts', 'MPEG-TS (.ts)']],
+    's-preview': [['1', 'On'], ['0', 'Off']],
+    's-subsize': [[80, '80%'], [90, '90%'], [100, '100%'], [115, '115%'], [130, '130%'], [150, '150%']],
+    's-autorefresh': [['off', 'Off'], ['12h', 'Every 12 hours'], ['1d', 'Every day'], ['3d', 'Every 3 days']]
+  };
+  function mountDds(root) {
+    if (!window.DD) return;
+    (root || document).querySelectorAll('.dd[data-dd]').forEach((h) => {
+      if (h.__dd) return;
+      const id = h.dataset.dd, input = document.getElementById(id);
+      const list = (DD_OPTS[id] || []).map(([v, label]) => ({ v: String(v), label }));
+      if (!list.length) return;
+      DD.mount(h, {
+        value: input ? String(input.value) : list[0].v,
+        options: list,
+        onPick: (v) => {
+          if (!input) return;
+          input.value = v;
+          const o = list.find((x) => x.v === v);
+          input.dataset.text = o ? o.label : v;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+    });
+  }
+
   /* ---------------- settings ---------------- */
   async function settings() {
     const v = view('settings');
@@ -895,7 +925,7 @@
       <div class="set-card">
         <h3>Playback</h3>
         <div class="set-row"><div class="lbl">Preferred stream format<small>HLS plays smoother; MPEG-TS starts faster on some servers</small></div>
-          <select class="select" id="s-format"><option value="m3u8" ${App.settings.streamFormat === 'm3u8' ? 'selected' : ''}>HLS (.m3u8)</option><option value="ts" ${App.settings.streamFormat === 'ts' ? 'selected' : ''}>MPEG-TS (.ts)</option></select></div>
+          <span class="dd" data-dd="s-format"></span><input type="hidden" id="s-format" value="${App.settings.streamFormat || 'm3u8'}"></div>
         <div class="set-row about-row"><div class="lbl">About<small>Cinema is a player for your own IPTV provider. It is not affiliated with any provider, studio or service.</small></div>
           <div class="about-credit">
             <span class="tmdb-mark" aria-hidden="true">TMDB</span>
@@ -910,9 +940,9 @@
           <div id="s-tmdb-msg" style="font-size:11px;color:var(--dim);margin-top:6px"></div>
         </div>
         <div class="set-row"><div class="lbl">Preview on hover<small>Plays the title's trailer, muted, when you hover a card. If a title has no trailer it plays a few seconds from a third of the way in, which uses one provider connection; otherwise the poster stays still.</small></div>
-          <select class="select" id="s-preview"><option value="1" ${App.settings.preview !== false ? 'selected' : ''}>On</option><option value="0" ${App.settings.preview === false ? 'selected' : ''}>Off</option></select></div>
+          <span class="dd" data-dd="s-preview"></span><input type="hidden" id="s-preview" value="${App.settings.preview !== false ? '1' : '0'}"></div>
         <div class="set-row"><div class="lbl">Subtitle size<small>Percentage of the default</small></div>
-          <select class="select" id="s-subsize">${[80, 90, 100, 115, 130, 150].map(n => `<option value="${n}" ${App.settings.subtitleSize === n ? 'selected' : ''}>${n}%</option>`).join('')}</select></div>
+          <span class="dd" data-dd="s-subsize"></span><input type="hidden" id="s-subsize" value="${App.settings.subtitleSize || 100}"></div>
       </div>
       <div class="set-card">
         <h3>Library</h3>
@@ -922,12 +952,7 @@
         <div class="kv"><span>Channels</span><b>${esc((libCounts.live || 0).toLocaleString())}</b></div>
         <div class="kv"><span>Last updated</span><b>${st2 && st2.syncedAt ? new Date(st2.syncedAt).toLocaleString() : 'Not yet'}</b></div>
         <div class="set-row"><div class="lbl">Refresh automatically<small>Runs quietly in the background; the new catalogue is swapped in when it is ready.</small></div>
-          <select class="select" id="s-autorefresh">
-            <option value="off" ${ar === 'off' ? 'selected' : ''}>Off</option>
-            <option value="12h" ${ar === '12h' ? 'selected' : ''}>Every 12 hours</option>
-            <option value="1d" ${ar === '1d' ? 'selected' : ''}>Every day</option>
-            <option value="3d" ${ar === '3d' ? 'selected' : ''}>Every 3 days</option>
-          </select></div>
+          <span class="dd" data-dd="s-autorefresh"></span><input type="hidden" id="s-autorefresh" value="${ar || '1d'}"></div>
         <div style="display:flex;gap:8px;margin-top:14px"><button class="btn ctl ghost" id="s-refresh"><span class="ct">${ICONS.refresh}<span class="lbl">Refresh library now</span></span></button></div>
       </div>
       <div class="set-card" id="diag-card">
@@ -1000,8 +1025,9 @@
         testBtn.disabled = false;
       });
     }
+    mountDds(document);
     const arSel = $('#s-autorefresh');
-    if (arSel) arSel.addEventListener('change', (e) => { App.settings.autoRefresh = e.target.value; API.setSettings({ autoRefresh: e.target.value }); App.toast('Library refresh: ' + e.target.selectedOptions[0].textContent); });
+    if (arSel) arSel.addEventListener('change', (e) => { App.settings.autoRefresh = e.target.value; API.setSettings({ autoRefresh: e.target.value }); App.toast('Library refresh: ' + (e.target.dataset.text || e.target.value)); });
     const rf = $('#s-refresh');
     if (rf) rf.addEventListener('click', async () => {
       if (App.sync.running) { App.toast('A refresh is already running'); App.syncForeground = true; if (window.App && App.setView) App.setView('home'); return; }
