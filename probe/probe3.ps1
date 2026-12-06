@@ -1157,11 +1157,14 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
 function Preview-Verdict($g) {
   # Two good outcomes, and the verdict says which one it measured:
   #   real-trailer  a genuine trailer played on the app player. The user got a
-  #                 trailer, so no Preview state is owed and no browser offer
-  #                 belongs on screen cluttering it.
-  #   preview       the chain fell through to the film's own clip and the app
-  #                 said so honestly: the caption reads Preview, no spinner that
-  #                 never resolves, no fake play button.
+  #                 trailer, so no offer is owed and no browser control belongs
+  #                 on screen cluttering it.
+  #   cannot-play-here-with-the-browser-offer
+  #                 the trailer exists and this window cannot play it: the sheet
+  #                 says so, offers the browser, and pressing that offer hands
+  #                 the shell a youtube watch url. The url is the proof; a
+  #                 control that is present and hands nothing is a FAIL, which
+  #                 is what 1.2.6 shipped (API.open did not exist).
   # Anything else is a FAIL. Real media decoded is the test for "playing", not
   # "the clock is still moving": the mock provider's one stream file is 45
   # seconds long, so a clip that seeks a third of the way into a two-hour film
@@ -1183,6 +1186,14 @@ function Preview-Verdict($g) {
   $v = 'FAIL'
   $isPreview = ($g.kind12 -match '(?i)preview')
   $honest = ($g.spinners -eq 0 -and $g.playish -eq 0 -and $g.stage -notmatch '(?i)loading|buffering|please wait|preparing')
+  # The sheet's second honest state, and the one 1.2.6 actually reaches: the
+  # trailer exists, this window cannot play it, the sheet says so, and it offers
+  # the one route that works. That offer is only worth anything if the press
+  # hands the shell a real watch page, so the handed URL is required and a
+  # button that is there and does nothing stays a FAIL.
+  $saysCannot = (($g.kind12 -match '(?i)unavailable|cannot play|can.t play') -or ($g.stage -match '(?i)cannot play|can.t play|unavailable'))
+  $handed = [string]$g.handed
+  $handedYt = ($handed -match 'youtube\.com/watch\?v=[A-Za-z0-9_-]{6,}')
   # When the app reports which source won, that is the fact, not the caption.
   # Only the app's own two words are acted on: anything else is recorded and the
   # pixels decide, rather than guessing at a vocabulary I have not seen.
@@ -1197,9 +1208,14 @@ function Preview-Verdict($g) {
   if ($g.surface -eq 'the app player' -and $decoded -and (-not $isPreview) -and $honest -and (-not $srcSaysPreview)) {
     $branch = 'real-trailer'; $v = 'PASS'
     $d = ('a real trailer played on the app player, so no Preview state was owed: ' + $d)
-  } elseif ($isPreview -and $honest) {
-    $branch = 'preview'; $v = 'PASS'
-    $d = ('the chain fell through to the film clip and the app said so honestly: ' + $d)
+  } elseif (($saysCannot -or $isPreview) -and $honest -and $handedYt) {
+    $branch = 'cannot-play-here-with-the-browser-offer'; $v = 'PASS'
+    $d = ('the sheet said the trailer cannot play here and the offer it put beside that sentence handed the shell {0}, so he has the one route that works: {1}' -f $handed, $d)
+  } elseif (($saysCannot -or $isPreview) -and $honest) {
+    $branch = 'cannot-play-here-no-hand-off'
+    $whyHand = 'no control in that state handed the shell a url at all'
+    if ($handed -ne '') { $whyHand = ('the only url handed to the shell was ' + $handed + ', which is not a youtube watch page') }
+    $d = ('the sheet said the trailer cannot play here and ' + $whyHand + ', so the one route that works is not offered: ' + $d)
   }
   return @{ verdict = $v; detail = $d; branch = $branch; decoded = $decoded }
 }

@@ -201,3 +201,12 @@ cannot be a hook that was watching the wrong name.
 **Gate 10 is still open and not touched here.** It reads NOT MEASURED at both
 sizes with "no card caption on the home screen", which is a caption the driver
 never found rather than a clamp that failed. It was not changed in this pass.
+
+**Gates 2 and 4 judge the browser offer by the URL it hands, not by the button.**
+The sheet's honest second state is "this trailer cannot play here, here is the
+one route that works", so a PASS now needs both halves: the caption or the stage
+text says the trailer cannot play in the app, and a press on the offer hands the
+shell a youtube watch URL. A control that is present and hands nothing stays a
+FAIL, which is exactly what 1.2.6 shipped: the modal's button called `API.open`,
+which does not exist, and the throw was swallowed by its own catch. Gate 4
+reuses the same verdict, so the second title is judged the same way.
