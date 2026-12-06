@@ -44,13 +44,16 @@ async function actRun(dbg, w, req) {
        it inside the viewport. A sheet taller than the window puts its own
        buttons below the fold, and a press at those coordinates lands on
        nothing: that cost two runs before this existed. The scroll is the
-       smallest that puts the element in view, so a row's own scroll position is
-       not disturbed on the way. */
+       smallest that puts the element in view, and nothing at all when the
+       element is already inside it: scrolling a control that was already in
+       view moved the page out from under the pointer and dropped the hover
+       that keeps a shelf arrow visible. */
     const sel = String(req.sel || '');
     const blk = String(req.block || 'nearest');
     const inl = String(req.inline || 'nearest');
     const js = '(() => { const e = document.querySelector(' + JSON.stringify(sel) + '); if (!e) return null;'
-      + ' try { e.scrollIntoView({ block: ' + JSON.stringify(blk) + ', inline: ' + JSON.stringify(inl) + ' }); } catch (er) {}'
+      + ' const inside = () => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.left >= 0 && b.bottom <= window.innerHeight && b.right <= window.innerWidth; };'
+      + ' if (!inside()) { try { e.scrollIntoView({ block: ' + JSON.stringify(blk) + ', inline: ' + JSON.stringify(inl) + ' }); } catch (er) {} }'
       + ' const b = e.getBoundingClientRect(); const cs = getComputedStyle(e);'
       + ' return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2), w: Math.round(b.width), h: Math.round(b.height),'
       + ' iw: window.innerWidth, ih: window.innerHeight, opacity: String(cs.opacity), pointerEvents: String(cs.pointerEvents),'

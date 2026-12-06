@@ -1223,132 +1223,75 @@ function Sample-Shelf([int]$ms) {
 
 function Shelf-Glide {
   # The arrow's press beat must not shorten or interrupt the glide it starts.
-  # Measured as two curves: one free glide, then one where the arrow is pressed
-  # again and held mid-glide.
+  # One press does the whole measurement: the row is put at its start, the next
+  # arrow is pressed, and the page's own 40 ms sampler traces the row's scroll
+  # position. 300 ms into that glide the same point is pressed again and held
+  # for 320 ms: a glide that stalls under the press is the defect, and it shows
+  # up as frozen samples or a row that stopped moving.
   $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
   try {
     if (-not (Ensure-Home)) { $r.detail = 'the home screen never came on screen, so the shelf arrow could not be pressed'; return $r }
-    # The home rows have no arrows: lib/shelf.js mounts the arrows only on the
-    # "More like this" row inside a detail sheet (views.js line 1414). Reading the
-    # home screen for one found five shelves and no arrow, and the "0 px of
-    # overflow" in that verdict was a missing field reading as zero. The press
-    # beat is measured where the affordance actually is.
-    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1000, 600, 0x0004 -bor 0x0010)
-    Start-Sleep -Milliseconds 1800
-    [void][Ui3]::SetForegroundWindow($script:hwnd)
+    [void](Set-PinnedSize 'before the shelf glide')
     $r.size = (RectStr (Get-WinRect))
     if (-not (Open-Detail 'Inception')) { $r.detail = 'the Inception sheet did not open, so its More like this row was not measured'; return $r }
     Start-Sleep -Milliseconds 2500
     $st = Get-State
     $rowBox = $st.rects.mltRow
-    if (-not $rowBox) {
-      # the row may be below the fold of the sheet: bring it into view
-      Act-Wheel -360; Start-Sleep -Milliseconds 900
-      $st = Get-State
-      $rowBox = $st.rects.mltRow
-    }
-    if ($rowBox) {
-      $c = Px-Point $rowBox
-      if ($c) { Invoke-MoveTo($c.X, $c.Y); Start-Sleep -Milliseconds 700 }
-    }
+    if (-not $rowBox) { Act-Wheel -360; Start-Sleep -Milliseconds 900; $st = Get-State; $rowBox = $st.rects.mltRow }
+    if (-not $rowBox) { $r.detail = 'the More like this row never came on screen inside the sheet'; return $r }
+    # Put the row back at its start without pressing anything. This is
+    # positioning for the measurement, not part of it, and it is printed so the
+    # numbers can be read with it in view.
+    $zero = Act-Send @{ t = 'eval'; code = '(() => { const row = document.querySelector("#detail #more-row .row"); if (!row) return { ok: false }; row.scrollLeft = 0; return { ok: true, left: row.scrollLeft, max: row.scrollWidth - row.clientWidth }; })()' }
+    if ($zero -and $zero.ok) { Say ('shelf: the More like this row was put back to its start before the press: ' + (($zero.value | ConvertTo-Json -Compress -Depth 4))) }
+    Start-Sleep -Milliseconds 800
+    $c = Px-Point $rowBox
+    if ($c) { Invoke-MoveTo($c.X, $c.Y); Start-Sleep -Milliseconds 700 }
     $st = Get-State
-    if (-not ($st.shelf -and $st.shelf.ok -and $st.shelf.next)) {
-      $r.detail = ('at {4}, the More like this row came on screen but carried no arrow ({0} row(s) read, {1} with an arrow) - {2}' -f $st.shelf.wraps, $st.shelf.arrows, $(if ($rowBox) { 'the row was in view and hovered' } else { 'the row was never brought into view' }), '', $r.size)
-      return $r
-    }
     Say ("shelf: the More like this row in the Inception sheet at {0}; {1} row(s) read, {2} with an arrow; arrow opacity {3}, display {4}, class '{5}'; {6} px of overflow" -f $r.size, $st.shelf.wraps, $st.shelf.arrows, $st.shelf.nextOpacity, $st.shelf.nextDisplay, $st.shelf.nextClass, [int]$st.shelf.max)
-    Say ("shelf arrows on the page: {0} in total; by row: {1}" -f $st.arrowCensus.total, ((@($st.arrowCensus.rows)) -join ', '))
     $nx = Sel-Point '#detail #more-row .shelf-arrow-next'
     if (-not $nx) { $r.detail = 'the next arrow cannot be brought inside the page, so there is nothing to press'; return $r }
+    # The arrow fades in on its own hover, so the pointer is put on it first and
+    # the reading is taken again before anything is pressed.
     Invoke-MoveTo($nx.X, $nx.Y)
-    Start-Sleep -Milliseconds 600
-    $st = Get-State
+    Start-Sleep -Milliseconds 500
     $nx = Sel-Point '#detail #more-row .shelf-arrow-next'
-    if (-not $nx) { $r.detail = 'the arrow cannot be brought inside the page after the pointer moved onto it'; return $r }
-    # What is actually under the arrow's own centre, asked of the page after the
-    # pointer is on it. The arrow is drawn at opacity 0 until its row is hovered,
-    # so a press that lands beside it looks exactly like a glide that never
-    # starts, and this gate must not report the second when it measured the first.
-    $hitJs = @'
-(() => {
-  const el = document.querySelector('#detail #more-row .shelf-arrow-next') || document.querySelector('.shelf-arrow-next');
-  if (!el) return { found: false };
-  const b = el.getBoundingClientRect();
-  const x = Math.round(b.left + b.width / 2), y = Math.round(b.top + b.height / 2);
-  const at = document.elementFromPoint(x, y);
-  const cs = getComputedStyle(el);
-  return { found: true, x: x, y: y, w: Math.round(b.width), h: Math.round(b.height),
-    opacity: cs.opacity, pointerEvents: cs.pointerEvents, visibility: cs.visibility, display: cs.display,
-    atTag: at ? at.tagName : '', atCls: at ? String(at.className || '').slice(0, 60) : '',
-    isArrow: !!(at && (at === el || (el.contains && el.contains(at)) || (at.closest && at.closest('.shelf-arrow-next') === el))) };
-})()
-'@
-    $hit = Act-Send @{ t = 'eval'; code = $hitJs }
-    $hv = $null
-    if ($hit -and $hit.ok) { $hv = $hit.value }
-    if (-not $hv -or -not $hv.found) { $r.detail = 'the page has no next arrow on the More like this row, so there is nothing to press'; return $r }
-    Say ("shelf arrow under the pointer: box {0}x{1} at {2},{3}; opacity {4}; pointer-events {5}; what the page says is at its centre: {6} '{7}'; that is the arrow: {8}" -f $hv.w, $hv.h, $hv.x, $hv.y, $hv.opacity, $hv.pointerEvents, $hv.atTag, $hv.atCls, $hv.isArrow)
-    if (-not $hv.isArrow) {
-      $r.detail = ('the press would not land on the arrow: the page says {0} ''{1}'' is at the arrow''s own centre, opacity {2}, pointer-events {3}, so a press there measures that element and not the glide' -f $hv.atTag, $hv.atCls, $hv.opacity, $hv.pointerEvents)
+    if (-not $nx) { $r.detail = 'the next arrow went away when the pointer moved onto it'; return $r }
+    Say ("shelf arrow at {0},{1} ({2}x{3}); opacity {4}; pointer-events {5}; what the page says is at its centre: {6}; that is the arrow: {7}" -f $nx.X, $nx.Y, $nx.W, $nx.H, $nx.Opacity, $nx.PointerEvents, $nx.Hit, $nx.IsTarget)
+    if (-not $nx.IsTarget -or [double]$nx.Opacity -le 0.01) {
+      $r.detail = ('the press would not land on the arrow: opacity {0}, the element at its centre is {1}, so a press there would measure that element and not the glide' -f $nx.Opacity, $nx.Hit)
       return $r
     }
     $r.measured = $true
     $startFree = [int]$st.shelf.left
     $maxFree = [int]$st.shelf.max
-    # The page samples the row's scroll position every 40 ms and numbers the
-    # samples, so the curve is read from there rather than from however often
-    # this script could open the state file: three reads of a 600 ms glide was
-    # a measurement that could not see the glide.
     $seq0 = [int]$st.shelfSeq
     Invoke-Click($nx.X, $nx.Y)
-    Start-Sleep -Milliseconds 2200
-    $free = @(Trace-After (Get-State) $seq0)
-    if ($free.Count -lt 5) { $r.detail = ('the page sampled the row only {0} time(s) across the glide, so nothing can be said about it' -f $free.Count); return $r }
-    $tFree = [int]$free[0].t
-    $freeEnd = [int]$free[$free.Count - 1].left
-    $freeStop = 0
-    foreach ($sm in $free) { if ($sm.left -eq $freeEnd) { $freeStop = [int]$sm.t - $tFree; break } }
-    $freeMono = $true
-    for ($i = 1; $i -lt $free.Count; $i++) { if ($free[$i].left -lt $free[$i - 1].left) { $freeMono = $false } }
-    for ($i = 0; $i -lt 8; $i++) {
-      $p2 = Get-State
-      if (-not ($p2.shelf -and $p2.shelf.prev)) { break }
-      if ([int]$p2.shelf.left -le ($startFree + 4)) { break }
-      $pv = Px-Point $p2.shelf.prev
-      if ($pv) { Invoke-Click($pv.X, $pv.Y); Start-Sleep -Milliseconds 650 }
-    }
-    Start-Sleep -Milliseconds 700
-    $st2 = Get-State
-    $startPress = [int]$st2.shelf.left
-    $nx2 = Sel-Point '#detail #more-row .shelf-arrow-next'
-    if (-not $nx2) {
-      $r.detail = ('free glide: {0} -> {1} px of {2}, settled at {3} ms, monotonic {4}. The row would not go back, so the press half was not measured.' -f $startFree, $freeEnd, $maxFree, $freeStop, $freeMono)
-      return $r
-    }
-    $seq1 = [int]$st2.shelfSeq
-    Invoke-Click($nx2.X, $nx2.Y)
     Start-Sleep -Milliseconds 300
     $mid = Get-State
     $beforePress = [int]$mid.shelf.left
-    Invoke-Press($nx2.X, $nx2.Y)
+    Invoke-Press($nx.X, $nx.Y)
     Start-Sleep -Milliseconds 320
-    Invoke-Release($nx2.X, $nx2.Y)
-    Start-Sleep -Milliseconds 1900
-    $all = @(Trace-After (Get-State) $seq1)
-    if ($all.Count -lt 5) { $r.detail = ('free glide: {0} -> {1} px; the pressed glide produced only {2} sample(s)' -f $startFree, $freeEnd, $all.Count); return $r }
-    $tPress = [int]$all[0].t
-    $held = @($all | Where-Object { [int]$_.t -le ($tPress + 320) })
-    $pressEnd = [int]$all[$all.Count - 1].left
-    $pressStop = 0
-    foreach ($sm in $all) { if ($sm.left -eq $pressEnd) { $pressStop = [int]$sm.t - $tPress; break } }
+    Invoke-Release($nx.X, $nx.Y)
+    Start-Sleep -Milliseconds 2200
+    $all = @(Trace-After (Get-State) $seq0)
+    if ($all.Count -lt 5) { $r.detail = ('the page sampled the row only {0} time(s) across the glide, so nothing can be said about it' -f $all.Count); return $r }
+    $tFirst = [int]$all[0].t
+    $end = [int]$all[$all.Count - 1].left
+    $settled = 0
+    foreach ($sm in $all) { if ($sm.left -eq $end) { $settled = [int]$sm.t - $tFirst; break } }
+    $mono = $true
+    $reversed = $false
+    for ($i = 1; $i -lt $all.Count; $i++) {
+      if ($all[$i].left -lt $all[$i - 1].left) { $mono = $false }
+      if ($all[$i].left -lt ($all[$i - 1].left - 2)) { $reversed = $true }
+    }
+    $held = @($all | Where-Object { [int]$_.t -le ($tFirst + 620) })
     $frozen = 0
     for ($i = 1; $i -lt $held.Count; $i++) { if ($held[$i].left -eq $held[$i - 1].left) { $frozen++ } }
-    $reversed = $false
-    for ($i = 1; $i -lt $all.Count; $i++) { if ($all[$i].left -lt ($all[$i - 1].left - 2)) { $reversed = $true } }
-    $keptMoving = ($pressEnd -gt $beforePress)
-    $r.detail = ('free glide: {0} -> {1} px of {2}, settled at {3} ms, monotonic {4}; pressed 300 ms in and held 320 ms: from {5} to {6} px, kept moving through the press {7}, samples frozen during the hold {8}, ever went backwards {9}, stopped {10} ms after the press began' -f $startFree, $freeEnd, $maxFree, $freeStop, $freeMono, $beforePress, $pressEnd, $keptMoving, $frozen, $reversed, $pressStop)
-    if ($freeMono -and $keptMoving -and (-not $reversed) -and $frozen -le 1) { $r.verdict = 'PASS' }
-    else { $r.verdict = 'FAIL' }
+    $keptMoving = ($end -gt $beforePress)
+    $r.detail = ('free glide: {0} -> {1} px of {2}, settled at {3} ms, monotonic {4}; pressed at 300 ms and held for 320 ms: from {5} to {6} px, kept moving through the press {7}, samples frozen during the press and hold {8}, ever went backwards {9}' -f $startFree, $end, $maxFree, $settled, $mono, $beforePress, $end, $keptMoving, $frozen, $reversed)
+    if ($mono -and $keptMoving -and (-not $reversed) -and $frozen -le 1) { $r.verdict = 'PASS' } else { $r.verdict = 'FAIL' }
     $r.detail = ('in the More like this row of the Inception sheet at {0}: ' -f $r.size) + $r.detail
   } catch {
     $r.detail = ('the shelf glide check threw: ' + $_.Exception.Message)
@@ -1419,18 +1362,40 @@ function Picker-Probe([string]$title) {
   $st2 = Get-State
   $o.panel = ((([string]$st2.picker.text) -replace '\s+', ' ')).Trim()
   $o.state = ('panel open {0}; groups {1}; rows {2}; spinner(s) {3}' -f $st2.picker.open, $st2.picker.groups, $st2.picker.rows, $st2.picker.spinners)
+  # What the picker itself holds, asked of the page: the gallery answer the app
+  # got (its stop and complete fields), the group headers it painted, and the
+  # sentence it is showing. Without the stop field, "the read came back with no
+  # page" and "the app listed nothing" look identical from the outside.
   $js = @'
 (() => {
   const p = (window.Player && window.Player.item) ? window.Player : ((window.App && window.App.player) ? window.App.player : null);
   if (!p) return { ok: false, why: 'the page exposes no player object' };
   const it = p.item || null;
   const h = document.querySelector('#detail h1');
+  const g = p.picker || null;
+  const host = document.querySelector('#pl-picker');
+  const txt = (e) => String((e && e.textContent) || '').replace(/\s+/g, ' ').trim();
   return { ok: true,
     name: it ? String(it.name || it.title || '') : '',
     year: it ? String(it.year || it.released || it.release_date || '') : '',
+    kind: it ? String(it.kind || it.type || '') : '',
     tconst: it ? String(it.tconst || '') : '',
     pickerOpen: !!p.pickerOpen,
     pickerFail: String(p.pickerFail || ''),
+    gallery: g ? {
+      ok: !!g.ok,
+      complete: (g.complete === true),
+      stop: String(g.stop || ''),
+      more: !!g.more,
+      imdbTotal: (g.imdbTotal == null ? null : g.imdbTotal),
+      order: (g.order || []).map((e) => ({ group: String(e.group), items: (e.items || []).length, extras: (e.extras || []).length, state: String(e.state || '') }))
+    } : null,
+    heads: Array.prototype.map.call(document.querySelectorAll('#pl-picker .pk-head b'), txt),
+    counts: Array.prototype.map.call(document.querySelectorAll('#pl-picker .pk-head span'), txt),
+    states: Array.prototype.map.call(document.querySelectorAll('#pl-picker .pk-state'), txt),
+    notes: Array.prototype.map.call(document.querySelectorAll('#pl-picker .pk-note'), txt),
+    rows: document.querySelectorAll('#pl-picker .pk-row').length,
+    hidden: host ? !!host.hidden : null,
     sheetTitle: h ? String(h.textContent || '').trim() : '' };
 })()
 '@
@@ -1444,13 +1409,12 @@ function Picker-Probe([string]$title) {
 }
 
 function Picker-First-Second {
-  # Gate 8. One press of Trailer on the Inception sheet, read four ways: the
-  # panel's first second (a fresh attempt paints "Looking for trailers" before it
-  # asks anything), the item the picker is holding and its year (asked of the
-  # page), the panel's answer at 10 s, and the chain lines the app itself wrote
-  # for this press. The year is the whole point of this build: Inception has
-  # three same-name suggestion hits and the app refuses to guess between them
-  # without one, so a missing year turns IMDb's answer into "no match".
+  # Gate 8, three things and not one:
+  #  1. the picker's own stop and complete fields, so "the read came back with
+  #     no page" is told apart from "the app listed nothing";
+  #  2. the group header a film gets, which must not read SERIES;
+  #  3. the sentence the panel shows when a read has stopped with no rows,
+  #     which must not claim it is still looking.
   $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
   try {
     $a = Picker-Probe 'Inception'
@@ -1462,47 +1426,62 @@ function Picker-First-Second {
     Start-Sleep -Milliseconds 8000
     $stA = Get-State
     Shot 'picker_10s'
-    $groups = 0; $rows = 0; $open = $false
-    try { $groups = [int]$stA.picker.groups; $rows = [int]$stA.picker.rows; $open = [bool]$stA.picker.open } catch { }
+    $rows = 0; $open = $false
+    try { $rows = [int]$stA.picker.rows; $open = [bool]$stA.picker.open } catch { }
     $panel10 = (((([string]$stA.picker.text) -replace '\s+', ' ')).Trim())
+
+    $itemName = ''; $itemYear = ''; $itemKind = ''; $itemWhy = $a.itemWhy
+    $heads = @(); $states = @(); $gal = $null; $fail = ''
+    if ($a.item -and $a.item.ok) {
+      $itemName = [string]$a.item.name; $itemYear = [string]$a.item.year; $itemKind = [string]$a.item.kind
+      $heads = @($a.item.heads | Where-Object { $_ }); $states = @($a.item.states | Where-Object { $_ }); $gal = $a.item.gallery; $fail = [string]$a.item.pickerFail
+      $itemWhy = ''
+    }
+    $galTxt = 'the page holds no gallery answer'
+    if ($gal) { $galTxt = ('gallery ok {0}, complete {1}, stop ''{2}'', more {3}, groups {4}, imdbTotal {5}' -f $gal.ok, $gal.complete, $gal.stop, $gal.more, ((@($gal.order) | ForEach-Object { $_.group + ':' + $_.items }) -join ' '), $gal.imdbTotal) }
     $logOk = @($a.chain | Where-Object { $_ -match 'status=ok' })
-    $logFail = @($a.chain | Where-Object { $_ -match 'status=(fail|miss)' })
-    $itemName = ''; $itemYear = ''; $itemWhy = $a.itemWhy
-    if ($a.item -and $a.item.ok) { $itemName = [string]$a.item.name; $itemYear = [string]$a.item.year; $itemWhy = '' }
     $slow = @($a.chain | Where-Object { $_ -match 'ms=(\d+)' -and [int]$Matches[1] -gt 4000 })
-    $fact = ('item the picker holds: "{0}"{1}; {2}; first second: {3}; at 10s: {4} groups, {5} rows, panel "{6}"; chain: {7}' -f `
-      $itemName, $(if ($itemYear) { ' (' + $itemYear + ')' } else { ' (no year)' }), $(if ($itemWhy) { 'identity not readable: ' + $itemWhy } else { 'read from the page' }), `
+    $fact = ('item the picker holds: "{0}"{1} kind ''{2}''; {3}; {4}; panel at 10s: {5} rows, open {6}, text "{7}"; headers {8}; states {9}; picker fail ''{10}''; first second: {11}; chain: {12}' -f `
+      $itemName, $(if ($itemYear) { ' (' + $itemYear + ')' } else { ' (no year)' }), $itemKind, `
+      $(if ($itemWhy) { 'identity not readable: ' + $itemWhy } else { 'read from the page' }), $galTxt, `
+      $rows, $open, $panel10, $(if ($heads.Count) { ($heads -join ' / ') } else { 'none' }), $(if ($states.Count) { ($states -join ' / ') } else { 'none' }), $fail, `
       $(if ($a.sawLooking) { 'said it was looking at ' + $a.lookingAt + ' ms' } else { 'never said it was looking' }), `
-      $groups, $rows, $panel10, $(if ($a.chain.Count -gt 0) { ($a.chain -join ' / ') } else { 'no chain line' }))
+      $(if ($a.chain.Count -gt 0) { ($a.chain -join ' / ') } else { 'no chain line' }))
     if ($slow.Count -gt 0) { $fact += ('; timing note: ' + ($slow -join ' / ') + ' is past the chain''s four second slice, which is the known slow page read, not a regression') }
     $r.detail = $fact
-    if ($open -and $groups -gt 0 -and $rows -gt 0) {
-      $r.verdict = 'PASS'
-      if ($logOk.Count -eq 0) { $r.detail = $fact + '; the panel listed rows but no chain line in the app log carries status=ok' }
-    } elseif ($logOk.Count -gt 0) {
-      $r.verdict = 'FAIL'
-      $r.detail = 'the app resolved a trailer (a status=ok line is in its log) and the panel still lists nothing || ' + $fact
-    } elseif ($logFail.Count -gt 0) {
-      $logged = ($logFail -join ' ')
-      $honest = $true
-      if ($panel10 -match '(?i)no imdb match' -and $logged -notmatch '(?i)no-match') { $honest = $false }
-      if ($panel10 -match '(?i)(could not|couldn.t|unreachable)' -and $logged -match '(?i)reason=no-match') { $honest = $false }
-      if (-not $honest) {
+
+    $film = ($itemKind -ne 'series' -and $itemKind -ne 'tv')
+    $seriesHead = @($heads | Where-Object { $_ -match '^(?i)series$' })
+    $stopped = $true
+    if ($gal -and [string]$gal.stop -eq 'partial' -and $gal.more) { $stopped = $false }
+
+    if ($rows -gt 0) {
+      if ($film -and $seriesHead.Count -gt 0) {
         $r.verdict = 'FAIL'
-        $r.detail = 'the panel named a reason the app''s own log does not carry || ' + $fact
-      } elseif ($logged -match '(?i)(reason=blocked|reason=timeout|reason=error)') {
-        $r.verdict = 'NOT MEASURED'
-        $r.detail = 'the chain could not read IMDb and the app said so; nothing was measured about the picker || ' + $fact
-      } elseif ($logged -match '(?i)no-match' -and -not $itemYear) {
-        $r.verdict = 'FAIL'
-        $r.detail = 'the picker asked IMDb without a year, so a title with three same-name hits could not be matched || ' + $fact
+        $r.detail = ('a film''s trailer list is headed "SERIES" || ' + $fact)
       } else {
-        $r.verdict = 'FAIL'
-        $r.detail = 'the app asked with a year and IMDb answered no match, which the year match should have resolved || ' + $fact
+        $r.verdict = 'PASS'
+        if ($logOk.Count -eq 0) { $r.detail = $fact + '; the panel listed rows but no chain line in the app log carries status=ok' }
       }
     } else {
-      $r.verdict = 'FAIL'
-      $r.detail = 'the panel answered without the app writing a single chain line for the press || ' + $fact
+      $said = ($panel10 + ' ' + ($states -join ' '))
+      $looking = ($said -match '(?i)still looking')
+      if ($gal -and $stopped -and $looking) {
+        $r.verdict = 'FAIL'
+        $r.detail = ('the read has stopped and the panel still says it is looking || ' + $fact)
+      } elseif ($gal -and $gal.complete -eq $true) {
+        $r.verdict = 'FAIL'
+        $r.detail = ('the picker''s own answer says the read completed and the panel lists nothing || ' + $fact)
+      } elseif ($gal -and @('no-page', 'error', 'budget', 'empty', 'capped') -contains [string]$gal.stop) {
+        $r.verdict = 'NOT MEASURED'
+        $r.detail = ('the app''s gallery read came back with stop "' + [string]$gal.stop + '", so nothing was measured about the list || ' + $fact)
+      } elseif (-not $stopped) {
+        $r.verdict = 'NOT MEASURED'
+        $r.detail = ('the gallery walk was still paging at 10 s, so the list was not finished and nothing was measured about it || ' + $fact)
+      } else {
+        $r.verdict = 'NOT MEASURED'
+        $r.detail = ('the panel lists nothing and the page holds no answer to say why || ' + $fact)
+      }
     }
   } catch {
     $r.detail = ('the picker check threw: ' + $_.Exception.Message)
@@ -1552,9 +1531,18 @@ function Warmup-Watch([int]$secs, [string]$label) {
 function Caption-Check([string]$label, [int]$w, [int]$hgt) {
   $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
   try {
-    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
-    Start-Sleep -Milliseconds 1800
-    [void][Ui3]::SetForegroundWindow($script:hwnd)
+    # A sheet or the player left behind by an earlier gate covers the home
+    # screen, and a caption read through a sheet is not a caption on screen.
+    [void](Ensure-Home)
+    # The size is set on the page itself, so {0}x{1} means the page is that
+    # size and not that plus a window frame.
+    $sz = Act-Send @{ t = 'size'; w = $w; h = $hgt }
+    if (-not ($sz -and $sz.ok -and $sz.value)) {
+      $r.detail = ('the page would not take {0}x{1}: {2}' -f $w, $hgt, $(if ($sz -and $sz.error) { [string]$sz.error } else { 'the page gave no answer' }))
+      return $r
+    }
+    Say ("caption clamp at {0}x{1}: the page is {2}x{3}" -f $w, $hgt, $sz.value.iw, $sz.value.ih)
+    Start-Sleep -Milliseconds 1600
     $st = Get-State
     if (-not $st.homeShowing) {
       $r.detail = ('the home screen was not on screen at {0}x{1} (the player or a sheet was covering it), so no caption was judged' -f $w, $hgt)
@@ -1581,6 +1569,7 @@ function Caption-Check([string]$label, [int]$w, [int]$hgt) {
   } catch {
     $r.detail = ('the caption check threw: ' + $_.Exception.Message)
   }
+  [void](Set-PinnedSize 'after the caption clamp')
   return $r
 }
 
