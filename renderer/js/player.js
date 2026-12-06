@@ -764,6 +764,9 @@
          its trailers, and heading it "Series" states something the item is not. */
       const isSeries = !!(this.item && this.item.kind === 'series');
       const shown = (g && g.order ? g.order : []).reduce((n, e) => n + (e.items || []).length + (more ? (e.extras || []).length : 0), 0);
+      /* One group on a film says nothing the panel title has not already said:
+         the count is folded into the title and the group header is not drawn. */
+      const oneFilmGroup = !isSeries && !!g && (g.order || []).length === 1;
       const body = (g && g.order ? g.order : []).map((entry) => {
         const label = entry.group === 'series' ? (isSeries ? 'Series' : 'Trailers')
           : (isSeries ? 'Season ' + entry.group : 'Trailers');
@@ -785,6 +788,7 @@
           inner = '<div class="pk-state looking">Still looking</div>';
         }
         const count = list.length ? list.length + (list.length === 1 ? ' video' : ' videos') : (state === 'none' ? 'none' : '');
+        if (oneFilmGroup) return `<div class="pk-group">${inner}</div>`;
         return `<div class="pk-group"><div class="pk-head"><b>${esc(label)}</b><span>${esc(count)}</span></div>${inner}</div>`;
       }).join('');
       /* Three states, never two. An empty list is only "No trailers" when the
@@ -816,7 +820,10 @@
           (stopped ? '<button class="pk-again" id="pk-imdb">Open on IMDb</button>' : '') + '</div>'
         : '';
       const extrasCount = g && g.picker ? g.picker.extrasCount : 0;
-      p.innerHTML = `<div class="pk-top"><span class="pk-title">Trailers</span>` +
+      /* A film's single group is the whole panel, so its count rides in the
+         title instead of in a header under it. */
+      const titleCount = oneFilmGroup && shown ? ' \u00b7 ' + shown + (shown === 1 ? ' video' : ' videos') : '';
+      p.innerHTML = `<div class="pk-top"><span class="pk-title">Trailers${esc(titleCount)}</span>` +
         (extrasCount ? `<button class="pk-toggle${more ? ' on' : ''}" id="pk-more">${more ? 'Hide extras' : 'More'}</button>` : '') +
         `<button class="pk-x" id="pk-close" title="Close">${ICONS.close}</button></div>` +
         `<div class="pk-body">${inner}</div>` + foot;

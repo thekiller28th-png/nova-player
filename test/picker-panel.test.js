@@ -69,16 +69,19 @@ const gallery = (over) => Object.assign({
 /* ------------------------------------------------------ a film's headers -- */
 
 const filmHtml = paint({ item: film, gallery: gallery() });
-check('a film with trailers still gets a group header', heads(filmHtml).length === 1, heads(filmHtml).join(' / '));
-check('a film\'s own list is headed "Trailers"', heads(filmHtml)[0] === 'Trailers', heads(filmHtml).join(' / '));
+check('a film does not get a group header under its own title', heads(filmHtml).length === 0, heads(filmHtml).join(' / '));
 check('a film\'s panel never says "Series"', count(filmHtml, 'Series') === 0);
 check('a film\'s panel never says "Season"', count(filmHtml, 'Season') === 0);
-check('the panel is still titled Trailers', count(filmHtml, '<span class="pk-title">Trailers</span>') === 1);
+check('the count is folded into the panel title', count(filmHtml, 'Trailers \u00b7 1 video') === 1,
+  (filmHtml.match(/<span class="pk-title">[^<]*<\/span>/) || [''])[0]);
+check('the film\'s trailer is still a row', rows(filmHtml) === 1);
 
 const filmTwo = paint({ item: film, gallery: gallery({
   order: [{ group: 'series', items: [vid('v1', 'Trailer'), vid('v2', 'Teaser')], extras: [], hidden: 0 }]
 }) });
-check('two trailers on a film are still trailers', heads(filmTwo).join(' / ') === 'Trailers' && rows(filmTwo) === 2);
+check('two trailers on a film are both rows', rows(filmTwo) === 2);
+check('and the title counts both', count(filmTwo, 'Trailers \u00b7 2 videos') === 1,
+  (filmTwo.match(/<span class="pk-title">[^<]*<\/span>/) || [''])[0]);
 
 /* ---------------------------------------------------- a series' headers -- */
 

@@ -86,47 +86,27 @@ let imdbWarmStarted = false;
 /* The warm-up's cost is the challenge page's own script: measured at seven to
    eight seconds above half a core, and blocking stylesheets on top of images and
    media did not move it, because it is script time. Scripts cannot be touched
-   without breaking the page. What can be done is not to spend it while the
-   viewer is doing something: the warm-up waits for the player and the sheets to
-   be closed, and gives up rather than compete. */
+   without breaking the page. What can be done is not to spend it while he is
+   looking at the app: the warm-up waits for the window to lose focus. */
+/* Focus is the whole condition. A window he is looking at is a window whose
+   sheet, picker or grid a pegged core would be felt in, and a window he has
+   left cannot stutter no matter what runs behind it. Reading the DOM to guess
+   at "busy" was the old rule and it deferred the warm-up for as long as he was
+   doing anything at all, which is most of a session. */
 async function appIsBusy(win) {
-  /* Unfocused is the best moment there is: nothing he is looking at can stutter. */
-  try { if (!win.isFocused()) return false; } catch (e) {}
-  try {
-    return await win.webContents.executeJavaScript(
-      "!!document.querySelector('.player:not(.hidden)')" +
-      " || !!document.querySelector('.pl-picker:not([hidden])')" +
-      " || !!document.querySelector('#detail:not(.hidden)')" +
-      /* A grid being scrolled or a card being hovered is exactly when a pegged
-         core would be felt, so any input in the last few seconds counts as busy. */
-      " || (Date.now() - (window.__novaLastInput || 0) < 5000)",
-      true
-    );
-  } catch (e) { return false; }
-}
-
-/* Quiet tracking, injected once into the app page: the renderer's own listeners
-   see mouse, wheel, scroll, keys and touch, which the main process cannot. */
-function trackQuiet(win) {
-  try {
-    win.webContents.executeJavaScript(
-      "(() => { if (window.__novaQuiet) return true; window.__novaQuiet = true;" +
-      " window.__novaLastInput = Date.now();" +
-      " const bump = () => { window.__novaLastInput = Date.now(); };" +
-      " ['mousemove','wheel','scroll','keydown','pointerdown','touchstart'].forEach((e) =>" +
-      " window.addEventListener(e, bump, { passive: true, capture: true })); return true; })()",
-      true
-    ).catch(() => {});
-  } catch (e) {}
+  try { return win.isFocused(); } catch (e) { return false; }
 }
 
 async function warmImdbSession(win) {
   if (imdbWarmStarted) return;
-  for (let wait = 0; wait < 6; wait++) {
+  /* Waits for the first moment the window is not focused, however long that
+     takes. There is nothing to lose by waiting: the warm-up exists so a title
+     read is fast, and giving up because he was reading a sheet is the one thing
+     it must not do. */
+  while (!imdbWarmStarted) {
     if (!win || win.isDestroyed()) return;
     if (!(await appIsBusy(win))) break;
-    if (wait === 5) return;                 /* busy every time: leave it for this launch */
-    await new Promise((r) => setTimeout(r, 20000));
+    await new Promise((r) => setTimeout(r, 2000));
   }
   if (imdbWarmStarted) return;
   imdbWarmStarted = true;
@@ -347,7 +327,6 @@ function createWindow() {
      calls; nothing the viewer is looking at waits on this, and a failure here
      is never surfaced. */
   win.webContents.once('did-finish-load', () => {
-    trackQuiet(win);
     setTimeout(() => { warmImdbSession(win); }, 10000);
   });
 
