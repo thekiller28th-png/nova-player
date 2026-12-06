@@ -528,15 +528,28 @@ body{background:var(--p-ground);color:var(--p-ink)}
 .detail-cols{grid-template-columns:minmax(0,1fr)}
 .detail-cols:has(> .detail-side:not(:empty)){grid-template-columns:minmax(0,1fr) 236px}
 @media (min-width:1360px){
+  /* One block, one rhythm: the first content row starts right where the hero
+     ends and the cast sits beside it, not floating a row higher. */
   .detail-main-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);
     column-gap:60px;align-items:start}
-  .detail-watched{grid-column:1;grid-row:1}
-  .detail-plot{grid-column:1;grid-row:2;max-width:64ch}
+  .detail-main-col .episodes{grid-column:1;grid-row:1;margin-top:0}
+  .detail-main-col .detail-watched{grid-column:1;grid-row:1}
+  .detail-main-col .detail-plot{grid-column:1;grid-row:2;max-width:64ch;margin-top:0}
+  /* a film has no episode list, so the plot takes the first row itself */
+  .detail-main-col:not(:has(.episodes)) .detail-plot{grid-row:1}
+  .detail-main-col:not(:has(.episodes)) .detail-watched + .detail-plot{grid-row:2}
   .detail-main-col .cast{grid-column:2;grid-row:1 / span 2;align-self:start}
   .detail-main-col .more-row{grid-column:1 / -1;grid-row:3}
-  /* the cast sits in a column now, so it wraps instead of scrolling sideways */
-  .detail-main-col .cast-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));
-    gap:18px 14px;overflow:visible;-webkit-mask-image:none;mask-image:none}
+  /* The cast is a rail here, not a strip: face beside name and role, one per
+     row. Three people then fill the column to the height of the plot beside
+     them instead of leaving a hole under a floating cluster. */
+  .detail-main-col .cast-list{display:flex;flex-direction:column;gap:16px;
+    overflow:visible;-webkit-mask-image:none;mask-image:none}
+  .detail-main-col .cast-card{flex-direction:row;align-items:center;gap:13px;width:100%;text-align:left}
+  .detail-main-col .cast-card .cast-face{width:52px;height:52px;flex:0 0 auto}
+  .detail-main-col .cast-card b,.detail-main-col .cast-card .cast-role{max-width:none;text-align:left}
+  .detail-main-col .cast-card > span:last-child{display:flex;flex-direction:column;gap:3px;min-width:0}
+  .detail-main-col .cast-initials{font-size:16px}
 }
 @media (min-width:1600px){
   .detail-hero-inner,.detail-body-wrap{max-width:1420px}
