@@ -305,8 +305,8 @@
 .ctl { --fix-y: -0.50px; }
 .ctl:has(.lbl).pri  { --fix-x: -1.50px; }
 .ctl:has(.lbl).ghost { --fix-x: -0.25px; }
-.ctl:has(.lbl).ghost:has(.ic-trailer) { --fix-x: 0.50px; }
-.ctl:has(.lbl).ghost:has(.ic-plus)    { --fix-x: -0.50px; }
+.ctl:has(.lbl).ghost:has(.ic-play) { --fix-x: -1.75px; }
+.ctl:has(.lbl).ghost:has(.ic-heart) { --fix-x: -1.25px; }
 .ctl:has(.lbl).pri.sm   { --fix-x: -1.25px; }
 .ctl:has(.lbl).ghost.sm { --fix-x: -0.75px; }
 .ctl:has(.lbl).quiet { --fix-x: 1.05px; }
@@ -314,6 +314,30 @@
 .ctl:has(.lbl).navitem { --fix-x: 0.75px; }
 
 /* glyphs whose ink sits off-centre inside their own box (measured) */
-.ctl:not(:has(.lbl)) .ic-play  { transform: translateX(-1.00px); }
+.ctl:not(:has(.lbl)) .ic-play  { transform: translate(-1.00px, -0.50px); }
 .ctl:not(:has(.lbl)) .ic-right { transform: translateX(-1.00px); }
 .ctl:not(:has(.lbl)) .ic-left  { transform: translateX(1.00px); }
+.ctl:not(:has(.lbl)) .ic-plus  { transform: translateY(-1.00px); }
+/* the trailer button is the ghost button carrying the play glyph, and that
+   glyph's ink sits 2px right of its box centre: the glyph moves, the gap to
+   the label closes with it, the button itself stays where the flex puts it */
+#detail .ctl:has(.lbl) .ic-play { transform: translateX(-2.00px); }
+/* the hero pair keeps his approved offsets, so its play glyph is not moved */
+.btn.ctl.icon .ic-heart { transform: translateY(-1.00px); }
+/* in the 32px hover panel the heart sits 1px high instead */
+.ph-btn:has(.ic-heart) { --fix-y: 1.50px; }
+
+/* the hover panel's controls are 32px, so the same face offset lands larger
+   in proportion: they carry their own two values */
+.ph-btn { --fix-y: 0.50px; }
+.ph-btn.ph-more { --fix-x: 1.00px; }
+
+/* the avatar's initial is Playfair at 13px and the serif's ink sits low in the
+   line box: 3px of bottom padding lifts it 1.5px inside the circle */
+.avatar.ctl { padding-bottom: 3px; }
+
+/* the face is not vertically symmetric: every letterspaced label sits about a
+   pixel low in its box, and the avatar's serif initial a little lower. These
+   are the only vertical values in the system and they are per family. */
+.ctl.navitem .lbl { --lbl-y: -1.00px; }
+.ctl.avatar  .lbl { --lbl-y: -1.50px; }
