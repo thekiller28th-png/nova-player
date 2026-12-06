@@ -211,8 +211,15 @@
     if (name !== 'home' && window.Billboard) Billboard.stop();
     if (name === 'home' && window.Billboard && !Billboard.hero) Billboard.init(document.querySelector('#view-home .hero'), Billboard.items);
     App.view = name;
-    $$('.nav-item').forEach(b => b.classList.toggle('on', b.dataset.view === name));
+    const fromView = $('.view.active');
+    /* the nav underline swaps at +400ms, after the new page has landed */
+    const navBtn = $$('.nav-item').find(b => b.dataset.view === name);
+    $$('.nav-item').forEach(b => b.classList.remove('on'));
+    clearTimeout(App._navT);
+    if (navBtn) App._navT = setTimeout(() => navBtn.classList.add('on'), 400);
     $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
+    const toView = document.getElementById('view-' + name);
+    if (window.Motion && fromView && toView && fromView !== toView) Motion.pageChange(fromView, toView);
     const crumb = $('#crumbs');
     const item = NAV.find(n => n.id === name);
     if (crumb) crumb.textContent = item ? item.label : '';
@@ -455,6 +462,8 @@
     const actorBtn = e.target.closest('[data-actor]');
     if (actorBtn) { Views.Actor.open(actorBtn.dataset.actor); return; }
 
+    const posterEl = e.target.closest('.poster, .t10-card, .chan-card, .cw-tile');
+    if (posterEl) window.__mOrigin = posterEl.getBoundingClientRect();
     const openDetail = e.target.closest('[data-open-detail]');
     if (openDetail) { Views.Detail.open(openDetail.dataset.openDetail, openDetail.dataset.id); return; }
 
@@ -1072,6 +1081,8 @@
   };
 
   App.boot = boot;
+  /* the top bar's scroll state listens to whichever view is scrolling */
+  if (window.Motion) Motion.watchBar(document.getElementById('views'));
   App.setView = setView;
   window.Nova = { boot, setView, resolvePlay };
 })();

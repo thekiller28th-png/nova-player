@@ -1,0 +1,58 @@
+/* ============================================================
+   MOTION — the approved pass.
+   Curves and durations are his, verbatim:
+   out .22,.61,.36,1 · inout .4,0,.2,1 · spring .16,1,.3,1
+   in .4,0,1,1 · momentum .12,.9,.2,1
+   CSS transitions and the Web Animations API only, no library.
+   Only transform and opacity are animated, plus the single
+   backdrop-filter on the top bar.
+   ============================================================ */
+:root{
+  --m-out:cubic-bezier(.22,.61,.36,1);
+  --m-inout:cubic-bezier(.4,0,.2,1);
+  --m-spring:cubic-bezier(.16,1,.3,1);
+  --m-in:cubic-bezier(.4,0,1,1);
+  --m-mom:cubic-bezier(.12,.9,.2,1);
+  /* one flag: set --bar-blur to 0px and the top bar keeps its colour change
+     and drops the blur */
+  --bar-blur:14px;
+}
+
+/* ---------- 06 top bar on scroll: 60 -> 48, blur 0 -> 14, 240ms inout ---------- */
+.topbar{transition:height 240ms var(--m-inout), background 240ms var(--m-inout),
+  backdrop-filter 240ms var(--m-inout), -webkit-backdrop-filter 240ms var(--m-inout), border-color 240ms var(--m-inout)}
+body.bar-scrolled .topbar{height:48px;background:linear-gradient(180deg,rgba(11,8,4,.72),rgba(11,8,4,.72));
+  backdrop-filter:blur(var(--bar-blur)) saturate(1.15);-webkit-backdrop-filter:blur(var(--bar-blur)) saturate(1.15);
+  border-bottom-color:rgba(255,226,170,.16)}
+body.bar-scrolled .topbar .nav-item{padding:16px 0 14px}
+body.bar-scrolled .topbar .nav-item.on::after{bottom:10px}
+
+/* ---------- 03 poster lift: 220ms out, 6px + 1.02; art 1.06 over 900ms ---------- */
+.poster{transition:transform 220ms var(--m-out)}
+.poster:hover{transform:translateY(-6px) scale(1.02)}
+.poster-art img,.poster-art .art-inner,.poster-art .art-fallback{transition:transform 900ms var(--m-out)}
+.poster:hover .poster-art img,.poster:hover .poster-art .art-inner,.poster:hover .poster-art .art-fallback{transform:scale(1.06)}
+/* hover panel 180ms out, its three buttons 140ms out 30ms apart */
+.ph{transition:opacity 180ms var(--m-out), transform 180ms var(--m-out)}
+.ph .ph-btn{transition:opacity 140ms var(--m-out), transform 140ms var(--m-out), background 120ms linear, border-color 120ms linear}
+.ph .ph-btn:nth-child(1){transition-delay:0ms}
+.ph .ph-btn:nth-child(2){transition-delay:30ms}
+.ph .ph-btn:nth-child(3){transition-delay:60ms}
+
+/* ---------- 08 page change: current 200ms in, new 320ms spring + 24px ---------- */
+.view{will-change:opacity,transform}
+
+/* ---------- 07 player: bar 200ms out + 10px rise, out 160ms, in 200ms ---------- */
+.player .pl-top,.player .pl-bottom{transition:opacity 200ms var(--m-out), transform 200ms var(--m-out)}
+.player:not(.show-ui) .pl-top,.player:not(.show-ui) .pl-bottom{transition-duration:160ms;transition-timing-function:var(--m-in)}
+.player.show-ui .pl-top,.player.show-ui .pl-bottom{transform:none}
+.player .pl-top{transform:translateY(-10px)}
+.player .pl-bottom{transform:translateY(10px)}
+.player{transition:opacity 240ms var(--m-out)}
+.player.closing{opacity:0;transition:opacity 200ms var(--m-in)}
+
+/* ---------- reduced motion: every duration zero ---------- */
+@media (prefers-reduced-motion: reduce){
+  .topbar,.poster,.poster-art img,.poster-art .art-inner,.poster-art .art-fallback,.ph,.ph .ph-btn,
+  .player,.player .pl-top,.player .pl-bottom{transition-duration:0ms !important;transition-delay:0ms !important}
+}

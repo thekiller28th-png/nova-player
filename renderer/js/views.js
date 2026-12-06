@@ -249,6 +249,7 @@
     }
     $('#h-shelves', v).innerHTML = shelves.join('');
     API.bootMark && API.bootMark('home-shelves');
+    if (window.Motion) Motion.firstPaint(v);
     popPromise.then((html) => {
       const cont = $('#h-shelves', v);
       if (!html || !cont || !cont.isConnected) return;
@@ -408,8 +409,13 @@
   }
   async function fillHero(v, item) {
     const hero = v.querySelector('.hero');
+    /* A billboard that changes title crossfades: the still over 700ms inout and
+       the copy out, swapped and back on the timings in the motion spec. The
+       first paint of a hero is not a swap. */
+    const changing = !!(hero && hero.dataset.heroId && hero.dataset.heroId !== String(item.id) && window.Motion);
     if (hero) hero.dataset.heroId = String(item.id);
-    paintHero(v, item, null);
+    if (changing) Motion.heroSwap(hero, () => paintHero(v, item, null));
+    else paintHero(v, item, null);
     if (item.kind !== 'movie') return;
     try {
       const info = await API.vodInfo(item.id);
@@ -977,6 +983,8 @@
       const host = $('#detail');
       host.classList.remove('hidden');
       host.innerHTML = `<div class="detail-inner"><div class="spinner-sm"></div></div>`;
+      host._mSeq = (host._mSeq || 0) + 1;
+      if (window.Motion) Motion.sheetOpen(host, window.__mOrigin || null);
       try {
         if (kind === 'movie') await this.movie(host, id);
         else if (kind === 'series') await this.series(host, id);
@@ -984,7 +992,20 @@
         host.innerHTML = `<button class="detail-back ctl icon ghost" data-back-detail title="Back (Esc)"><span class="ct">${ICONS.back}</span></button><div class="detail-inner">${emptyState('Could not load this title', e.message || '')}</div>`;
       }
     },
-    close() { const h = $('#detail'); h.classList.add('hidden'); h.innerHTML = ''; },
+    close() {
+      const h = $('#detail');
+      if (!h || h.classList.contains('hidden')) return;
+      /* 240ms in, then the sheet is emptied. A second close while it is already
+         closing is a no-op rather than a second animation. */
+      const seq = h._mSeq = (h._mSeq || 0) + 1;
+      /* a sheet opened again while this close is in flight keeps its content:
+         only the close that is still the latest one is allowed to empty it */
+      const done = () => {
+        if (h._mSeq !== seq) return;
+        h.classList.add('hidden'); h.innerHTML = ''; h.style.transformOrigin = '';
+      };
+      if (window.Motion) Motion.sheetClose(h).then(done); else done();
+    },
     isOpen() { const h = $('#detail'); return !!(h && !h.classList.contains('hidden')); },
     async movie(host, id) {
       const info = await API.vodInfo(id);
