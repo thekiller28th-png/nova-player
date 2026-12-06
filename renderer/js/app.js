@@ -313,6 +313,22 @@
     API.bootMark('home-ready');
   }
 
+  /* The per-title call fills gaps; it never blanks a value the row already
+     had. The payload carries an empty string (and a zero rating, and the word
+     Untitled) for whatever the provider does not send, and assigning it over the
+     row erased the row's own trailer id, its artwork and its rating on the way
+     to the trailer modal. So the payload wins wherever it has something, and the
+     row only supplies what it left empty. */
+  function mergeTitleInfo(row, info) {
+    const out = Object.assign({}, info || {});
+    const blank = (v) => v === undefined || v === null || v === 0
+      || String(v).trim() === '' || String(v) === 'Untitled';
+    for (const k of Object.keys(row || {})) {
+      if (blank(out[k]) && !blank(row[k])) out[k] = row[k];
+    }
+    return out;
+  }
+
   /* ------- resolution of playable items ------- */
   async function resolvePlay(kind, id, extra) {
     extra = extra || {};
@@ -468,7 +484,7 @@
       if (!item.name || !(item.year || item.released)) {
         try {
           const info = kind === 'series' ? await API.seriesInfo(id) : await API.vodInfo(id);
-          item = Object.assign({ kind, id: String(id) }, item, info || {});
+          item = Object.assign({ kind, id: String(id) }, mergeTitleInfo(item, info));
         } catch (_) {}
       }
       /* The season on screen travels with the press: a season page asks for
