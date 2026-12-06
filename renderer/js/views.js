@@ -342,6 +342,42 @@
     if (i < 1) return esc(t);
     return esc(t.slice(0, i + 1)) + ' <em>' + esc(t.slice(i + 2)) + '</em>';
   }
+  /* A title logo, drawn only where the design sets the title as display type:
+     the billboard and the detail sheet. The text title paints first and is the
+     fallback for every case that has no confident match: no key, no year to
+     confirm against, no PNG mark in TMDB, a mark that fails to load, or an
+     Arabic title (the marks are Latin and the tail rule is Latin too).
+
+     The lookup is per title and cached in the main process, so a shelf that
+     repaints does not re-ask. The h1 keeps its own id so a hero that swaps
+     while the lookup is in flight cannot paint the wrong mark. */
+  function drawLogo(host, item, where) {
+    if (!host || !item || !item.name || !window.API || !API.logo) return;
+    const id = String(item.id);
+    host.dataset.logoFor = id;
+    API.logo({ kind: item.kind, name: item.name, released: item.released || item.year || '',
+      duration: item.duration, runtime: item.runtime })
+      .then((lg) => {
+        if (!lg || !lg.url) return;
+        if (host.dataset.logoFor !== id || !host.isConnected) return;
+        const img = document.createElement('img');
+        img.className = 'title-logo ' + (where || '');
+        img.src = where === 'sheet' ? (lg.heroUrl || lg.url) : (lg.url || lg.heroUrl);
+        img.alt = item.name;
+        img.decoding = 'async';
+        if (lg.tint === 'foreground') img.dataset.tint = 'fg';
+        img.addEventListener('error', () => img.remove(), { once: true });
+        img.addEventListener('load', () => {
+          /* A mark that would be wider than its column is capped by CSS; a mark
+             that arrives taller than the line it replaces is capped here so a
+             very square mark cannot push the CTA row down. */
+          host.classList.add('has-logo');
+        }, { once: true });
+        host.replaceChildren(img);
+      })
+      .catch(() => {});
+  }
+
   function paintHero(v, item, info) {
     let art = $('.hero-art', v);
     if (!art) { art = document.createElement('div'); art.className = 'hero-art'; v.querySelector('.hero').prepend(art); }
@@ -404,6 +440,7 @@
         <button class="btn ctl ghost" data-open-detail="${esc(item.kind)}" data-id="${esc(item.id)}"><span class="ct">${ICONS.info}<span class="lbl">More info</span></span></button>
         <button class="btn ctl icon ghost" data-fav="${esc(item.kind)}" data-id="${esc(item.id)}" title="My list"><span class="ct">${ICONS.heart}</span></button>
       </div>`;
+    drawLogo($('.hero-body h1', v), item, 'hero');
     const hero = v.querySelector('.hero');
     if (hero && window.markDir) window.markDir(hero);
   }
@@ -1035,6 +1072,7 @@
           </div>
           <div class="more-row" id="more-row"></div>
         </div></div>`;
+      drawLogo(host.querySelector('.detail-head h1'), item, 'sheet');
       loadCast(host, item, info);
       loadMore(host, item, info);
     },
@@ -1084,6 +1122,7 @@
           <div class="more-row" id="more-row"></div>
         </div></div>`;
       host._seasons = seasons; host._series = info;
+      drawLogo(host.querySelector('.detail-head h1'), item, 'sheet');
       loadCast(host, item, info);
       loadMore(host, item, info);
       $$('.dd-opt[data-season]', host).forEach(b => b.addEventListener('click', () => {

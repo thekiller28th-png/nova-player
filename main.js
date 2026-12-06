@@ -651,6 +651,15 @@ ipcMain.handle('tmdb:backdrop', async (_e, item) => {
   if (!key) return null;
   try { return await tmdb.backdrop(key, item || {}); } catch (e) { return null; }
 });
+/* Title logos. One lookup per title, cached in lib/tmdb.js, and only on a
+   confident match: exact title, the same year, and a corroborating field when
+   the name is ambiguous. No key means no logo, which is why the text title is
+   always the thing that paints first. */
+ipcMain.handle('tmdb:logo', async (_e, item) => {
+  const key = tmdbKey();
+  if (!key) return null;
+  try { return await tmdb.logo(key, item || {}); } catch (e) { return null; }
+});
 ipcMain.handle('tmdb:actor', async (_e, name) => {
   const key = tmdbKey();
   if (!key) return { ok: false, reason: 'no-key' };

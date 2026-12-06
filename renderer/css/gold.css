@@ -171,6 +171,17 @@ body{background:var(--p-ground);color:var(--p-ink)}
 .hero h1{font-family:'Playfair Display','Amiri',serif;font-size:42px;line-height:1.06;font-weight:500;
   letter-spacing:-.004em;color:var(--p-ink);max-width:none;text-shadow:none}
 .hero h1 em{font-style:italic;color:var(--p-accent-lt)}
+/* A title logo replaces the display title in place: the h1 is the box, the mark
+   is its content. Height is the only thing set, width follows the mark's own
+   aspect, and a mark wider than the column is capped rather than squashed.
+   The dark-mark tint is the UI foreground, the same cream as the type it
+   replaces, so a black-on-transparent mark reads as part of the title. */
+.hero h1 .title-logo{display:block;height:clamp(36px,4.4vw,56px);width:auto;
+  max-width:min(100%,420px);object-fit:contain;object-position:left center}
+.detail-head h1 .title-logo{display:block;height:clamp(26px,3vw,42px);width:auto;
+  max-width:min(100%,380px);object-fit:contain;object-position:left center}
+h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturate(1.3) brightness(1.02);opacity:.95}
+.hero.rtl h1 .title-logo,.detail-head h1.ar .title-logo{object-position:right center;margin-left:auto}
 .hero .meta{margin-top:12px;gap:7px;font-size:8.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--p-ink-2)}
 .hero .meta i{width:2px;height:2px;background:rgba(251,242,220,.50);opacity:1}
 .hero .hero-score{color:var(--p-accent-lt)}
