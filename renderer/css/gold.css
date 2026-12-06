@@ -689,6 +689,11 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
   color:rgba(251,242,220,.72);font:inherit;font-size:9px;letter-spacing:.14em;text-transform:uppercase;cursor:pointer;
   position:relative;display:inline-flex;align-items:center}
 .v15 .pbtns .pl-ar::before{content:'';position:absolute;inset:-6px;border-radius:8px}
+/* The ratio mark in front of the label, at the same optical size and stroke as
+   the round glyph buttons beside it: the word Auto alone did not read as an
+   aspect control. */
+.v15 .pbtns .pl-ar .ar-ic{display:inline-flex;align-items:center;margin-right:7px;opacity:.9}
+.v15 .pbtns .pl-ar .ar-ic svg{width:14px;height:14px;display:block}
 .v15 .pbtns .pl-ar:hover{color:var(--p-ink);border-color:var(--sec-line)}
 /* ---------- title card over a clip ----------
    The trailer chain's last resort is a window on the film itself. The card is

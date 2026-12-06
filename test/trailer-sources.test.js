@@ -33,11 +33,13 @@ const src = (name, fn) => ({ name: name, resolve: fn });
     assert(r.ok && r.source === 'good' && r.ext === 'mp4', JSON.stringify(r));
   });
 
-  await ok('with nothing resolved it returns the film clip, not a failure', async () => {
+  await ok('with nothing resolved it is a miss, not the film itself', async () => {
+    /* The film's own stream used to be the answer here, which is how a Trailer
+       press ended up playing the title from a random point. */
     ts.__clearSources();
     ts.register(src('a', async () => ({ ok: false, reason: 'no-match' })));
     const r = await ts.resolveAny({ name: 'X', runtime: '96' });
-    assert(r.ok && r.source === 'clip' && r.clip && r.clip.duration === 30, JSON.stringify(r));
+    assert(!r.ok && r.reason === 'no-trailer' && !r.url, JSON.stringify(r));
   });
 
   await ok('one deadline covers the chain: a slow source leaves no time for the next', async () => {
@@ -49,7 +51,7 @@ const src = (name, fn) => ({ name: name, resolve: fn });
     const r = await ts.resolveAny({ name: 'X' }, { deadlineMs: 500 });
     const ms = Date.now() - t0;
     assert.strictEqual(secondRan, false, 'the second source should not have run');
-    assert(r.ok && r.source === 'clip', JSON.stringify(r));
+    assert(!r.ok && r.source === 'none', JSON.stringify(r));
     assert(ms < 1200, 'took ' + ms);
   });
 
@@ -58,7 +60,7 @@ const src = (name, fn) => ({ name: name, resolve: fn });
     ts.register(src('hang', () => new Promise(() => {})));
     const t0 = Date.now();
     const r = await ts.resolveAny({ name: 'X' }, { deadlineMs: 400 });
-    assert(r.ok && r.source === 'clip', JSON.stringify(r));
+    assert(!r.ok && r.source === 'none', JSON.stringify(r));
     assert(Date.now() - t0 < 1200);
   });
 

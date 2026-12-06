@@ -769,8 +769,12 @@
         state = { muted: v.muted, volume: v.volume };
       }
       b.innerHTML = state ? VolIcon(state) : ICONS.mute;
-      b.disabled = !state;
+      /* Dimmed, not disabled: a control that flips to disabled for the moment
+         between a preview starting and the panel noticing it would swallow the
+         press that was meant to unmute it. The handler is a no-op when nothing
+         is playing, which is the only case this dims for. */
       b.classList.toggle('off', !state);
+      b.setAttribute('aria-disabled', state ? 'false' : 'true');
       b.title = !state ? 'Nothing playing to unmute' : (state.muted || state.volume === 0 ? 'Unmute the preview' : 'Mute the preview');
     },
 
