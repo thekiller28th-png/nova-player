@@ -213,7 +213,7 @@ function Hero-Check([string]$label, [int]$w, [int]$hgt) {
     Start-Sleep -Milliseconds 2500
   }
   $st = Get-State
-  Say ("hero {0}: asked for {1}x{2}; window {3}; page {4}x{5} at dpr {6}" -f $label, $w, $hgt, (RectStr (Get-WinRect)), $st.iw, $st.ih, $st.dpr)
+  Say ("hero {0}: asked for {1}x{2}; window {3}; page {4}x{5} at dpr {6}; the billboard is showing '{7}'" -f $label, $w, $hgt, (RectStr (Get-WinRect)), $st.iw, $st.ih, $st.dpr, $st.heroTitle)
   foreach ($smp in $seen) {
     Say ("  hero sample: {0}; picture {1}x{2} in a {3}x{4} box; class '{5}' portrait '{6}'; src {7}" -f $smp.v, $smp.nw, $smp.nh, $smp.box, $smp.boxh, $smp.cls, $smp.portrait, $smp.src)
   }
@@ -252,6 +252,42 @@ function T10-Check([string]$label) {
 
 $script:mltByTitle = @{}
 
+function Net-Lines {
+  $f = Join-Path $out 'net.log'
+  if (Test-Path $f) { return @(Get-Content $f) }
+  return @()
+}
+
+function Net-Report([string]$label, [int]$from) {
+  $all = @(Net-Lines)
+  $new = @()
+  if ($all.Count -gt $from) { $new = @($all[$from..($all.Count - 1)]) }
+  $gg = @($new | Where-Object { $_ -match 'googlevideo|ytimg|youtube' })
+  $tm = @($new | Where-Object { $_ -match 'themoviedb|tmdb' })
+  Say ("network ({0}): {1} matching request(s) while this was on screen; youtube/googlevideo/ytimg {2}; themoviedb {3}" -f $label, $new.Count, $gg.Count, $tm.Count)
+  foreach ($l in ($gg | Select-Object -First 10)) { Say ("  yt: " + $l) }
+  foreach ($l in ($tm | Select-Object -First 8)) { Say ("  tmdb: " + $l) }
+}
+
+function Close-Sheet {
+  for ($i = 0; $i -lt 3; $i++) {
+    $st = Get-State
+    if (-not $st.detailOpen -and -not $st.trailer.open) { return $true }
+    if ($st.trailer.open) {
+      $tc = Px-Point $st.rects.tmClose
+      if ($tc) { [Ui3]::Click($tc.X, $tc.Y) } else { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B) }
+    } else {
+      $dc = Px-Point $st.rects.detailClose
+      if ($dc) { [Ui3]::Click($dc.X, $dc.Y) } else { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B) }
+    }
+    Start-Sleep -Milliseconds 1300
+  }
+  $st = Get-State
+  $ok = (-not $st.detailOpen -and -not $st.trailer.open)
+  if (-not $ok) { Say ("close sheet: STILL OPEN after three tries (sheet {0}, trailer {1})" -f $st.detailOpen, $st.trailer.open) }
+  return $ok
+}
+
 function Cold-Sheet {
   $st = Get-State
   $hb = Px-Point $st.rects.heroMore
@@ -275,8 +311,8 @@ function Cold-Sheet {
     Say ("cold sheet trace: first sample {0} card(s); fewest {1}; most {2}; first non-empty after {3} ms; {4} samples" -f $c.mltTrace.cur.firstCount, $c.mltTrace.cur.minCount, $c.mltTrace.cur.maxCount, $c.mltTrace.cur.filledAfterMs, $c.mltTrace.cur.samples)
   }
   Shot 'cold_sheet'
-  $dc = Px-Point (Get-State).rects.detailClose
-  if ($dc) { [Ui3]::Click($dc.X, $dc.Y); Start-Sleep -Milliseconds 1200 }
+  $closed = Close-Sheet
+  Say ("cold sheet: sheet closed again afterwards {0}" -f $closed)
 }
 
 function Mlt-Compare([string]$one, [string]$two) {
@@ -320,10 +356,22 @@ function Open-Detail([string]$query) {
 }
 
 function Trailer-Test([string]$label, [string]$query) {
-  if (-not (Open-Detail $query)) { Say ("trailer ({0}): could not open the detail sheet for '{1}'" -f $label, $query); return }
+  $netMark = @(Net-Lines).Count
+  if (-not (Open-Detail $query)) {
+    Say ("trailer ({0}): could not open the detail sheet for '{1}'" -f $label, $query)
+    Net-Report $label $netMark
+    Say-Loopback
+    return
+  }
   $st = Get-State
   $tb = Px-Point $st.rects.detailTrailer
-  if (-not $tb) { Say ("trailer ({0}): no Trailer button on the sheet" -f $label); return }
+  if (-not $tb) {
+    Say ("trailer ({0}): the sheet is open but there is no Trailer button on it; the sheet's buttons read '{1}'" -f $label, $st.detailCta)
+    Net-Report $label $netMark
+    Say-Loopback
+    [void](Close-Sheet)
+    return
+  }
   [Ui3]::Click($tb.X, $tb.Y)
   Start-Sleep -Milliseconds 3000
   [Ui3]::MoveTo(1010, 500)
@@ -336,10 +384,10 @@ function Trailer-Test([string]$label, [string]$query) {
   $tr3 = (Get-State).trailer
   Say ("trailer ({0}) at +13s: caption '{1}'; youtube messages {2}; player state {3}; time {4}; error {5}; iframe box {6}; states seen {7}" -f $label, $tr3.kind, $tr3.ytMsgs, $tr3.state, $tr3.time, $tr3.err, ($tr3.iframeBox -join 'x'), (($tr3.states) -join ','))
   Shot ("trailer_" + $label)
+  Net-Report $label $netMark
   Say-Net
   Say-Loopback
-  $tc = Px-Point (Get-State).rects.tmClose
-  if ($tc) { [Ui3]::Click($tc.X, $tc.Y); Start-Sleep -Milliseconds 1200 } else { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 900 }
+  [void](Close-Sheet)
 }
 
 try {
@@ -645,16 +693,22 @@ try {
   if ($ud -and (Test-Path $ud)) {
     $ufs = @(Get-ChildItem $ud -Recurse -File -ErrorAction SilentlyContinue)
     Say ("profile in use: {0} file(s): {1}" -f $ufs.Count, ((($ufs | Select-Object -ExpandProperty Name) | Select-Object -First 15) -join ', '))
-    $cfg = $ufs | Where-Object { $_.Name -eq 'config.json' } | Select-Object -First 1
+    $cfg = $ufs | Where-Object { $_.Name -eq 'nova-state.json' } | Select-Object -First 1
     if ($cfg) {
       try {
         $o = Get-Content $cfg.FullName -Raw | ConvertFrom-Json
         $keys = @($o.PSObject.Properties.Name)
-        Say ("profile in use: config.json keys: {0}" -f ($keys -join ', '))
-        $hasLogin = @($keys | Where-Object { $_ -match 'user|pass|login|server|account|cred|auth' })
-        Say ("profile in use: login-looking keys: {0}" -f (($hasLogin) -join ', '))
-      } catch { Say 'profile in use: config.json could not be parsed' }
-    } else { Say 'profile in use: no config.json in the profile' }
+        Say ("profile in use: nova-state.json keys: {0}" -f ($keys -join ', '))
+        $creds = $o.creds
+        $hasUser = $false
+        if ($creds) { $hasUser = -not [string]::IsNullOrWhiteSpace([string]$creds.username) }
+        Say ("profile in use: a provider login is stored: {0}; settings stored: {1}" -f $hasUser, [bool]$o.settings)
+        if ($o.settings) {
+          $sk = @($o.settings.PSObject.Properties.Name)
+          Say ("profile in use: stored settings keys: {0}" -f ($sk -join ', '))
+        }
+      } catch { Say 'profile in use: nova-state.json could not be parsed' }
+    } else { Say 'profile in use: no nova-state.json in the profile' }
     $cacheDirs = @($ufs | Where-Object { $_.DirectoryName -match 'info-cache|catalog' } | Select-Object -First 6)
     Say ("profile in use: cache/catalog files: {0}" -f ((($cacheDirs | Select-Object -ExpandProperty Name)) -join ', '))
   } else { Say 'profile in use: the app reported no userData directory' }

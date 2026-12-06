@@ -121,6 +121,8 @@ const PROBE = `(() => {
     /* The billboard picture: its own pixels against the box it is drawn in.
        A 300x450 poster stretched over a 1900px hero is what "blurry" means, so
        the numbers are read here rather than judged from a screenshot alone. */
+    heroTitle: (() => { const h = document.querySelector('#view-home .hero h1') || document.querySelector('.hero h1'); return h ? String(h.textContent || '').trim() : ''; })(),
+    detailCta: (() => { const c = document.querySelector('#detail .cta'); return c ? String(c.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 120) : ''; })(),
     hero: (() => {
       const h = document.querySelector('#view-home .hero') || document.querySelector('.hero');
       const a = h ? h.querySelector('.hero-art') : null;
@@ -228,7 +230,7 @@ const PROBE = `(() => {
       catBtn: r('#view-movies .cat-dd .dd-btn'), ddOpt0: r('#view-movies .dd-opt'),
       castCard0: r('#cast-row .cast-card'), detailBack: r('[data-back-detail]'),
       searchInput: r('#search-input'), searchCard0: searchCard0,
-      detailTrailer: r('[data-trailer]'), tmClose: r('.tm-close')
+      detailTrailer: r('#detail [data-trailer]'), tmClose: r('.trailer-modal .tm-close')
     }
   };
 })()`;
@@ -274,6 +276,23 @@ const HOOK = `(() => { try {
 
 app.whenReady().then(async () => {
   try { line('userdata.log', app.getPath('userData')); } catch (e) {}
+  /* What the app itself asks the network for, as it asks: this is the only
+     honest answer to "did the player ever reach googlevideo" and "did the hero
+     ever ask TMDB for a wide frame". Query strings are dropped and any key is
+     redacted before anything is written down. */
+  try {
+    const ses = require('electron').session.defaultSession;
+    ses.webRequest.onBeforeRequest((d, cb) => {
+      try {
+        const u = String(d.url || '');
+        if (/googlevideo|ytimg|youtube|themoviedb|tmdb/i.test(u)) {
+          const clean = u.split('?')[0].replace(/(api_key|apikey)[=\/][^&\/]+/gi, '$1=REDACTED').slice(0, 200);
+          line('net.log', Date.now() + '\t' + (d.resourceType || '') + '\t' + clean);
+        }
+      } catch (e) {}
+      cb({});
+    });
+  } catch (e) {}
   let w = null;
   const t0 = Date.now();
   while (Date.now() - t0 < 120000) {
