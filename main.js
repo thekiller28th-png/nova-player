@@ -848,6 +848,16 @@ async function galleryFetchPage(showTconst, cursor) {
 async function walkGallery(showTconst, start) {
   const s = start || {};
   const nodes = Array.isArray(s.nodes) ? s.nodes.slice() : [];
+  /* Paging needs a cursor the title page carried; without one there is nothing
+     to walk from and the first-page request is rejected as bad input. */
+  if (!s.cursor) {
+    try {
+      const pp = await readGalleryProps(showTconst);
+      const info = pp ? G.pageInfo(pp) : null;
+      if (info && info.endCursor) s.cursor = info.endCursor;
+    } catch (e) {}
+  }
+  if (!s.cursor) return { nodes: nodes, cursor: null, total: null, complete: false, stop: 'no-cursor' };
   const seen = new Set(nodes.map((n) => n && n.id).filter(Boolean));
   const walked = await G.paginate({
     startCursor: s.cursor || null,
@@ -893,7 +903,25 @@ function scheduleGalleryRetry(showTconst) {
    the pacing lib/trailer-gallery.js sets. The picker asks for phase one, paints,
    then asks for phase two and fills in: nothing waits fifteen seconds for a
    list that is already useful after one. */
+/* Page one of the picker: the videogallery page's own payload, fifty videos and
+   the cursor to page from. See lib/imdb.js galleryPropsFor for why the title
+   page's twelve-item strip is not this. */
+async function readGalleryProps(tconst) {
+  try {
+    const pp = await imdb.galleryPropsFor(tconst, { deadlineMs: 9000 });
+    if (pp) return pp;
+  } catch (e) {}
+  return null;
+}
+
 async function readTitlePageProps(tconst) {
+  /* The page the trailer chain already read for this title, if it did: the
+     picker must not start a second ten-second read of a page that is in memory.
+     A cold open with no trailer played yet does pay for one read. */
+  try {
+    const pp = await imdb.pagePropsFor(tconst, { deadlineMs: 6000 });
+    if (pp) return pp;
+  } catch (e) {}
   const html = await renderPageHtml('https://www.imdb.com/title/' + tconst + '/', 6000);
   const m = /<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(html || '');
   if (!m) return null;
@@ -924,12 +952,19 @@ ipcMain.handle('trailer:gallery', async (_e, req) => {
     if (hit.usable) {
       return Object.assign(galleryAnswer(show, nodesFromCache(hit.entry), hit.entry.complete === true, hit.entry.stop, extra), { cached: true });
     }
-    const pp = await readTitlePageProps(show);
+    const pp = await readGalleryProps(show);
     const nodes = pp ? G.videoNodes(pp) : [];
     const info = pp ? G.pageInfo(pp) : { total: null, endCursor: null };
     /* The same page states how many seasons the show has, which is what lets a
        season row say "none" instead of "still looking". No second read. */
     if (extra.seasonCount == null && pp) extra.seasonCount = G.seasonCount(pp);
+    if (extra.seasonCount == null) {
+      /* The gallery page does not list the show's seasons; the title page the
+         trailer chain read does, and it is already in memory when a trailer has
+         played. Without it the season rows say they are still looking. */
+      const tp = imdb.cachedTitleProps(show);
+      if (tp) extra.seasonCount = G.seasonCount(tp);
+    }
     G.saveCache({ dir: galleryDir, tconst: show, entry: {
       pages: [pageOfNodes(nodes, info.total)], cursor: info.endCursor || null, total: info.total,
       complete: false, stop: 'partial', pagesFetched: 1
