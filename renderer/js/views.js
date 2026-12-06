@@ -1625,8 +1625,22 @@
     };
     for (const c of (person && person.credits) || []) {
       const k = Match.tokens(c.title).join(' ');
-      const cands = map.get(k);
-      if (!cands) continue;
+      let cands = map.get(k);
+      if (!cands) {
+        /* No exact title: ask the app's own matcher, and take the best only
+           when it clears the same floor the Top 10 row uses for a poster it is
+           willing to show, with a margin the score alone can separate. A
+           near-miss is refused rather than shown as a credit. */
+        let best = null, second = 0;
+        for (const [key, list] of map) {
+          const sim = Match.similarity(k, key);
+          if (!best || sim > best.sim) { second = best ? best.sim : 0; best = { sim, list }; }
+          else if (sim > second) second = sim;
+        }
+        if (!best || best.sim < Match.FLOOR) continue;
+        if (second && best.sim - second < Match.TIE) continue;
+        cands = best.list;
+      }
       for (const m of cands) {
         /* The year gate: when both sides know the year, they have to agree
            within a year, or a remake answers for the original. */
