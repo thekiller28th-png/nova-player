@@ -143,7 +143,7 @@
       // 1. TMDB trailer
       let found = null;
       try {
-        const r = await API.trailerFind({ kind: item.kind, id: item.id, name: item.name, released: item.released, added: item.added, youtube: item.youtube_trailer || item.youtube || '' });
+        const r = await API.trailerFind({ kind: item.kind, id: item.id, name: item.name, released: item.released, added: item.added, youtube: item.youtube_trailer || item.youtube || '', season: item.season || 0 });
         if (r && r.trailer && r.trailer.key) found = r.trailer;
         else if (r && r.reason) this.lastError = r.reason;
         else if (r && r.error) this.lastError = r.error;
@@ -449,7 +449,7 @@
       p,
       new Promise((res) => setTimeout(() => { timedOut = true; res(null); }, lookupMs))
     ]);
-    const ask = (date) => API.trailerFind({ kind: item.kind, id: item.id, name: item.name, released: date || item.released, added: item.added, youtube: item.youtube_trailer || item.youtube || '' });
+    const ask = (date) => API.trailerFind({ kind: item.kind, id: item.id, name: item.name, released: date || item.released, added: item.added, youtube: item.youtube_trailer || item.youtube || '', season: item.season || 0 });
     const hit = (r) => !!(r && r.trailer && r.trailer.key);
     let r = null;
     try { r = await bounded(ask(null)); } catch (e) {}

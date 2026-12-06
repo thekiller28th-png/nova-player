@@ -771,6 +771,14 @@ ipcMain.handle('popular:refresh', async () => {
 const trailerSources = require('./lib/trailer-sources');
 async function trailerResolve(item) {
   const it = item || {};
+  /* A season page must never be answered by the show's own trailer, which is
+     what the gallery chain would hand back. So it declines here and the sheet
+     falls through to trailer:find, which asks TMDB per season. Every other
+     caller is untouched: this branch needs a series and a season, and nothing
+     else carries one. */
+  if (it.kind === 'series' && Number(it.season) > 0) {
+    return { ok: false, source: 'none', reason: 'season', url: '', ext: '', title: it.name || '', videoId: '' };
+  }
   const r = await trailerSources.resolveAny({
     kind: it.kind, name: it.name, year: it.year || it.released,
     runtime: it.runtime || it.duration, id: it.id, ext: it.ext, tconst: it.tconst || it.imdbId
@@ -826,6 +834,19 @@ ipcMain.handle('trailer:find', async (_e, item) => {
     }
   } catch (e) { /* provider metadata unavailable: fall through to TMDB */ }
   if (provider) return { available: true, trailer: { key: provider, source: 'provider', tier: 'trailer' } };
+  /* Reached from a season sheet: the gallery declined, so this is where the
+     season's own trailer is asked for, and where an honest miss is returned
+     when TMDB has nothing for that season. */
+  if (item.kind === 'series' && Number(item.season) > 0) {
+    const skey = tmdbKey();
+    if (skey) {
+      try {
+        const hit = await tmdb.seasonVideos(skey, meta, item.season, { language: localeLanguage() });
+        if (hit) return { available: true, trailer: Object.assign({ source: 'tmdb-season' }, hit) };
+      } catch (e) { /* fall through to the honest miss */ }
+    }
+    return { available: false, reason: 'no-season-trailer' };
+  }
   const key = tmdbKey();
   if (!key) return { available: false, reason: 'no-key' };
   try {
