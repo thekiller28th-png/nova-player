@@ -1246,6 +1246,12 @@ function Close-Sheet {
   }
   $st = Get-State
   $ok = (-not $st.detailOpen -and -not $st.trailer.open)
+  $dsAfter = $st.detailState
+  if ($ok -and $dsAfter) {
+    # A stale attribute would let a later gate read a title off a sheet that is
+    # gone, so what the app states after the close is its own line.
+    Say ("close sheet: closed; the sheet now states the title as '{0}' and the kind as '{1}' (both empty is what a teardown looks like; a title here is a stale attribute)" -f $dsAfter.titleAttr, $dsAfter.kindAttr)
+  }
   if (-not $ok) {
     $ds = $st.detailState
     Say ("close sheet: STILL OPEN after three tries (sheet {0}, trailer {1}); close button exists {2} and is visible {3}; title text '{4}', title image '{5}', the app states '{6}'; {7} spinner(s) showing" -f $st.detailOpen, $st.trailer.open, $ds.closeButton, $ds.closeVisible, $ds.titleText, $ds.titleImage, $ds.titleAttr, $ds.spinners)
