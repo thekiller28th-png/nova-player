@@ -14,7 +14,13 @@
    The half-pixel nudge below puts the group back on the bar's own centre line,
    which is the measured 4.00/4.00 insets at 1920 and 13.00/13.00 at 1000. */
 
-.t10 .topbar .wctl{flex:0 0 auto;gap:4px;background:none;border:0;box-shadow:none;position:relative;top:.5px}
+/* Item 7, flush to the far right with no gap: the bar's own right padding is
+   16px at every size, so the group cancels exactly that and its right edge sits
+   on the window edge. Measured 60/60/16 in from the edge before this line
+   (44px margin at the big size plus the padding), 0 at 1920, 1280 and 1000
+   after. A negative margin, not a smaller bar padding: the bar's padding is
+   shared with the left edge and every item in it. */
+.t10 .topbar .wctl{flex:0 0 auto;gap:4px;background:none;border:0;box-shadow:none;position:relative;top:.5px;margin-right:-16px}
 
 .t10 .topbar .wctl .ctl.icon{
   position:relative;flex:0 0 auto;width:36px;height:36px;padding:0;margin:0;border-radius:0;
@@ -49,14 +55,13 @@
 .t10 .topbar .wctl .ctl.icon:not(.pri):active,.t10 .topbar .wctl .ctl.icon:not(.pri).st-a{color:#C99354}
 .t10 .topbar .wctl .ctl.icon.close:not(.pri):active,.t10 .topbar .wctl .ctl.icon.close:not(.pri).st-a{color:#B94E3C}
 .t10 .topbar .wctl .ctl.icon:focus-visible{outline:2px solid rgba(226,162,90,.75);outline-offset:-6px}
-/* the board's placement at the big size: group right edge 60 in from the window
-   edge, 34 clear of the avatar. These two margins exist because the bar's own
-   padding is 16 at this size, and the board's 60/34 do not fall out of it: do
-   not "tidy" them into .topbar padding, that would move the whole bar (nav,
-   search, account) 44px left while these controls stayed put. The small block
-   already sets its own 16/16. */
+/* the board's clearance at the big size: 34 clear of the avatar. That 34 is the
+   bar's 16px gap plus this 18px, and it survives the flush-right change below
+   untouched. Do not "tidy" it into .topbar gap or padding: that would move the
+   whole bar (nav, search, account) while these controls stayed put. The small
+   block sets its own 16px clearance from the avatar. */
 @media (min-width:1121px){
-  .t10 .topbar .wctl{margin-left:18px;margin-right:44px}
+  .t10 .topbar .wctl{margin-left:18px}
 }
 @media (max-width:1279px){
   .t10 .topbar .wctl .ctl.icon:focus-visible{outline-offset:-4px}
