@@ -2635,6 +2635,250 @@ try {
 
   Stop-Process -Id $warm.Proc.Id -Force -ErrorAction SilentlyContinue
   Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
+# --------------------------------------------------------------- gate 14/15/16
+# Whether a YouTube trailer actually plays inside the installed app cannot be
+# asked of the page: the embed is a cross-origin iframe, so its playback state
+# lives on the other side of an origin boundary the probe cannot read. The app
+# carries its own instrument for exactly this question: launched with
+# NOVA_SELFTEST=trailer it mounts two known video ids - once on the packaged
+# file:// page and once on a loopback http origin - waits for a playing state,
+# and writes what it saw to selftest-trailer.txt in its own profile. This gate
+# runs that on the installed exe and judges the file it wrote, never the exit
+# code alone.
+function Yt-Selftest {
+  $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    $exePath = Find-Exe
+    if (-not $exePath) { $r.detail = 'the installed app is not on disk, so the self-test had nothing to launch'; return $r }
+    # A file left by an earlier run would be read as this run's answer.
+    $old = @(Get-ChildItem $env:APPDATA -Recurse -Depth 4 -Filter 'selftest-trailer.txt' -ErrorAction SilentlyContinue)
+    foreach ($o in $old) { Remove-Item $o.FullName -Force -ErrorAction SilentlyContinue }
+    # One profile, one process: the self-test must own the profile it writes to.
+    foreach ($pp in @(Get-Process -Name 'Cinema' -ErrorAction SilentlyContinue)) { try { $pp.Kill() } catch { } }
+    Start-Sleep -Milliseconds 1800
+    Say ('youtube: launching the installed app with NOVA_SELFTEST=trailer: ' + $exePath)
+    $env:NOVA_SELFTEST = 'trailer'
+    $p = $null
+    $exited = $false
+    try {
+      $p = Start-Process -FilePath $exePath -PassThru
+      $exited = $p.WaitForExit(240000)
+      if (-not $exited) { try { $p.Kill() } catch { } }
+    } finally {
+      Remove-Item Env:\NOVA_SELFTEST -ErrorAction SilentlyContinue
+    }
+    if (-not $exited) { $r.detail = 'the self-test was still running after 240 s and was stopped, so it never said whether a trailer played'; return $r }
+    $code = 'unknown'
+    try { $code = [int]$p.ExitCode } catch { }
+    $f = Get-ChildItem $env:APPDATA -Recurse -Depth 4 -Filter 'selftest-trailer.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $f) { $r.detail = ('the self-test exited ' + $code + ' and wrote no selftest-trailer.txt, so nothing about playback was measured'); return $r }
+    $lines = @(Get-Content $f.FullName -ErrorAction SilentlyContinue | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    foreach ($l in $lines) { Say ('youtube selftest: ' + $l) }
+    if ($lines.Count -eq 0) { $r.detail = ('the self-test wrote an empty selftest-trailer.txt and exited ' + $code + ', so nothing about playback was measured'); return $r }
+    $r.measured = $true
+    $played = @($lines | Where-Object { $_ -match 'playing=yes' })
+    if ($played.Count -gt 0) {
+      $r.verdict = 'PASS'
+      $r.detail = ('a YouTube trailer reached a playing state inside the installed app: ' + $played.Count + ' of ' + $lines.Count + ' pass(es) reported playing=yes, the app exited ' + $code + '; ' + ($played -join ' || '))
+      return $r
+    }
+    $notRun = @($lines | Where-Object { $_ -match 'error=renderer-not-ready' -or $_ -match 'error=no-window' -or $_ -match 'error=script-' })
+    if ($notRun.Count -gt 0) {
+      $r.verdict = 'NOT MEASURED'
+      $r.detail = ('the self-test never got as far as mounting a player, so it says nothing about playback: ' + ($notRun -join ' || '))
+      return $r
+    }
+    $refused = @($lines | Where-Object { $_ -match 'err=(101|150)' })
+    if ($refused.Count -gt 0) {
+      $r.verdict = 'NOT MEASURED'
+      $r.detail = ('the video refused to be embedded - YouTube player error 101 or 150 is the owner of that video, not the app - so this cannot be read as the app failing to play: ' + ($refused -join ' || '))
+      return $r
+    }
+    $answered = @($lines | Where-Object { $_ -match 'msgs=[1-9]' -or $_ -match 'states=\[\[' })
+    if ($answered.Count -eq 0) {
+      $r.verdict = 'NOT MEASURED'
+      $r.detail = ('the embed never answered: no message came back from youtube and no state change was recorded on any pass, so nothing about playback can be said from this: ' + ($lines -join ' || '))
+      return $r
+    }
+    $r.verdict = 'FAIL'
+    $r.detail = ('the embed answered and never reached a playing state within its 30 s window on any pass: ' + ($answered -join ' || '))
+  } catch {
+    $r.detail = ('the youtube self-test threw: ' + $_.Exception.Message)
+  }
+  return $r
+}
+
+# The hover panel at one size. The panel is anchored by the app itself: its
+# leading edge on the poster's leading edge (its trailing edge when the window
+# would clip it), its bottom on the poster's bottom. This records where it
+# actually landed and then does the one thing a person does with it - presses
+# its More info button and checks the sheet shows the title the panel was
+# showing.
+function Panel-AtSize([int]$w, [int]$hgt) {
+  $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    [void](Ensure-Home)
+    $sz = Act-Send @{ t = 'size'; w = $w; h = $hgt }
+    if (-not ($sz -and $sz.ok -and $sz.value)) {
+      $r.detail = ('at {0}x{1}: the page would not take that size, so the panel was not measured there' -f $w, $hgt)
+      return $r
+    }
+    Start-Sleep -Milliseconds 1800
+    $st = Get-State
+    $poster = $st.rects.card0
+    if (-not $poster) { $poster = $st.rects.poster0 }
+    if (-not $poster) { $r.detail = ('at {0}x{1}: no poster on the home screen, so there was nothing to hover' -f $w, $hgt); return $r }
+    $pt = Px-Point $poster
+    Invoke-MoveTo($pt.X, $pt.Y)
+    Start-Sleep -Milliseconds 1500
+    $s1 = Get-State
+    if (-not $s1.hoverPanel.on) {
+      $r.detail = ('at {0}x{1}: resting the pointer on the poster at {2},{3} opened no panel (panel on: {4}), so there was no panel to measure' -f $w, $hgt, $pt.X, $pt.Y, $s1.hoverPanel.on)
+      return $r
+    }
+    $ph = $s1.rects.ph
+    if (-not $ph) { $r.detail = ('at {0}x{1}: the panel reported itself open but has no rect' -f $w, $hgt); return $r }
+    $pl = [double]$ph[0]; $ptp = [double]$ph[1]; $pw = [double]$ph[2]; $phh = [double]$ph[3]
+    $cl = [double]$poster[0]; $ct = [double]$poster[1]; $cw = [double]$poster[2]; $ch = [double]$poster[3]
+    $edge = 'neither'
+    if ([math]::Abs($pl - $cl) -le 2) { $edge = 'left' }
+    elseif ([math]::Abs(($pl + $pw) - ($cl + $cw)) -le 2) { $edge = 'right' }
+    $bottomDelta = [math]::Round(($ptp + $phh) - ($ct + $ch))
+    $inside = ($pl -ge -1) -and ($ptp -ge -1) -and (($pl + $pw) -le ([double]$s1.iw + 1)) -and (($ptp + $phh) -le ([double]$s1.ih + 1))
+    $geom = ('poster {0},{1} {2}x{3}; panel {4},{5} {6}x{7}; panel shares the poster''s {8} edge; panel bottom is {9} px past the poster''s bottom; panel fully inside the page: {10} (page {11}x{12})' -f $cl, $ct, $cw, $ch, $pl, $ptp, $pw, $phh, $edge, $bottomDelta, $inside, $s1.iw, $s1.ih)
+    Say ('panel at {0}x{1}: {2}' -f $w, $hgt, $geom)
+    $shown = ''
+    $ev = Act-Send @{ t = 'eval'; code = "(() => { const p = document.querySelector('.ph.on'); const b = p ? p.querySelector('.ph-title b') : null; return b ? String(b.textContent || '').trim() : ''; })()" }
+    if ($ev -and $ev.ok) { $shown = [string]$ev.value }
+    Say ('panel at {0}x{1}: the panel says it is showing "{2}"' -f $w, $hgt, $shown)
+    $pt2 = Sel-Press-Point '.ph [data-ph="open"]'
+    if (-not $pt2) {
+      $r.detail = ('at {0}x{1}: the panel was up and its More info button could not be pressed - no point inside it resolves to the control - so what a press does was not measured || {2}' -f $w, $hgt, $geom)
+      return $r
+    }
+    Invoke-Click($pt2.X, $pt2.Y)
+    [void](Wait-Until { param($s) $s.detailOpen } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+    Start-Sleep -Milliseconds 1000
+    $s2 = Get-State
+    $title = [string]$s2.detailTitle
+    $r.measured = $true
+    if (-not $s2.detailOpen) {
+      $r.verdict = 'FAIL'
+      $r.detail = ('at {0}x{1}: pressing the panel''s More info button opened no sheet (sheet open {2}, player {3}) || {4}' -f $w, $hgt, $s2.detailOpen, $s2.playerOpen, $geom)
+    } elseif ($shown -ne '' -and $title -ne '' -and $title.ToLower() -ne $shown.ToLower()) {
+      $r.verdict = 'FAIL'
+      $r.detail = ('at {0}x{1}: the panel was showing "{2}" and its More info button opened "{3}" instead || {4}' -f $w, $hgt, $shown, $title, $geom)
+    } else {
+      $r.verdict = 'PASS'
+      $r.detail = ('at {0}x{1}: the panel was showing "{2}" and pressing its More info button opened that title''s sheet; {3}' -f $w, $hgt, $shown, $geom)
+    }
+    [void](Close-Sheet)
+    Shot ('panel_' + $w + 'x' + $hgt)
+  } catch {
+    $r.detail = ('at {0}x{1}: the panel check threw: {2}' -f $w, $hgt, $_.Exception.Message)
+  }
+  return $r
+}
+
+function Panel-AllSizes {
+  $rows = @()
+  foreach ($s in @(@(1920, 1080), @(1280, 960), @(1000, 600))) { $rows += (Panel-AtSize ([int]$s[0]) ([int]$s[1])) }
+  $verdict = 'NOT MEASURED'
+  if (@($rows | Where-Object { $_.verdict -eq 'FAIL' }).Count -gt 0) { $verdict = 'FAIL' }
+  elseif (@($rows | Where-Object { $_.verdict -eq 'PASS' }).Count -eq $rows.Count) { $verdict = 'PASS' }
+  return @{ verdict = $verdict; detail = ((@($rows | ForEach-Object { $_.detail })) -join ' || ') }
+}
+
+# The aspect pill in the player's own bar at one size: the ratio mark beside its
+# label, its height against the round controls beside it, and whether it stays
+# inside the page. The press that lands this gate is Play on the sheet, which is
+# what brings the bar up at all.
+function Pill-AtSize([int]$w, [int]$hgt, [string]$title) {
+  $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    if (-not (Open-Detail $title)) { $r.detail = ('at {0}x{1}: the sheet for {2} did not open, so the player bar was never reached' -f $w, $hgt, $title); return $r }
+    $play = Sel-Press-Point '#detail [data-play]'
+    if (-not $play) { $r.detail = ('at {0}x{1}: the sheet offered no play control that could be pressed, so the player bar was never reached' -f $w, $hgt); [void](Close-Sheet); return $r }
+    Invoke-Click($play.X, $play.Y)
+    $up = Wait-Until { param($s) $s.playerOpen } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+    Start-Sleep -Milliseconds 2600
+    $sz = Act-Send @{ t = 'size'; w = $w; h = $hgt }
+    if (-not ($sz -and $sz.ok -and $sz.value)) { $r.detail = ('at {0}x{1}: the page would not take that size while the player was up' -f $w, $hgt); [void](Ensure-Home); return $r }
+    Start-Sleep -Milliseconds 1800
+    $js = @'
+(() => {
+  const bar = document.querySelector('.pbtns');
+  const pill = document.querySelector('.pbtns .pl-ar');
+  const box = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+  const out = { iw: innerWidth, ih: innerHeight, bar: bar ? box(bar) : null, pill: pill ? box(pill) : null,
+    label: pill ? String(pill.textContent || '').trim() : '', glyph: null, glyphTag: '', ctrls: [], barText: '' };
+  if (pill) {
+    const g = pill.querySelector('.ar-ic svg') || pill.querySelector('svg');
+    out.glyph = g ? box(g) : null;
+    out.glyphTag = g ? g.tagName : '';
+    const cs = getComputedStyle(pill);
+    out.opacity = String(cs.opacity);
+    out.display = cs.display;
+  }
+  if (bar) {
+    for (const e of bar.querySelectorAll('.ctl')) { const b = box(e); if (b[2] > 0 && b[3] > 0) out.ctrls.push(b); }
+    out.barText = String(bar.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  }
+  return out;
+})()
+'@
+    $ev = Act-Send @{ t = 'eval'; code = $js }
+    if (-not ($ev -and $ev.ok -and $ev.value)) {
+      $r.detail = ('at {0}x{1}: the player bar could not be read (page gave no answer)' -f $w, $hgt)
+      [void](Ensure-Home); return $r
+    }
+    $v = $ev.value
+    if (-not $v.pill) {
+      $r.detail = ('at {0}x{1}: no aspect pill in the player bar, so there was nothing to measure; the bar reads "{2}"' -f $w, $hgt, [string]$v.barText)
+      [void](Ensure-Home); return $r
+    }
+    $r.measured = $true
+    $pill = $v.pill
+    $px = [double]$pill[0]; $py = [double]$pill[1]; $pw = [double]$pill[2]; $phh = [double]$pill[3]
+    $glyphTxt = 'none'
+    $glyphOk = $false
+    if ($v.glyph) {
+      $g = $v.glyph
+      $glyphTxt = ('{0}x{1} at {2},{3}' -f $g[2], $g[3], $g[0], $g[1])
+      $gx = [double]$g[0]; $gy = [double]$g[1]; $gw = [double]$g[2]; $gh = [double]$g[3]
+      $glyphOk = ($gw -gt 6) -and ($gh -gt 6) -and ($gx -ge $px - 1) -and (($gx + $gw) -le ($px + $pw + 1)) -and ($gy -ge $py - 1) -and (($gy + $gh) -le ($py + $phh + 1))
+    }
+    $heights = @($v.ctrls | ForEach-Object { [double]$_[3] } | Where-Object { $_ -gt 4 })
+    $nearH = 0.0
+    if ($heights.Count -gt 0) { $nearH = [double]($heights | Sort-Object | Select-Object -First 1) }
+    $hOk = ($nearH -gt 0) -and ([math]::Abs($phh - $nearH) -le 2)
+    $insidePage = ($px -ge -1) -and (($px + $pw) -le ([double]$v.iw + 1)) -and ($py -ge -1) -and (($py + $phh) -le ([double]$v.ih + 1))
+    $label = [string]$v.label
+    $geom = ('the pill reads "{0}", box {1},{2} {3}x{4}; its ratio mark {5} ({6}) inside the pill: {7}; the round controls beside it are {8} px tall, so the pill matches them: {9}; the pill is inside the page: {10} (page {11}x{12})' -f $label, $px, $py, $pw, $phh, $glyphTxt, [string]$v.glyphTag, $glyphOk, $nearH, $hOk, $insidePage, $v.iw, $v.ih)
+    Say ('pill at {0}x{1}: {2}' -f $w, $hgt, $geom)
+    if ($label -eq '') { $r.verdict = 'FAIL'; $r.detail = ('at {0}x{1}: the pill carries no label || {2}' -f $w, $hgt, $geom) }
+    elseif (-not $glyphOk) { $r.verdict = 'FAIL'; $r.detail = ('at {0}x{1}: the pill carries no ratio mark beside its label, or the mark is not inside it || {2}' -f $w, $hgt, $geom) }
+    elseif (-not $hOk) { $r.verdict = 'FAIL'; $r.detail = ('at {0}x{1}: the pill is {2} px tall against neighbours of {3} px || {4}' -f $w, $hgt, $phh, $nearH, $geom) }
+    elseif (-not $insidePage) { $r.verdict = 'FAIL'; $r.detail = ('at {0}x{1}: the pill is outside the page || {2}' -f $w, $hgt, $geom) }
+    else { $r.verdict = 'PASS'; $r.detail = ('at {0}x{1}: {2}' -f $w, $hgt, $geom) }
+    Shot ('pill_' + $w + 'x' + $hgt)
+    [void](Ensure-Home)
+  } catch {
+    $r.detail = ('at {0}x{1}: the pill check threw: {2}' -f $w, $hgt, $_.Exception.Message)
+    try { [void](Ensure-Home) } catch { }
+  }
+  return $r
+}
+
+function Pill-AllSizes {
+  $rows = @()
+  foreach ($s in @(@(1920, 1080), @(1280, 960), @(1000, 600))) { $rows += (Pill-AtSize ([int]$s[0]) ([int]$s[1]) 'Inception') }
+  $verdict = 'NOT MEASURED'
+  if (@($rows | Where-Object { $_.verdict -eq 'FAIL' }).Count -gt 0) { $verdict = 'FAIL' }
+  elseif (@($rows | Where-Object { $_.verdict -eq 'PASS' }).Count -eq $rows.Count) { $verdict = 'PASS' }
+  return @{ verdict = $verdict; detail = ((@($rows | ForEach-Object { $_.detail })) -join ' || ') }
+}
+
 function Cache-Across-Launch {
   # The headline of this build: a title resolved once must not have its page read
   # again on a later launch. The only way to measure that is a fresh process, so
@@ -2695,6 +2939,16 @@ function Cache-Across-Launch {
   # ---- the cache across a launch: is a resolved title resolved again? --------
   $cac = Cache-Across-Launch
   Gate-Line '13 a resolved title is not read again on the next launch' $cac.verdict $cac.detail
+  # ---- the hover panel at three sizes, the aspect pill at three sizes, and
+  # whether a YouTube trailer plays inside the installed app -------------------
+  $pnl = Panel-AllSizes
+  Gate-Line '15 the hover panel holds at 1920, 1280 and 1000' $pnl.verdict $pnl.detail
+  $pil = Pill-AllSizes
+  Gate-Line '16 the aspect pill holds at 1920, 1280 and 1000' $pil.verdict $pil.detail
+  $yt = Yt-Selftest
+  Gate-Line '14 a YouTube trailer plays inside the installed app' $yt.verdict $yt.detail
+  [void](Set-PinnedSize 'after the size gates')
+
 
   $script:uninstall = Uninstall-Check
   Say ("uninstall: {0}" -f $script:uninstall.detail)
