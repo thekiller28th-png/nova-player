@@ -756,8 +756,16 @@
         (dur(v.seconds) ? `<span class="pk-d">${dur(v.seconds)}</span>` : '') +
         `</button>`;
       const complete = !!(g && g.totals && g.totals.complete);
+      /* A read is either still running or it has stopped. Stopped means it came
+         back with a reason, or the answer it holds says no further page is
+         coming: the panel may only say it is looking while a walk is running. */
+      const stopped = !!fail || !!(g && !g.more && !complete);
+      /* Only a series has a show-level list and seasons. A film's own group is
+         its trailers, and heading it "Series" states something the item is not. */
+      const isSeries = !!(this.item && this.item.kind === 'series');
       const body = (g && g.order ? g.order : []).map((entry) => {
-        const label = entry.group === 'series' ? 'Series' : 'Season ' + entry.group;
+        const label = entry.group === 'series' ? (isSeries ? 'Series' : 'Trailers')
+          : (isSeries ? 'Season ' + entry.group : 'Trailers');
         const items = entry.items || [];
         const extras = more ? (entry.extras || []) : [];
         const list = items.concat(extras);
@@ -767,6 +775,8 @@
           inner = list.map(row).join('') + (entry.hidden ? `<div class="pk-note">${entry.hidden} more in this group</div>` : '');
         } else if (state === 'none') {
           inner = '<div class="pk-state">No trailers</div>';
+        } else if (stopped) {
+          inner = '<div class="pk-state">The list could not be read</div>';
         } else {
           inner = '<div class="pk-state looking">Still looking</div>';
         }
@@ -787,14 +797,15 @@
             : (fail === 'no-name' ? 'Nothing to look up for this title' : 'Could not read the trailer list'));
         inner = `<div class="pk-state">${why}</div>`;
       } else if (!body) {
-        inner = complete ? '<div class="pk-state">No trailers</div>' : '<div class="pk-state looking">Still looking</div>';
+        inner = complete ? '<div class="pk-state">No trailers</div>'
+          : (stopped ? '<div class="pk-state">The list could not be read</div>' : '<div class="pk-state looking">Still looking</div>');
       }
       /* A partial or failed read keeps its rows and says underneath that it is
          not the whole list, with the two honest ways forward. */
-      const foot = (fail || !complete)
-        ? `<div class="pk-foot">${shown ? `<span class="pk-state${fail ? '' : ' looking'}">${fail ? 'The list could not be read' : 'Still looking'}</span>` : ''}` +
+      const foot = (stopped || !complete)
+        ? `<div class="pk-foot">${shown ? `<span class="pk-state${stopped ? '' : ' looking'}">${stopped ? 'The list could not be read' : 'Still looking'}</span>` : ''}` +
           `<button class="pk-again" id="pk-again">Try again</button>` +
-          (fail ? '<button class="pk-again" id="pk-imdb">Open on IMDb</button>' : '') + '</div>'
+          (stopped ? '<button class="pk-again" id="pk-imdb">Open on IMDb</button>' : '') + '</div>'
         : '';
       const extrasCount = g && g.picker ? g.picker.extrasCount : 0;
       p.innerHTML = `<div class="pk-top"><span class="pk-title">Trailers</span>` +
