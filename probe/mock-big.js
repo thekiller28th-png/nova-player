@@ -32,7 +32,11 @@ const REAL_YEAR = ['2010', '2013', '2010', '2015', '2012', '2014', '2006', '2014
 
 const VOD = Array.from({ length: N_VOD }, (_, i) => ({
   num: i + 1, name: i < REAL.length ? REAL[i] : 'Title ' + String(i + 1).padStart(4, '0'), stream_type: 'movie', stream_id: 1000 + i,
-  stream_icon: art(i), rating: String((6 + (i % 40) / 10).toFixed(1)), rating_5based: 4,
+  /* Real titles carry a rating that clears the billboard's bar and filler does
+     not, so the hero is always a title TMDB can actually resolve. Without that
+     the billboard check cannot tell "the wide frame never came" from "TMDB has
+     never heard of this title". */
+  stream_icon: art(i), rating: (i < REAL.length ? '8.4' : String((6 + (i % 14) / 10).toFixed(1))), rating_5based: 4,
   added: String(now() - 86400 * (i % 900)), category_id: String(20 + (i % 8)),
   container_extension: 'mp4', custom_sid: '', direct_source: ''
 }));

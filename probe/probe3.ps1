@@ -344,8 +344,24 @@ function Mlt-Compare([string]$one, [string]$two) {
   Say ("  '{0}': {1}" -f $two, (($B.names) -join ' | '))
 }
 
+function Ensure-Home {
+  for ($i = 0; $i -lt 4; $i++) {
+    $st = Get-State
+    if ($st.rects.searchInput -and -not $st.detailOpen -and -not $st.playerOpen) { return $true }
+    if ($st.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 900; continue }
+    if ($st.detailOpen) { [void](Close-Sheet); continue }
+    $nh = Px-Point $st.rects.navHome
+    if ($nh) { [Ui3]::Click($nh.X, $nh.Y); Start-Sleep -Milliseconds 1300; continue }
+    [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 900
+  }
+  $st = Get-State
+  $ok = [bool]$st.rects.searchInput
+  if (-not $ok) { Say ("could not get back to the screen with the search box (player {0}, sheet {1})" -f $st.playerOpen, $st.detailOpen) }
+  return $ok
+}
+
 function Open-Detail([string]$query) {
-  [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 900
+  if (-not (Ensure-Home)) { return $false }
   $st = Get-State
   $si = Px-Point $st.rects.searchInput
   if (-not $si) { return $false }
@@ -716,9 +732,13 @@ try {
         $keys = @($o.PSObject.Properties.Name)
         Say ("profile in use: nova-state.json keys: {0}" -f ($keys -join ', '))
         $creds = $o.creds
-        $hasUser = $false
-        if ($creds) { $hasUser = -not [string]::IsNullOrWhiteSpace([string]$creds.username) }
-        Say ("profile in use: a provider login is stored: {0}; settings stored: {1}" -f $hasUser, [bool]$o.settings)
+        $ck = @()
+        $filled = 0
+        if ($creds) {
+          $ck = @($creds.PSObject.Properties.Name)
+          foreach ($k in $ck) { if (-not [string]::IsNullOrWhiteSpace([string]$creds.$k)) { $filled++ } }
+        }
+        Say ("profile in use: a provider login record is stored: {0}; its fields: {1}; fields with something in them: {2}; settings stored: {3}" -f [bool]$creds, ($ck -join ', '), $filled, [bool]$o.settings)
         if ($o.settings) {
           $sk = @($o.settings.PSObject.Properties.Name)
           Say ("profile in use: stored settings keys: {0}" -f ($sk -join ', '))
