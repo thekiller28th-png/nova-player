@@ -59,8 +59,8 @@
             <div class="pl-track"><div class="pl-buffer" id="pl-buf"></div><div class="pl-fill" id="pl-fill"></div><div class="pl-knob" id="pl-knob"></div></div>
             <div class="pl-tip" id="pl-tip">0:00</div>
           </div>
-          <div class="pl-controls">
-            <button class="pl-btn ctl icon pri" id="pl-toggle"><span class="ct">${ICONS.play}</span></button>
+          <div class="pl-controls pbtns">
+            <button class="pl-btn ctl icon pri play" id="pl-toggle"><span class="ct">${ICONS.play}</span></button>
             <div class="pl-vol" id="pl-vol">
               <button class="pl-btn stroke ctl icon ghost" id="pl-mute" title="Mute (M)"><span class="ct">${ICONS.vol}</span></button>
               <input class="pl-vol-range" id="pl-volrange" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
@@ -72,7 +72,7 @@
             <button class="pl-btn stroke ctl icon ghost" id="pl-pip" title="Picture in picture"><span class="ct">${ICONS.grid}</span></button>
             <button class="pl-btn stroke ctl icon ghost" id="pl-audio" title="Audio track"><span class="ct">${ICONS.audio}</span></button>
             <button class="pl-btn stroke ctl icon ghost" id="pl-cc" title="Subtitles (C)"><span class="ct">${ICONS.cc}</span></button>
-            <button class="pl-btn stroke ctl icon ghost" id="pl-full" title="Fullscreen (F)"><span class="ct">${ICONS.full}</span></button>
+            <button class="pl-btn stroke ctl icon ghost fs" id="pl-full" title="Fullscreen (F)"><span class="ct">${ICONS.full}</span></button>
           </div>
         </div>`;
       this.wire();

@@ -631,3 +631,26 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
    the end of the caption row, sized like the sheet's other secondary actions. */
 .trailer-modal .tm-cap{align-items:center}
 .trailer-modal .tm-browser{margin-left:auto;height:28px;padding:0 12px;font-size:9px;letter-spacing:.14em;text-transform:uppercase;flex:0 0 auto}
+
+/* ============================================================
+   Player bar, dock 2. One glass pill holds the controls and the glow lives in
+   a single constant, so the whole bar can be dialled from one line. The fill,
+   the hairline and the radius are the app's existing glass and control tokens;
+   the glow numbers are the ones that were chosen. No compensating bloom: the
+   glyph fill carries legibility on its own.
+   ============================================================ */
+.v15 .pbtns{
+  --bar-glow:inset 0 1px 0 rgba(255,248,224,.45),0 2px 4px rgba(0,0,0,.35),0 12px 28px rgba(0,0,0,.55),0 0 9px rgba(233,206,126,.040);
+  --disc-glow:0 0 6px rgba(233,206,126,.075),inset 0 1px 0 rgba(255,255,255,.70);
+  background:var(--sec-bg);border:1px solid var(--sec-line);border-radius:24px;
+  padding:0 10px;box-shadow:var(--bar-glow);
+}
+/* The three glyph offsets. Each icon is drawn inside a fixed 17px box, so a
+   half-pixel of ink weight sits left or low of the optical centre; these move
+   the ink, not the button, and the button stays where the centring table put
+   it. Deliberate, do not normalise them. */
+.v15 .pbtns .ctl svg{transform:translate(.27px,-.84px)}
+.v15 .pbtns .ctl.fs svg{transform:translate(.25px,-.88px)}
+.v15 .pbtns .ctl.play svg{transform:translate(-.38px,-.52px)}
+/* the play disc is the one lit control in the bar */
+.v15 .pbtns .ctl.play{box-shadow:var(--disc-glow)}
