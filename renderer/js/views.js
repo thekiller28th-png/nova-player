@@ -1313,7 +1313,7 @@
           facts: factsPairs(info, item),
           cta: `
             ${first.episodes.length ? `<button class="btn ctl pri" data-play="episode" data-id="${esc(first.episodes[0].id)}" data-season="${first.number}" data-series="${esc(id)}"><span class="ct">${ICONS.play}<span class="lbl">Play S${first.number} E${first.episodes[0].num}</span></span></button>` : ''}
-            <button class="btn ctl ghost" data-trailer="series" data-id="${esc(id)}"><span class="ct">${ICONS.play}<span class="lbl">Trailer</span></span></button>
+            <button class="btn ctl ghost" data-trailer="series" data-id="${esc(id)}" data-season="${esc(String(first.number || 1))}"><span class="ct">${ICONS.play}<span class="lbl">Trailer</span></span></button>
             <button class="btn ctl ghost" data-fav="series" data-id="${esc(id)}"><span class="ct">${ICONS.heart}<span class="lbl">${App.isFav(item) ? 'In my list' : 'My list'}</span></span></button>`
         })}
         <div class="detail-body-wrap"><div class="detail-cols">
@@ -1343,6 +1343,10 @@
           onPick: (v) => {
             const s2 = seasons.find((x) => String(x.number) === v);
             $('#ep-list', host).innerHTML = episodesHtml(s2 || { episodes: [] }, info.name, item.art);
+            /* The trailer belongs to the season on screen, so the button
+               follows the dropdown rather than the show. */
+            const tb = host.querySelector('[data-trailer="series"]');
+            if (tb) tb.dataset.season = String((s2 && s2.number) || v);
           }
         });
       }

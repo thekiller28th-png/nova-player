@@ -371,8 +371,11 @@
            title's own stream is never a stand-in for a trailer, even labelled:
            he pressed Trailer and got the film, which reads as a broken promise. */
         console.info('[trailer] no trailer for', item.name || item.id);
-        if (kindEl) kindEl.textContent = 'No trailer';
-        stage.innerHTML = '<div class="tm-empty">No trailer for this title.</div>';
+        /* A season page that TMDB has nothing for says so about the season,
+           not about the show, and never borrows another season's trailer. */
+        const seasonal = this.lastError === 'no-season-trailer';
+        if (kindEl) kindEl.textContent = seasonal ? 'No trailer for this season' : 'No trailer';
+        stage.innerHTML = '<div class="tm-empty">' + (seasonal ? 'No trailer for this season.' : 'No trailer for this title.') + '</div>';
       }
     },
 

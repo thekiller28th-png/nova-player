@@ -469,6 +469,10 @@
           item = Object.assign({ kind, id: String(id) }, item, info || {});
         } catch (_) {}
       }
+      /* The season on screen travels with the press: a season page asks for
+         its own trailer, and a sheet without one asks for the show's. */
+      const season = Number(trBtn.dataset.season) || 0;
+      if (season) item = Object.assign({}, item, { season });
       Trailer.openModal(item);
       return;
     }

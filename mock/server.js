@@ -145,6 +145,23 @@ const server = http.createServer((req, res) => {
       const q = String(u.searchParams.get('query') || '').toLowerCase();
       return json(res, { results: q === 'nightfall' ? [{ id: 9001, title: 'Nightfall', release_date: '2024-05-01' }] : [] });
     }
+    /* Two shows: Harbour Lights has a season-2 trailer and nothing for season
+       one; Meridian has a season-1 trailer and nothing for season two. */
+    if (p === '/3/search/tv') {
+      const q = String(u.searchParams.get('query') || '').toLowerCase();
+      const shows = { 'harbour lights': { id: 7001, name: 'Harbour Lights', first_air_date: '2023-03-11' }, meridian: { id: 7002, name: 'Meridian', first_air_date: '2019-03-11' } };
+      return json(res, { results: shows[q] ? [shows[q]] : [] });
+    }
+    const sm = p.match(/^\/3\/tv\/(\d+)\/season\/(\d+)\/videos$/);
+    if (sm) {
+      const show = sm[1], season = sm[2];
+      const results = (show === '7001' && season === '2')
+        ? [{ site: 'YouTube', key: 'SEASON2TRAILER', type: 'Trailer', name: 'Official Season 2 Trailer', official: true }]
+        : (show === '7002' && season === '1')
+          ? [{ site: 'YouTube', key: 'SEASON1TRAILER', type: 'Trailer', name: 'Official Season 1 Trailer', official: true }]
+          : [];
+      return json(res, { results });
+    }
     if (p === '/3/movie/9001') {
       return json(res, { id: 9001, credits: { cast: CAST, crew: [{ job: 'Director', name: 'Ana Vidal' }] } });
     }
