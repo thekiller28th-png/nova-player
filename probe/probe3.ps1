@@ -32,6 +32,28 @@ public class Ui3 {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  public delegate bool EnumWindowsProc(IntPtr h, IntPtr l);
+  // The app's window is not always the handle Get-Process calls its main window,
+  // and Electron can replace the native window underneath a run (a fullscreen
+  // round trip is enough). Ask the desktop instead: the biggest visible window
+  // owned by one of the app's processes.
+  public static IntPtr BiggestWindowOf(int[] pids) {
+    IntPtr best = IntPtr.Zero; long bestArea = 0;
+    EnumWindows(delegate(IntPtr h, IntPtr l) {
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      if (Array.IndexOf(pids, (int)pid) < 0) return true;
+      if (!IsWindowVisible(h)) return true;
+      RECT r; if (!GetWindowRect(h, out r)) return true;
+      long w = r.Right - r.Left, ht = r.Bottom - r.Top;
+      if (w <= 0 || ht <= 0) return true;
+      if (w * ht > bestArea) { bestArea = w * ht; best = h; }
+      return true;
+    }, IntPtr.Zero);
+    return best;
+  }
 
   static int SZ = Marshal.SizeOf(typeof(INPUT));
 
@@ -71,12 +93,16 @@ $script:bx = 8
 $script:by = 4
 
 function Find-AppWindow {
-  # MainWindowHandle is the easy answer and it is not always the right one: after
-  # a window action it can read 0 while the app still has a window, so give it a
-  # few tries before believing the window is gone.
-  for ($i = 0; $i -lt 10; $i++) {
-    $proc = Get-Process -Name 'Cinema' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-    if ($proc) { return $proc.MainWindowHandle }
+  # Ask the desktop for the app's biggest visible window. Get-Process's
+  # MainWindowHandle is only a hint: it reads 0 while the app has a perfectly
+  # good window, and it goes stale when Electron replaces the native window.
+  for ($i = 0; $i -lt 8; $i++) {
+    $procs = Get-Process -Name 'Cinema' -ErrorAction SilentlyContinue
+    if ($procs) {
+      $ids = @($procs | ForEach-Object { [int]$_.Id })
+      $h = [Ui3]::BiggestWindowOf($ids)
+      if ($h -ne [IntPtr]::Zero) { return $h }
+    }
     Start-Sleep -Milliseconds 250
   }
   return [IntPtr]::Zero
@@ -92,11 +118,6 @@ function Get-WinRect {
   # run reported the app from a live page with a dead window. Re-acquire the
   # handle once before believing it.
   if ($w -le 0 -or $h -le 0) {
-    # The search takes a couple of seconds when there is nothing to find, and this
-    # is called before every click and every shot; once it has failed, do not pay
-    # for it again for a few seconds.
-    $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-    if ($script:rectDeadAt -and ($nowMs - $script:rectDeadAt) -lt 5000) { return @{ L = $r.Left; T = $r.Top; W = $w; H = $h } }
     $h2 = Find-AppWindow
     if ($h2 -ne [IntPtr]::Zero) { $script:hwnd = $h2 }
     $proc = $null
@@ -107,11 +128,10 @@ function Get-WinRect {
       $w = $r2.Right - $r2.Left
       $h = $r2.Bottom - $r2.Top
       if ($w -gt 0 -and $h -gt 0) {
-        if (-not $script:rectReacquired) { Say ("window: the handle answered 0x0, so it was re-acquired and now reads {0}x{1}" -f $w, $h); $script:rectReacquired = $true }
+        if (-not $script:rectReacquired) { Say ("window: the handle answered 0x0, so the app's window was found again and now reads {0}x{1}" -f $w, $h); $script:rectReacquired = $true }
         return @{ L = $r2.Left; T = $r2.Top; W = $w; H = $h }
       }
     }
-    $script:rectDeadAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     if (-not $script:rectDeadSaid) { Say 'window: no handle answers with a size, so anything measured on the window from here is not a measurement of the app'; $script:rectDeadSaid = $true }
   }
   return @{ L = $r.Left; T = $r.Top; W = $w; H = $h }
