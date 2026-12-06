@@ -32,6 +32,15 @@ public class Ui3 {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);
+  [DllImport("user32.dll")] public static extern bool GetWindowPlacement(IntPtr h, ref WINDOWPLACEMENT p);
+  [StructLayout(LayoutKind.Sequential)] public struct WINDOWPLACEMENT { public int length, flags, showCmd, ptMinX, ptMinY, ptMaxX, ptMaxY; public RECT normal; }
+  public static string Placement(IntPtr h) {
+    WINDOWPLACEMENT p = new WINDOWPLACEMENT(); p.length = Marshal.SizeOf(typeof(WINDOWPLACEMENT));
+    if (!GetWindowPlacement(h, ref p)) return "placement unavailable";
+    return "showCmd " + p.showCmd + " normal " + p.normal.Left + "," + p.normal.Top + "," + (p.normal.Right - p.normal.Left) + "x" + (p.normal.Bottom - p.normal.Top);
+  }
+  public static void KeepAwake() { SetThreadExecutionState(0x80000000u | 0x00000001u | 0x00000002u); }
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr l);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
@@ -88,6 +97,7 @@ public class Ui3 {
 }
 '@
 
+[void][Ui3]::KeepAwake()
 $script:hwnd = [IntPtr]::Zero
 $script:bx = 8
 $script:by = 4
@@ -132,7 +142,30 @@ function Get-WinRect {
         return @{ L = $r2.Left; T = $r2.Top; W = $w; H = $h }
       }
     }
-    if (-not $script:rectDeadSaid) { Say 'window: no handle answers with a size, so anything measured on the window from here is not a measurement of the app'; $script:rectDeadSaid = $true }
+    if (-not $script:rectDeadSaid) {
+      Say 'window: no handle answers with a size, so anything measured on the window from here is not a measurement of the app'
+      try {
+        $ps = @(Get-Process -Name 'Cinema' -ErrorAction SilentlyContinue)
+        Say ("window: {0} Cinema process(es) running: {1}" -f $ps.Count, (($ps | ForEach-Object { 'pid ' + $_.Id + ' handle ' + $_.MainWindowHandle + ' title "' + $_.MainWindowTitle + '"' }) -join '; '))
+        foreach ($pp in $ps) { if ($pp.MainWindowHandle -ne 0) { Say ("window: pid {0} placement: {1}" -f $pp.Id, [Ui3]::Placement($pp.MainWindowHandle)) } }
+      } catch { }
+      try {
+        Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
+        $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+      } catch { }
+      try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+        Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
+        $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+        $bmp = New-Object System.Drawing.Bitmap($vs.Width, $vs.Height)
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $g.CopyFromScreen($vs.X, $vs.Y, 0, 0, $bmp.Size)
+        $bmp.Save((Join-Path $out 'desktop_when_window_lost.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+        $g.Dispose(); $bmp.Dispose()
+        Say 'window: a picture of the whole desktop at that moment is saved as desktop_when_window_lost.png'
+      } catch { Say ('window: the desktop could not be photographed: ' + $_.Exception.Message) }
+      $script:rectDeadSaid = $true
+    }
   }
   return @{ L = $r.Left; T = $r.Top; W = $w; H = $h }
 }
