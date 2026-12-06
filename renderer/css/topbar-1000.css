@@ -13,13 +13,15 @@
   }
 
   /* the wordmark is a logotype, not a nav item: it gets the widest gap in the bar */
-  .topbar .brand{ margin-right:44px; }
+  /* 44 -> 22: at 1000 that 22px is what stops the search field clipping its
+     own placeholder, and the wordmark still sits clear of the nav. */
+  .topbar .brand{ margin-right:22px; }
 
   /* nav sits as one block, then a clear break before the field */
-  .topbar nav{ gap:17px; margin-right:28px; }
+  .topbar nav{ gap:22px; margin-right:20px; }
 
   /* the field gives up width first, and gives up the shortcut chip before that */
-  .topbar .searchbox{ width:200px; min-width:0; margin-right:24px; }
+  .topbar .searchbox{ width:200px; min-width:168px; margin-right:24px; }
   .topbar .searchbox kbd{ display:none; }
 
   .topbar .account{ margin-right:18px; }

@@ -118,11 +118,18 @@ body{background:var(--p-ground);color:var(--p-ink)}
 /* ---------- top bar ---------- */
 .topbar{height:60px;gap:16px;padding:0 16px 0 30px;background:linear-gradient(180deg,var(--p-bar),var(--p-ground));border-bottom:1px solid var(--p-line)}
 .brand-word{font-family:'Playfair Display','Amiri',serif;font-size:19px;font-weight:500;letter-spacing:.18em;color:var(--p-ink)}
-.nav{gap:19px;margin-left:14px}
-.topbar .nav-item{height:auto;padding:22px 0 20px;font-size:9.5px;letter-spacing:.2em;color:rgba(210,166,43,.74);background:none;font-weight:500}
+/* the spec's 26k resolves to 42px at 1920 and 22px at 1000; 1vw lands on both */
+.nav{gap:clamp(22px,2.2vw,42px);margin-left:14px}
+/* Item 6, the nav at the spec's size: 18px at 1920 and 10px at 1000, weight
+   500, .16em, uppercase, inactive gold 72%, active gold 100% with a 2px gold
+   rule on the bar's own bottom edge, full label width, 2px radius on its top
+   corners. The gap is the approved render's 42px at 1920, which is what the
+   spec's "26k" resolves to through its own scale; 22px at 1000. The app's old
+   nav was 9.5px at .20em with a 1px rule 14px up from the edge. */
+.topbar .nav-item{height:auto;padding:18px 0 18px;font-size:clamp(10px,1vw,18px);letter-spacing:.16em;color:rgba(210,166,43,.72);background:none;font-weight:500}
 .topbar .nav-item:hover{color:var(--p-ink);background:none}
 .topbar .nav-item.on{color:var(--p-ink);font-weight:500}
-.topbar .nav-item.on::after{content:'';position:absolute;left:0;right:0;bottom:14px;height:1px;background:var(--p-accent)}
+.topbar .nav-item.on::after{content:'';position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:2px 2px 0 0;background:var(--p-accent)}
 
 /* search field: the spec's .field, still a real input */
 .searchbox{height:34px;width:244px;flex:0 1 244px;min-width:132px;padding:0 8px 0 12px;gap:9px;margin-left:auto;
@@ -135,6 +142,12 @@ body{background:var(--p-ground);color:var(--p-ink)}
 .searchbox:focus-within{border-color:var(--ring);background:rgba(255,232,186,.09);box-shadow:0 0 0 3px rgba(210,166,43,.16)}
 .searchbox kbd{font-size:9px;letter-spacing:.1em;color:rgba(210,166,43,.74);border:1px solid var(--p-line-2);
   border-radius:6px;padding:3px 5px;background:rgba(255,232,186,.05);box-shadow:0 1px 0 rgba(255,246,233,.10) inset}
+
+/* The shortcut chip gives up its room before the placeholder does: below 1400
+   the field is narrow enough that keeping the chip clipped "Search movies,
+   series" to its first ten characters. */
+@media (max-width:1400px){ .topbar .searchbox kbd{display:none} }
+
 
 /* connection pill + avatar */
 .account{height:26px;padding:0 11px;gap:7px;border-radius:999px;border:1px solid var(--sec-line);
@@ -508,7 +521,9 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
 /* ---------- the narrow window (his 1000x600) ---------- */
 @media (max-width:1120px){
   .topbar{gap:12px;padding:0 12px 0 20px}
-  .topbar .nav{gap:12px;margin-left:10px}
+  /* the narrow bar keeps the same labels, smaller: 10px, 22px gaps */
+  .topbar .nav{gap:22px;margin-left:10px}
+  .topbar .nav-item{padding:22px 0 20px}
   /* the search gives up width first: the account pill's label length must never
      be what pushes the window controls off the right edge at 1000px */
   .searchbox{width:244px;flex:0 1 244px;min-width:132px}
