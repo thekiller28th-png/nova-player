@@ -81,7 +81,20 @@ function Get-State {
   for ($i = 0; $i -lt 40; $i++) {
     try {
       $raw = Get-Content (Join-Path $out 'latest.json') -Raw -ErrorAction Stop
-      if ($raw) { return ($raw | ConvertFrom-Json) }
+      if ($raw) {
+        $o = $raw | ConvertFrom-Json
+        # A snapshot the page stopped writing is not a live reading. The driver
+        # stamps the wall clock it wrote at, so a frozen file is caught here
+        # instead of being read as the app's current state for the rest of a run.
+        if ($o.at) {
+          $age = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [int64]$o.at
+          if ($age -gt 5000) {
+            if (-not $script:staleStateSaid) { Say ("state: the page has not written a snapshot for {0} ms, so the app's state is unknown until it does" -f $age); $script:staleStateSaid = $true }
+            return $null
+          }
+        }
+        return $o
+      }
     } catch { }
     Start-Sleep -Milliseconds 80
   }
@@ -142,7 +155,10 @@ function Shot([string]$name) {
     Start-Sleep -Milliseconds 700
   }
   if ($via -ne 'app') {
-    Say ("shot {0}: MISSING - no capture of the app's surface, so this run has lost the picture for this shot" -f $name)
+    $failNote = Join-Path $out ($name + '.fail')
+    $why = ''
+    if (Test-Path $failNote) { try { $why = ' (' + ((Get-Content $failNote -Raw) -replace '\s+', ' ').Trim() + ')' } catch { } }
+    Say ("shot {0}: MISSING - no capture of the app's surface, so this run has lost the picture for this shot{1}" -f $name, $why)
     $script:shots += [pscustomobject]@{ name = $name; md5 = ''; w = 0; h = 0; stale = $false; sig = $sig; via = 'missing'; missing = $true }
     Write-Verdicts
     return
@@ -1239,7 +1255,13 @@ function Close-Sheet {
       $tc = Px-Point $st.rects.tmClose
       if ($tc) { [Ui3]::Click($tc.X, $tc.Y) } else { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B) }
     } else {
-      $dc = Px-Point $st.rects.detailClose
+      # The sheet's own way out is the back button, not a close button: looking
+      # for [data-close-detail] found nothing, so the probe pressed Escape into a
+      # window it had not focused and reported a sheet that would not close.
+      [void][Ui3]::SetForegroundWindow($script:hwnd)
+      Start-Sleep -Milliseconds 200
+      $dc = Px-Point $st.rects.detailBack
+      if (-not $dc) { $dc = Px-Point $st.rects.detailClose }
       if ($dc) { [Ui3]::Click($dc.X, $dc.Y) } else { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B) }
     }
     Start-Sleep -Milliseconds 1300
@@ -1254,7 +1276,7 @@ function Close-Sheet {
   }
   if (-not $ok) {
     $ds = $st.detailState
-    Say ("close sheet: STILL OPEN after three tries (sheet {0}, trailer {1}); close button exists {2} and is visible {3}; title text '{4}', title image '{5}', the app states '{6}'; {7} spinner(s) showing" -f $st.detailOpen, $st.trailer.open, $ds.closeButton, $ds.closeVisible, $ds.titleText, $ds.titleImage, $ds.titleAttr, $ds.spinners)
+    Say ("close sheet: STILL OPEN after three tries (sheet {0}, trailer {1}); back button exists {2} and is visible {3}; close button exists {4} and is visible {5}; title text '{6}', title image '{7}', the app states '{8}'; {9} spinner(s) showing" -f $st.detailOpen, $st.trailer.open, $ds.backButton, $ds.backVisible, $ds.closeButton, $ds.closeVisible, $ds.titleText, $ds.titleImage, $ds.titleAttr, $ds.spinners)
     $lc = $st.lastCard
     if ($lc) { Say ("close sheet: the card behind it was '{0}', kind '{1}', from row '{2}'" -f $lc.name, $lc.kind, $lc.row) }
   }
@@ -1389,10 +1411,10 @@ function Open-Detail([string]$query) {
   $st = Get-State
   Say ("opened '{0}': detail sheet {1} is showing '{2}'; trailer caption now '{3}'; its buttons read '{4}'" -f $query, $st.detailOpen, $st.detailTitle, $st.trailer.kind, $st.detailCta)
   $lc = $st.lastCard
-  if ($lc) { Say ("  the card that was clicked: name '{0}', kind '{1}', id '{2}', from row '{3}', class '{4}'" -f $lc.name, $lc.kind, $lc.id, $lc.row, $lc.cls) }
+  if ($lc) { Say ("  the card that was clicked: name '{0}', kind '{1}' ({5}), id '{2}', from row '{3}', class '{4}'" -f $lc.name, $lc.kind, $lc.id, $lc.row, $lc.cls, $(if ([string]$lc.kind) { 'from the card' } else { 'the card carries no kind attribute, so none is claimed' })) }
   else { Say '  the card that was clicked: the page did not record one, so its kind and row are unknown' }
   $ds = $st.detailState
-  if ($ds) { Say ("  the sheet itself: open {0}; a close button exists {1} and is visible {2} at {3}; a title is painted as text '{4}' or as an image '{5}'; the app states the title as '{6}' and the kind as '{7}'; {8} spinner(s) showing; its buttons: {9}" -f $ds.open, $ds.closeButton, $ds.closeVisible, (@($ds.closeRect) -join ','), $ds.titleText, $ds.titleImage, $ds.titleAttr, $ds.kindAttr, $ds.spinners, ((@($ds.buttons)) -join ' | ')) }
+  if ($ds) { Say ("  the sheet itself: open {0}; its back button exists {1} and is visible {2} at {3}; a close button exists {4} and is visible {5}; a title is painted as text '{6}' or as an image '{7}'; the app states the title as '{8}' and the kind as '{9}'; {10} spinner(s) showing; its buttons (text [data attributes]): {11}" -f $ds.open, $ds.backButton, $ds.backVisible, (@($ds.backRect) -join ','), $ds.closeButton, $ds.closeVisible, $ds.titleText, $ds.titleImage, $ds.titleAttr, $ds.kindAttr, $ds.spinners, ((@($ds.buttons)) -join ' | ')) }
   else { Say '  the sheet itself: no detail element on the page to read' }
   $script:mltByTitle[$query] = @{ count = $st.mlt.count; names = @($st.mlt.names); ids = @($st.mlt.ids) }
   Say ("  more like this on '{0}': {1} card(s): {2}" -f $query, $st.mlt.count, (($st.mlt.names) -join ' | '))
@@ -1488,13 +1510,23 @@ try {
   # and a still picture is the whole symptom. Two captures four seconds apart,
   # taken here while the home screen is certainly the thing on screen. A line,
   # not a gate: an identical pair is reported as what it is.
+  $hpa = (Get-State).heroPrint
   Shot 'hero_motion_a'
+  Say ("hero motion, sample A: the print's transform {0}, scale {1}, class '{2}'" -f $hpa.transform, $hpa.scale, $hpa.cls)
   Start-Sleep -Milliseconds 4000
+  $hpb = (Get-State).heroPrint
   Shot 'hero_motion_b'
+  Say ("hero motion, sample B: the print's transform {0}, scale {1}, class '{2}'" -f $hpb.transform, $hpb.scale, $hpb.cls)
   $hmA = @($script:shots | Where-Object { $_.name -eq 'hero_motion_a' })
   $hmB = @($script:shots | Where-Object { $_.name -eq 'hero_motion_b' })
   if ($hmA.Count -gt 0 -and $hmB.Count -gt 0 -and $hmA[0].md5 -and $hmB[0].md5) {
-    Say ("hero motion: two captures 4 s apart, md5 {0} and {1}; identical {2}; on the home screen a still billboard is what a frozen hero looks like, so an identical pair here is a fault and not a legitimate repeat" -f $hmA[0].md5.Substring(0, 8), $hmB[0].md5.Substring(0, 8), ($hmA[0].md5 -eq $hmB[0].md5))
+    $bytesSame = ($hmA[0].md5 -eq $hmB[0].md5)
+    $scaleSame = ($null -ne $hpa.scale -and $null -ne $hpb.scale -and [double]$hpa.scale -eq [double]$hpb.scale)
+    $reading = 'the print moved and so did the pixels'
+    if ($bytesSame -and $scaleSame) { $reading = 'the print did not move either, so the billboard is frozen in this build and that is a real defect' }
+    elseif ($bytesSame -and -not $scaleSame) { $reading = 'the print moved but the pixels did not, so the capture is what is stale, not the billboard' }
+    elseif ((-not $bytesSame) -and $scaleSame) { $reading = 'the pixels changed while the print transform did not, which needs explaining' }
+    Say ("hero motion: md5 {0} and {1}; identical {2}; print scale {3} and {4}; {5}" -f $hmA[0].md5.Substring(0, 8), $hmB[0].md5.Substring(0, 8), $bytesSame, $hpa.scale, $hpb.scale, $reading)
   }
 
   # ---- nothing may be playing before he asks for anything -------------------

@@ -425,11 +425,24 @@ const PROBE = `(() => {
         nextOpacity: Number(cs.opacity), nextDisplay: cs.display,
         nextClass: String(pick.nx.className).slice(0, 60) };
     })(),
+    /* The billboard print's own transform. Two identical pictures four seconds
+       apart are only a frozen billboard if this number did not move either; if
+       it moved and the bytes did not, the capture is what is stale. */
+    heroPrint: (() => {
+      const el = document.querySelector('#view-home .hero-art') || document.querySelector('#view-home .hero');
+      if (!el) return { ok: false };
+      const t = getComputedStyle(el).transform;
+      const m = /matrix\(([^)]+)\)/.exec(t);
+      let scale = null;
+      if (m) { const n = m[1].split(',').map(Number); scale = n.length >= 4 ? Math.round(Math.sqrt(n[0] * n[0] + n[1] * n[1]) * 10000) / 10000 : null; }
+      return { ok: true, transform: String(t).slice(0, 60), scale: scale, cls: String(el.className || '').slice(0, 40) };
+    })(),
     /* The row's scroll position, sampled inside the page every 40 ms, so a
        glide's curve does not depend on how often this state file can be read.
        Every sample carries a sequence number, so a reader can ask for the ones
        after a point it marked. */
     now: Math.round(performance.now()),
+    at: Date.now(),
     shelfSeq: (window.__shelfSampler ? window.__shelfSampler.seq : 0),
     shelfTrace: (window.__shelfSampler ? window.__shelfSampler.buf.slice(-160) : []),
     /* The sheet itself: whether it is up, whether its close button exists and
@@ -440,6 +453,11 @@ const PROBE = `(() => {
       const d = document.getElementById('detail');
       if (!d) return { open: false };
       const open = !d.classList.contains('hidden');
+      /* The sheet's own way out is a back button ([data-back-detail]); the
+         close selector is kept separate because both have existed. */
+      const bb = d.querySelector('[data-back-detail]');
+      const bbBox = bb ? bb.getBoundingClientRect() : null;
+      const bbVis = !!bbBox && bbBox.width > 2 && bbBox.height > 2 && getComputedStyle(bb).display !== 'none' && Number(getComputedStyle(bb).opacity) > 0.05;
       const cb = d.querySelector('[data-close-detail]');
       let closeVis = false, closeRect = null;
       if (cb) {
@@ -452,11 +470,13 @@ const PROBE = `(() => {
       const img = h ? h.querySelector('img') : null;
       const spins = [...d.querySelectorAll('[class*=spin],[class*=load],progress')].filter((e) => {
         const b = e.getBoundingClientRect(); return b.width > 2 && b.height > 2; }).length;
-      return { open: open, closeButton: !!cb, closeVisible: closeVis, closeRect: closeRect,
+      return { open: open, backButton: !!bb, backVisible: bbVis, backRect: bbBox ? [Math.round(bbBox.left), Math.round(bbBox.top), Math.round(bbBox.width), Math.round(bbBox.height)] : null,
+        closeButton: !!cb, closeVisible: closeVis, closeRect: closeRect,
         titleText: h ? String(h.textContent || '').trim().slice(0, 80) : '',
         titleImage: img ? String(img.currentSrc || img.src || '').slice(0, 90) : '',
         titleAttr: String(d.dataset.title || ''), kindAttr: String(d.dataset.kind || ''),
-        spinners: spins, buttons: [...d.querySelectorAll('button')].slice(0, 8).map((b) => String(b.textContent || '').trim().slice(0, 18)) };
+        spinners: spins,
+        buttons: [...d.querySelectorAll('button')].slice(0, 8).map((b) => (String(b.textContent || '').trim().slice(0, 14) || '(no text)') + ' [' + Object.keys(b.dataset).map((k) => k + '=' + b.dataset[k]).join(' ') + ']') };
     })(),
     /* The first shelf's own header and the titles in it, so a populated
        snapshot can be told from a shelf that renders nothing. */
@@ -616,6 +636,7 @@ const HOOK = `(() => { try {
             const view = c.closest('[id^=view-]');
             window.__probeLastCard = {
               kind: String(c.dataset.kind || c.dataset.type || ''),
+              kindFrom: (c.dataset.kind || c.dataset.type) ? 'card' : 'row',
               id: String(c.dataset.id || ''),
               name: String((c.querySelector('.poster-cap b') || {}).textContent || '').trim().slice(0, 60),
               row: head || (view ? view.id : ''),
@@ -714,10 +735,21 @@ app.whenReady().then(async () => {
       if (fs.existsSync(reqPath)) {
         const req = String(fs.readFileSync(reqPath, 'utf8') || '').replace(/[^\x21-\x7e]/g, '').trim();
         if (req && /^[A-Za-z0-9_.-]{1,80}$/.test(req)) {
-          const img = await w.capturePage();
-          fs.writeFileSync(path.join(OUT, req + '.png'), img.toPNG());
-          const sz = img.getSize();
-          write(req + '.json', { name: req, w: sz.width, h: sz.height, at: Date.now() });
+          /* capturePage can hang, and while it hangs the whole loop stops:
+             no state file, no samples, and every later read returns the same
+             stale snapshot as if it were live. It gets a deadline and a note. */
+          const cap = await Promise.race([
+            w.capturePage(),
+            new Promise((res) => setTimeout(() => res(null), 4000))
+          ]);
+          if (!cap) {
+            line('timeline.log', 'shotTimeout\t' + req);
+            try { fs.writeFileSync(path.join(OUT, req + '.fail'), 'the capture did not answer within 4 s'); } catch (e) { }
+          } else {
+            fs.writeFileSync(path.join(OUT, req + '.png'), cap.toPNG());
+            const sz = cap.getSize();
+            write(req + '.json', { name: req, w: sz.width, h: sz.height, at: Date.now() });
+          }
         }
         try { fs.unlinkSync(reqPath); } catch (e) { }
       }
