@@ -70,6 +70,18 @@ $script:hwnd = [IntPtr]::Zero
 $script:bx = 8
 $script:by = 4
 
+function Find-AppWindow {
+  # MainWindowHandle is the easy answer and it is not always the right one: after
+  # a window action it can read 0 while the app still has a window, so give it a
+  # few tries before believing the window is gone.
+  for ($i = 0; $i -lt 10; $i++) {
+    $proc = Get-Process -Name 'Cinema' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+    if ($proc) { return $proc.MainWindowHandle }
+    Start-Sleep -Milliseconds 250
+  }
+  return [IntPtr]::Zero
+}
+
 function Get-WinRect {
   $r = New-Object Ui3+RECT
   [void][Ui3]::GetWindowRect($script:hwnd, [ref]$r)
@@ -80,9 +92,16 @@ function Get-WinRect {
   # run reported the app from a live page with a dead window. Re-acquire the
   # handle once before believing it.
   if ($w -le 0 -or $h -le 0) {
-    $proc = Get-Process -Name 'Cinema' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+    # The search takes a couple of seconds when there is nothing to find, and this
+    # is called before every click and every shot; once it has failed, do not pay
+    # for it again for a few seconds.
+    $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    if ($script:rectDeadAt -and ($nowMs - $script:rectDeadAt) -lt 5000) { return @{ L = $r.Left; T = $r.Top; W = $w; H = $h } }
+    $h2 = Find-AppWindow
+    if ($h2 -ne [IntPtr]::Zero) { $script:hwnd = $h2 }
+    $proc = $null
+    if ($script:hwnd -ne [IntPtr]::Zero) { $proc = $true }
     if ($proc) {
-      $script:hwnd = $proc.MainWindowHandle
       $r2 = New-Object Ui3+RECT
       [void][Ui3]::GetWindowRect($script:hwnd, [ref]$r2)
       $w = $r2.Right - $r2.Left
@@ -92,6 +111,7 @@ function Get-WinRect {
         return @{ L = $r2.Left; T = $r2.Top; W = $w; H = $h }
       }
     }
+    $script:rectDeadAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     if (-not $script:rectDeadSaid) { Say 'window: no handle answers with a size, so anything measured on the window from here is not a measurement of the app'; $script:rectDeadSaid = $true }
   }
   return @{ L = $r.Left; T = $r.Top; W = $w; H = $h }
@@ -157,6 +177,13 @@ function Shot([string]$name) {
   $path = Join-Path $out ($name + '.png')
   $w = 0; $h = 0
   $via = 'missing'
+  $wr = Get-WinRect
+  if ($wr.W -le 0 -or $wr.H -le 0) {
+    Say ("shot {0}: MISSING - the app window has no rect ({1}), so no capture was attempted" -f $name, (RectStr $wr))
+    $script:shots += [pscustomobject]@{ name = $name; md5 = ''; w = 0; h = 0; stale = $false; sig = $sig; via = 'missing'; missing = $true }
+    Write-Verdicts
+    return
+  }
   for ($try = 1; $try -le 2; $try++) {
     if (Test-Path $path) { Remove-Item $path -Force -ErrorAction SilentlyContinue }
     try { Set-Content -Path (Join-Path $out 'shot.req') -Value $name -Encoding utf8 -NoNewline } catch { }
@@ -1630,6 +1657,13 @@ try {
   Say 'row-click warning: NOT REPRODUCED - the mock gallery never produced a row whose video the page no longer carries, so the confirmation box could not be triggered.'
 
   # ---- maximize: one click each way, rect must change both times -------------
+  # The click is only allowed to count when the app's own control reports that it
+  # received it. In the last two runs the click at the Maximise control did not
+  # land on it, the window came back with no rect, and every capture after that
+  # went unanswered while the page kept running: ten shots and five gates were
+  # lost to one unverified click. Now the counter decides, and the window is
+  # maximised by the window manager when the click did not land, so the layout
+  # is still measured and the run says which happened.
   $before = Get-WinRect
   $mp = Px-Point $st.rects.max
   $c0 = ClickCount $st 'max'
@@ -1637,15 +1671,40 @@ try {
   Start-Sleep -Milliseconds 2200
   $after1 = Get-WinRect
   $st1 = Get-State
-  Say ("maximize click 1: {0} -> {1}; button title '{2}'; clicks reaching it {3} (was {4})" -f (RectStr $before), (RectStr $after1), $st1.maxTitle, (ClickCount $st1 'max'), $c0)
-  Shot 'max1'
-  $mp2 = Px-Point $st1.rects.max
-  [Ui3]::Click($mp2.X, $mp2.Y)
-  Start-Sleep -Milliseconds 2200
-  $after2 = Get-WinRect
-  $st2 = Get-State
-  Say ("maximize click 2: {0} -> {1}; button title '{2}'" -f (RectStr $after1), (RectStr $after2), $st2.maxTitle)
-  Shot 'max2'
+  $c1 = ClickCount $st1 'max'
+  $landed1 = ($c1 -gt $c0)
+  if (-not $landed1) {
+    Say ("maximize: the click did not reach the app's Maximise control (clicks {0} -> {1}), so the window manager is maximising the window instead and this is not a measurement of the control" -f $c0, $c1)
+    [void][Ui3]::ShowWindow($script:hwnd, 3)
+    Start-Sleep -Milliseconds 2200
+    $after1 = Get-WinRect
+    $st1 = Get-State
+  }
+  Say ("maximize click 1: {0} -> {1}; button title '{2}'; clicks reaching it {3} (was {4}); the control received the click: {5}" -f (RectStr $before), (RectStr $after1), $st1.maxTitle, $c1, $c0, $landed1)
+  if ((Get-WinRect).W -le 0) {
+    Say 'maximize: the app window has no rect after maximising; the window section is abandoned here and everything that needs a window after this point is not measured'
+    $script:windowLost = $true
+  } else {
+    Shot 'max1'
+  }
+  if (-not $script:windowLost) {
+    $mp2 = Px-Point $st1.rects.max
+    $c1b = ClickCount $st1 'max'
+    [Ui3]::Click($mp2.X, $mp2.Y)
+    Start-Sleep -Milliseconds 2200
+    $after2 = Get-WinRect
+    $st2 = Get-State
+    $landed2 = ((ClickCount $st2 'max') -gt $c1b)
+    if (-not $landed2) {
+      Say ("maximize: the second click did not reach the control (clicks {0} -> {1}), so the window manager is restoring the window instead" -f $c1b, (ClickCount $st2 'max'))
+      [void][Ui3]::ShowWindow($script:hwnd, 9)
+      Start-Sleep -Milliseconds 1800
+      $after2 = Get-WinRect
+      $st2 = Get-State
+    }
+    Say ("maximize click 2: {0} -> {1}; button title '{2}'; the control received the click: {3}" -f (RectStr $after1), (RectStr $after2), $st2.maxTitle, $landed2)
+    if ((Get-WinRect).W -le 0) { Say 'maximize: the app window has no rect after restoring; the window section is abandoned here'; $script:windowLost = $true } else { Shot 'max2' }
+  }
 
   # ---- 1000x600 -------------------------------------------------------------
   [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1000, 600, 0x0004 -bor 0x0010)
