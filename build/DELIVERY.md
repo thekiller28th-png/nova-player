@@ -35,3 +35,97 @@ screenshot. The upload API's `downloadPage` is not evidence that the page works.
 A guest upload is deleted after a period of inactivity. The link is good for the
 day it is sent, not forever. A build he is meant to keep needs a home that does
 not rot.
+
+## Gating one tree: the run, from tag to draft
+
+Everything below is what a run needs if the agent that started it is gone.
+
+**The tag carries the version.** Tag the exact commit `v<version>-gate-<sha7>`,
+for example `v1.2.6-gate-dd4121e`. The workflow reads the expected version out of
+that tag (strip the leading `v`, strip `-gate-<hex>`) and then refuses to go on
+unless `dist\Cinema-Setup-<version>.exe` exists after the build. So the tag's
+version and `package.json`'s version at that commit must be the same number, and
+a run tagged for a version the tree does not carry dies in the build step rather
+than gating a tree nobody asked for. Do not bump `package.json` from this side:
+version is the app side's field.
+
+**The release tag is the tag without `-gate-`.** `v1.2.6-gate-dd4121e` attaches
+to `v1.2.6`. The plain tag is created first, at the gated commit, and the release
+is created on it with `--verify-tag`, never with `--target`: GitHub answers 403
+"Resource not accessible by integration" for a release whose target is not a
+branch tip when the compare range touches a workflow file, and a job token
+cannot hold the workflows scope. Drafts only, always.
+
+**The probe runs from main, not from the tag.** The workflow checks the app out
+at the tag and the probe at `main`, so a probe change applies to the next run
+without being tagged. That is why gates 14, 15 and 16 can be added the day of a
+gate.
+
+**Dispatch:**
+
+```
+gh workflow run verify-build.yml --repo thekiller28th-png/nova-player \
+  --ref v1.2.6-gate-dd4121e -f tag=v1.2.6-gate-dd4121e
+```
+
+The dispatch passes the tag twice on purpose: the run must be *on* the tag it
+builds. Leave `override_refusal` empty unless main says otherwise; when it is
+set the run attaches anyway and writes `REFUSAL OVERRIDDEN: <reason>` with the
+failing gates into the log, `out3\override.txt` and the draft's notes.
+
+**The refusal is the verdicts, not the exit code.** `out3\verdicts.json` must
+carry gates 1 through 16. Any `FAIL` refuses. `NOT MEASURED` does not refuse and
+must never be reported as a pass. A gate whose own press could not land is
+downgraded to `NOT MEASURED` with the covering element's box, by `Gate-Line`
+itself, so a probe that misses cannot manufacture a defect.
+
+**One gate per candidate.** If a gate fails, report it and stop. Do not re-run
+to see whether it clears.
+
+## What gates 14, 15 and 16 judge
+
+**14 a YouTube trailer plays inside the installed app.** The embed is a
+cross-origin iframe, so the page cannot be asked about its playback. The app's
+own instrument answers instead: launched with `NOVA_SELFTEST=trailer`, the
+installed exe mounts two known YouTube ids (once on the packaged `file://` page,
+once on a loopback http origin), waits for a playing state and writes
+`selftest-trailer.txt` into its own profile (`%APPDATA%\Cinema`). The gate runs
+that on the installed exe and judges the file:
+
+- `playing=yes` on any pass -> **PASS**.
+- the harness never mounted a player (`error=renderer-not-ready`, `error=no-window`,
+  `error=script-...`) -> **NOT MEASURED**.
+- the video refuses embedding (YouTube error `101`/`150`) -> **NOT MEASURED**:
+  that is the video owner's setting, not the app failing.
+- the embed never answered at all (`msgs=0` and no state change) -> **NOT MEASURED**.
+- the embed answered (messages came back, or states were recorded) and never
+  reached playing in its 30 s window -> **FAIL**. That is the only FAIL.
+
+The gate stops any running `Cinema` process first: one profile, one process.
+
+**15 the hover panel at 1920x1080, 1280x960 and 1000x600.** Rest the pointer on a
+home poster, wait past the fade, then record: the poster's box, the panel's box,
+which of the poster's edges the panel shares (its leading edge, or its trailing
+edge when the window would clip it), how many pixels the panel's bottom sits past
+the poster's, and whether the panel is inside the page. Then the press: the
+panel's More info button, checked against the title the panel itself says it is
+showing. PASS needs the sheet to open on that same title. A press that cannot
+land reads NOT MEASURED with the covering element's box.
+
+**16 the aspect pill at the same three sizes.** Play from the sheet so the
+player bar is up, then size the page and read the bar: the pill's label, whether
+a ratio mark exists beside it and sits inside the pill, the pill's height against
+the round controls beside it (within 2 px), and whether the pill stays inside the
+page. No pill in the bar reads NOT MEASURED with what the bar does hold.
+
+## The signed-out share check
+
+The uploader's own browser is not evidence that a link is public. Use a second
+browser profile with no Gofile session: a profile whose sidebar offers only
+"Add account" gets its own auto-created guest identity on first visit, which is
+exactly what a stranger sees. Open `/d/<code>` there and require all of: the
+page lists one item, the file name, the word `public`, and a Download button.
+Keep the screenshot, and report the site outcome for the lease.
+
+Upload shape: one file per page, no `folderId`, then check the host's own md5 of
+what it received against the local md5, and the byte size against the gate run.
