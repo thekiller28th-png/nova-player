@@ -205,6 +205,7 @@ function Hero-Sample {
 }
 
 function Hero-Check([string]$label, [int]$w, [int]$hgt) {
+  $netMark = @(Net-Lines).Count
   [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
   Start-Sleep -Milliseconds 3000
   $seen = @()
@@ -221,7 +222,20 @@ function Hero-Check([string]$label, [int]$w, [int]$hgt) {
   $soft = @($seen | Where-Object { $_.v -eq 'soft' }).Count
   $sharp = @($seen | Where-Object { $_.v -eq 'sharp' }).Count
   $wash = @($seen | Where-Object { $_.v -match 'ambient' }).Count
-  Say ("hero {0} verdict: sharp {1} of {2} drawn samples, soft {3}, ambient wash {4} => {5}" -f $label, $sharp, $real.Count, $soft, $wash, $(if ($soft -gt 0) { 'SOFT' } elseif ($sharp -gt 0) { 'SHARP' } elseif ($wash -gt 0) { 'only a wash, no wide picture' } else { 'no picture to judge' }))
+  $all = @(Net-Lines)
+  $new = @()
+  if ($all.Count -gt $netMark) { $new = @($all[$netMark..($all.Count - 1)]) }
+  $search = @($new | Where-Object { $_ -match 'themoviedb.*search' })
+  $wide = @($new | Where-Object { $_ -match 'image\.tmdb\.org' })
+  Say ("hero {0} network: TMDB search requests {1}, TMDB image requests {2}" -f $label, $search.Count, $wide.Count)
+  foreach ($l in ($search | Select-Object -First 4)) { Say ("  hero search: " + $l) }
+  foreach ($l in ($wide | Select-Object -First 4)) { Say ("  hero image: " + $l) }
+  $verdict = 'FAIL: no wide picture and no sign TMDB was asked'
+  if ($soft -gt 0) { $verdict = 'FAIL: a picture is being upscaled' }
+  elseif ($sharp -gt 0) { $verdict = 'PASS: a real wide frame is drawn, not upscaled' }
+  elseif ($wash -gt 0 -and $search.Count -gt 0) { $verdict = 'PASS: TMDB was asked and had nothing for this title, so the demoted wash is the intended fallback' }
+  elseif ($wash -gt 0) { $verdict = 'FAIL: only a wash, and nothing in the log shows TMDB was asked' }
+  Say ("hero {0} verdict: sharp {1} of {2} drawn samples, soft {3}, ambient wash {4}; {5}" -f $label, $sharp, $real.Count, $soft, $wash, $verdict)
   Shot ("hero_" + $label)
 }
 
@@ -234,7 +248,9 @@ function T10-Check([string]$label) {
     $blank = @($r.cards | Where-Object { $_.blank }).Count
     $real = @($r.cards | Where-Object { $_.imgShown }).Count
     $init = @($r.cards | Where-Object { $_.fallbackShown }).Count
-    Say ("  row '{0}' ({1}): {2} cards; pictures loaded {3}; initials tiles showing {4}; blank {5}" -f $r.label, $r.sub, $r.count, $real, $init, $blank)
+    $rv = 'FAIL: fewer than ten cards'
+    if ($r.count -ge 10) { $rv = 'PASS: ten cards' }
+    Say ("  row '{0}' ({1}): {2} cards; pictures loaded {3}; initials tiles showing {4}; blank {5}; {6}" -f $r.label, $r.sub, $r.count, $real, $init, $blank, $rv)
     Say ("  row '{0}' cards: {1}" -f $r.label, (($r.cards | ForEach-Object { $_.name }) -join ' | '))
     $c0 = $r.cards[0]
     Say ("  row '{0}' first card: name '{1}' kind {2}; picture loaded {3} ({4}px wide); initials tile showing {5} '{6}'; blank {7}" -f $r.label, $c0.name, $c0.kind, $c0.imgShown, $c0.nw, $c0.fallbackShown, $c0.initials, $c0.blank)

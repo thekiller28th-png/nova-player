@@ -286,7 +286,7 @@ app.whenReady().then(async () => {
       try {
         const u = String(d.url || '');
         if (/googlevideo|ytimg|youtube|themoviedb|tmdb/i.test(u)) {
-          const clean = u.split('?')[0].replace(/(api_key|apikey)[=\/][^&\/]+/gi, '$1=REDACTED').slice(0, 200);
+          const clean = u.replace(/(api_key|apikey)=[^&]*/gi, '$1=REDACTED').slice(0, 260);
           line('net.log', Date.now() + '\t' + (d.resourceType || '') + '\t' + clean);
         }
       } catch (e) {}
