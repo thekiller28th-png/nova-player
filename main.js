@@ -26,7 +26,29 @@ const RENDER_PARTITION = 'persist:nova-trailer-render';
 
 /* One rendered page as HTML. Used by the Turkish catalogue, which needs the
    document, and by IMDb, which needs the __NEXT_DATA__ script inside it. */
+/* The reader wants text inside the HTML, nothing else. Images, media, fonts and
+   ad or analytics requests are cancelled before they start, in the reader's
+   session only. The document, its scripts and its XHR are left alone: the
+   challenge needs its script and the payload arrives over the page's own fetch,
+   so blocking those would be both broken and evasive. */
+const READER_BLOCKED_HOSTS = /(^|\.)(doubleclick|googlesyndication|googleadservices|amazon-adsystem|sharethrough|scorecardresearch|taboola|outbrain|criteo|adnxs|moatads|serving-sys|2mdn|adsafeprotected)\./i;
+let readerBlockerInstalled = false;
+function installReaderBlocker() {
+  if (readerBlockerInstalled) return;
+  readerBlockerInstalled = true;
+  try {
+    const ses = require('electron').session.fromPartition(RENDER_PARTITION);
+    ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, cb) => {
+      const t = details.resourceType;
+      if (t === 'image' || t === 'media' || t === 'font') return cb({ cancel: true });
+      try { if (READER_BLOCKED_HOSTS.test(new URL(details.url).hostname)) return cb({ cancel: true }); } catch (e) {}
+      cb({ cancel: false });
+    });
+  } catch (e) {}
+}
+
 async function renderPageHtml(url, timeoutMs) {
+  installReaderBlocker();
   const win = new BrowserWindow({
     show: false,
     webPreferences: {
