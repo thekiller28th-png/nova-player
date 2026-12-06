@@ -89,6 +89,48 @@ const src = (name, fn) => ({ name: name, resolve: fn });
     assert.strictEqual(clip._minutesOf(6720), 112);
   });
 
+  console.log('\nthe video that is not a trailer');
+
+  await ok('an interview from the first source is refused and the chain moves on', async () => {
+    ts.__clearSources();
+    ts.register(src('a', async () => ({ ok: true, url: 'https://x/interview.mp4', title: 'Cast Interview: Nightfall' })));
+    ts.register(src('b', async () => ({ ok: true, url: 'https://x/trailer.mp4', title: 'Official Trailer' })));
+    const r = await ts.resolveAny({ name: 'Nightfall' });
+    assert(r.ok && r.source === 'b' && /trailer/.test(r.url), JSON.stringify(r));
+  });
+
+  await ok('a featurette is refused the same way', async () => {
+    ts.__clearSources();
+    ts.register(src('a', async () => ({ ok: true, url: 'https://x/f.mp4', title: 'Behind the Scenes Featurette' })));
+    const r = await ts.resolveAny({ name: 'Nightfall' });
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(r.reason, 'no-trailer');
+  });
+
+  await ok('a title with nothing but an interview says there is no trailer', async () => {
+    ts.__clearSources();
+    ts.register(src('a', async () => ({ ok: true, url: 'https://x/i.mp4', title: 'Interview with the cast' })));
+    ts.register(src('b', async () => ({ ok: false, reason: 'no-match' })));
+    const r = await ts.resolveAny({ name: 'Nightfall' });
+    assert(!r.ok && r.reason === 'no-trailer', JSON.stringify(r));
+  });
+
+  await ok('a film whose own title is one of those words is not refused', async () => {
+    ts.__clearSources();
+    ts.register(src('archive', async () => ({ ok: true, url: 'https://x/the-interview.mp4', title: 'The Interview', titleIsFilm: true })));
+    const r = await ts.resolveAny({ name: 'The Interview' });
+    assert(r.ok && r.source === 'archive', JSON.stringify(r));
+  });
+
+  await ok('the words themselves', () => {
+    assert.strictEqual(ts.isNotATrailer('Season 2 Recap'), true);
+    assert.strictEqual(ts.isNotATrailer('Cast Reaction to the Finale'), true);
+    assert.strictEqual(ts.isNotATrailer('Deleted Scenes'), true);
+    assert.strictEqual(ts.isNotATrailer('Official Trailer 2'), false);
+    assert.strictEqual(ts.isNotATrailer('Teaser Trailer'), false);
+    assert.strictEqual(ts.isNotATrailer(''), false);
+  });
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })();
