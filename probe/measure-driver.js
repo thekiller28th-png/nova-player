@@ -101,6 +101,12 @@ const PROBE = `(() => {
       return !!(view && view.id === 'view-home') && !covered;
     })(),
     playerUI: !!document.querySelector('.player.show-ui'),
+    /* What a viewer would see at boot: no player, no video element, and no call
+       to Player.play. The build that failed at 06:30 opened straight into its
+       full-screen player from the billboard's own background attempt. */
+    playerVideos: n('#player video'),
+    playerHidden: (() => { const h = document.getElementById('player'); return !h || h.classList.contains('hidden'); })(),
+    plPlays: (window.__probePlays || 0),
     /* Where the back button's hit area actually ends, asked of the page itself
        in CSS space: for each offset past the drawn circle's right edge, which
        element is at that point. 'B' means the point belongs to the button. */
@@ -538,6 +544,12 @@ const HOOK = `(() => { try {
       e.__probeHooked = 1;
       e.addEventListener('click', () => { window.__probeClicks[k] = (window.__probeClicks[k] || 0) + 1; }, true);
     }
+  }
+  if (window.Player && typeof window.Player.play === 'function' && !window.__probePlaysHooked) {
+    window.__probePlaysHooked = 1;
+    window.__probePlays = 0;
+    const origPlay = window.Player.play;
+    window.Player.play = function () { window.__probePlays++; return origPlay.apply(this, arguments); };
   }
   if (!window.__probeDocHooked) {
     window.__probeDocHooked = 1;

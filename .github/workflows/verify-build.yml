@@ -230,7 +230,7 @@ jobs:
           foreach ($g in $gates) { Write-Output ("  {0}: {1}" -f $g.name, $g.verdict) }
           $bad = @($gates | Where-Object { [string]$_.verdict -ne 'PASS' })
           $missing = @()
-          for ($n = 1; $n -le 11; $n++) {
+          for ($n = 1; $n -le 12; $n++) {
             if (@($gates | Where-Object { [string]$_.name -match ('^' + $n + '\s') }).Count -eq 0) { $missing += $n }
           }
           $stale = @($o.staleShots)

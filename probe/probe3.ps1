@@ -272,6 +272,19 @@ function Home-OnScreen {
   return [bool]$st.homeShowing
 }
 
+function Boot-Sample([int]$mark, [int64]$tLaunch) {
+  $wait = ($tLaunch + $mark) - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  if ($wait -gt 0) { Start-Sleep -Milliseconds $wait }
+  $bs = Get-State
+  $actual = [int](([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) - $tLaunch)
+  if ($null -eq $bs) {
+    Say ("boot at {0} ms: the driver had written no state yet, so this sample measured nothing" -f $actual)
+    return [pscustomobject]@{ at = $actual; known = $false; view = ''; player = $false; videos = 0; plays = 0; hidden = $false }
+  }
+  Say ("boot at {0} ms: view '{1}'; player open {2}; video element(s) {3}; Player.play call(s) {4}; player host hidden {5}" -f $actual, $bs.view, $bs.playerOpen, $bs.playerVideos, $bs.plPlays, $bs.playerHidden)
+  return [pscustomobject]@{ at = $actual; known = $true; view = [string]$bs.view; player = [bool]$bs.playerOpen; videos = [int]$bs.playerVideos; plays = [int]$bs.plPlays; hidden = [bool]$bs.playerHidden }
+}
+
 function Hero-Check([string]$label, [int]$w, [int]$hgt) {
   $netMark = @(Net-Lines).Count
   if (-not (Home-OnScreen)) {
@@ -1437,6 +1450,7 @@ try {
   Start-Sleep -Seconds 5
   Remove-Item (Join-Path $out 'latest.json') -ErrorAction SilentlyContinue
 
+  $tLaunch = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   $warm = Launch-App $exe 'warm'
   [void][Ui3]::SetForegroundWindow($script:hwnd)
   Start-Sleep -Seconds 2
@@ -1447,12 +1461,37 @@ try {
   Say ("window {0}; page {1}x{2}; border {3},{4}" -f (RectStr $r0), $st.iw, $st.ih, $script:bx, $script:by)
   Shot 'home'
 
+  # ---- nothing may be playing before he asks for anything -------------------
+  # The billboard's own background attempt used to reach the full-screen player,
+  # so the app opened into a test pattern instead of the home screen. This reads
+  # the app at three points before any click of any kind: 5 s, 15 s and 30 s.
+  $bootSamples = @()
+  $bootSamples += (Boot-Sample 5000 $tLaunch)
+  $bootSamples += (Boot-Sample 15000 $tLaunch)
+
   # ---- the warm-up: what it costs, and whether it waits for the viewer -------
   # It is the challenge page's own script, it should be paid once per launch and
   # only while the app is idle. Electron gives each window its own process, so a
   # reader window is visible here as another Cinema.exe.
   $warmIdle = Warmup-Watch 16 'first 16 s after launch, untouched'
   Say ("warm-up, idle: an extra process appeared {0}{1}; cpu {2} s over the window, biggest single jump {3} s at {4}s" -f $warmIdle.extra, $(if ($warmIdle.extra) { ' at ' + $warmIdle.at + 's' } else { '' }), [math]::Round($warmIdle.cpu, 1), [math]::Round($warmIdle.jump, 1), $warmIdle.jumpAt)
+
+  $bootSamples += (Boot-Sample 30000 $tLaunch)
+  $bootVerdict = 'PASS'
+  $bootDetail = ''
+  $bootUnknown = @($bootSamples | Where-Object { -not $_.known }).Count
+  $bootBad = @($bootSamples | Where-Object { $_.known -and ($_.player -or $_.videos -gt 0 -or $_.plays -gt 0) })
+  $bootReads = (@($bootSamples | ForEach-Object { ('{0} ms: view {1}, player {2}, {3} video, {4} play call(s)' -f $_.at, $_.view, $_.player, $_.videos, $_.plays) }) -join '; ')
+  if ($bootUnknown -gt 0) {
+    $bootVerdict = 'NOT MEASURED'
+    $bootDetail = ('{0} of 3 samples had no state to read, so nothing can be said about what the app was showing at boot: {1}' -f $bootUnknown, $bootReads)
+  } elseif ($bootBad.Count -gt 0) {
+    $bootVerdict = 'FAIL'
+    $bootDetail = ('a player was opened before any click: ' + (($bootBad | ForEach-Object { ('at {0} ms the player was open {1}, holding {2} video element(s), after {3} Player.play call(s)' -f $_.at, $_.player, $_.videos, $_.plays) }) -join '; '))
+  } else {
+    $bootDetail = ('the app sat on the home screen with the player closed and empty, and Player.play was never called, at every sample: ' + $bootReads)
+  }
+  Gate-Line '12 no player before he asks for one' $bootVerdict $bootDetail
 
   # ---- the first sheet after a cold start, before anything else is touched ---
   Cold-Sheet
