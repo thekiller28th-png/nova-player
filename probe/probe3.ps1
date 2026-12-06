@@ -1563,7 +1563,7 @@ try {
     elseif ($bytesSame -and -not $scaleSame) { $reading = 'the print moved but the pixels did not, so the capture is what is stale, not the billboard' }
     elseif ((-not $bytesSame) -and $scaleSame) { $reading = 'the pixels changed while the print transform did not, which needs explaining' }
     Say ("hero motion: md5 {0} and {1}; identical {2}; print scale {3} and {4}; reduced motion asked for {5} and {6}; {7}" -f $hmA[0].md5.Substring(0, 8), $hmB[0].md5.Substring(0, 8), $bytesSame, $hpa.scale, $hpb.scale, $hpa.reduce, $hpb.reduce, $reading)
-    if ($hpa.reduce -or $hpb.reduce) { Say 'hero motion: this machine is asking for reduced motion, so a still billboard here is the app honouring that setting and is not evidence of a frozen hero' }
+    if ($hpa.reduce -or $hpb.reduce) { Say 'hero motion: this machine is still asking for reduced motion after the gate emulated no-preference, so the emulation did not take; this pair measures nothing about the hero and a still one here is not a defect' }
   }
 
   # ---- nothing may be playing before he asks for anything -------------------
