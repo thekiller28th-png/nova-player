@@ -55,8 +55,12 @@
   }
   function fmtClock(d) { return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
   function initials(name) {
-    const words = String(name || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+    const raw = String(name || '?');
+    const words = raw.replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean);
     if (!words.length) return '?';
+    /* Arabic has no capitals and its letters join, so two of them read as a
+       syllable rather than as initials: a name in Arabic script gets one. */
+    if (/[\u0600-\u06FF]/.test(raw)) return words[0][0];
     if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
     return (words[0][0] + words[1][0]).toUpperCase();
   }

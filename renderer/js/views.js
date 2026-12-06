@@ -1540,7 +1540,9 @@
       });
     } catch (e) { r = null; }
     if (!box.isConnected) return;
-    const cast = (r && r.cast) || [];
+    /* A row, not a directory: the first twelve carry the faces, and the rest
+       are one press away on the actor page. */
+    const cast = ((r && r.cast) || []).slice(0, 12);
     if (!cast.length) { box.remove(); return; }
     box.innerHTML = `<h2>Cast</h2><div class="cast-list">${cast.map((c) => `
       <button class="cast-card" data-actor="${esc(c.name)}" title="${esc(c.name)}">
@@ -1664,9 +1666,7 @@
         grid.innerHTML = `<div class="actor-empty">${
           person
             ? `Your provider's catalogue has no title with ${esc(person.name)} in it. TMDB lists ${person.credits.length} credits for them, none of which match a title you carry.`
-            : (r && r.reason === 'no-key'
-              ? 'Add a TMDB key in Settings and this page can look actors up. Until then it can only show what your provider sends.'
-              : `No lookup result for ${esc(name)}, so there is nothing to match against your catalogue.`)
+            : `No lookup result for ${esc(name)}, so there is nothing to match against your catalogue.`
         }</div>`;
         return;
       }

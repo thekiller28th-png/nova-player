@@ -870,18 +870,24 @@ ipcMain.handle('tmdb:credits', async (_e, item) => {
   const it = item || {};
   const providerCast = String(it.cast || '').split(/[,;|]/).map((x) => x.trim()).filter(Boolean);
   const director = String(it.director || '');
-  if (providerCast.length) {
-    return { source: 'provider', director, cast: providerCast.slice(0, 8).map((n) => ({ name: n, character: '', profile: '' })) };
-  }
+  /* The provider sends names and nothing else - no face, no character - so it
+     no longer answers first and ends the lookup. TMDB's credits are what carry
+     a face and a role; the provider's list is the fallback for a machine with
+     no key, and `source` says which one this is so nothing pretends to be the
+     other. */
   const key = tmdbKey();
-  if (!key) return { source: 'none', director, cast: [], reason: 'no-key' };
-  try {
-    const r = await tmdb.credits(key, { kind: it.kind, name: it.name, released: it.released, year: it.year });
-    if (!r) return { source: 'none', director, cast: [] };
-    return { source: 'tmdb', director: r.director || director, cast: r.cast, tmdbId: r.tmdbId };
-  } catch (e) {
-    return { source: 'none', director, cast: [], error: e.message };
+  if (key) {
+    try {
+      const r = await tmdb.credits(key, { kind: it.kind, name: it.name, released: it.released, year: it.year });
+      if (r && Array.isArray(r.cast) && r.cast.length) {
+        return { source: 'tmdb', director: r.director || director, cast: r.cast, tmdbId: r.tmdbId };
+      }
+    } catch (e) { /* fall through to the provider's names */ }
   }
+  if (providerCast.length) {
+    return { source: 'provider', director, cast: providerCast.slice(0, 12).map((n) => ({ name: n, character: '', profile: '' })) };
+  }
+  return { source: 'none', director, cast: [], reason: key ? 'no-match' : 'no-key' };
 });
 /* "More like this". TMDB's own answer for the title on screen, cached per
    title in lib/related.js. The renderer resolves these against his catalogue
