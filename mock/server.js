@@ -51,11 +51,15 @@ const VOD_CATS = [
   { category_id: '22', category_name: 'Action', parent_id: 0 }
 ];
 const SERIES_TITLES = ['Silent Witness', 'The Long Coast', 'Meridian', 'Under Glass', 'Night Shift', 'Harbour Lights'];
+/* Recently added has three cases and each one needs a row: two shows that
+   differ, two that tie, and one the panel sent no date for at all. Days back,
+   with 0 meaning the row carries no last_modified. */
+const SERIES_DAYS = [1, 5, 5, 9, 0, 3];
 const SERIES = SERIES_TITLES.map((name, i) => ({
   num: i + 1, name, series_id: 301 + i, cover: i % 3 === 2 ? '' : `/art/poster${i + 5}.png`,
   plot: `${name} follows a small team whose work quietly reshapes the town around them.`,
   cast: 'M. Okafor, L. Brandt, S. Reyes', director: 'Ana Vidal', genre: i % 2 ? 'Drama' : 'Crime',
-  releaseDate: `${2018 + i}-03-11`, last_modified: String(now() - 86400), rating: String(7 + (i % 10) / 10),
+  releaseDate: `${2018 + i}-03-11`, last_modified: SERIES_DAYS[i] ? String(now() - 86400 * SERIES_DAYS[i]) : '', rating: String(7 + (i % 10) / 10),
   rating_5based: 4, backdrop_path: [], youtube_trailer: '', episode_run_time: '48', category_id: '30'
 }));
 const SERIES_CATS = [{ category_id: '30', category_name: 'Crime drama', parent_id: 0 }];

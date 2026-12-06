@@ -165,11 +165,10 @@
       <div id="h-shelves">${skelRow(6)}</div>`;
     /* Draw from the catalogue on disk the moment there is one; only wait on
        the provider when this is the very first run. */
-    const cached = App.home && (App.home.trending || App.home.live || App.home.series);
+    const cached = App.home && (App.home.trending || App.home.series);
     if (!App.ready.vod && !cached) await App.ensure('vod');
     const full = App.ready.vod;
     const vod = full ? App.data.vod : (App.home ? App.home.trending || [] : []);
-    const live = full ? App.data.live : (App.home ? App.home.live || [] : []);
     const series = full ? App.data.series : (App.home ? App.home.series || [] : []);
     /* Picking the billboard scans the catalogue, so it happens after the
        shelves are drawn rather than in front of them. */
@@ -236,8 +235,9 @@
     API.bootMark && API.bootMark('home-top10sync');
     if (vod.length) shelves.push(shelf('Trending now', (full ? vod.slice().sort((a, b) => (b.added || 0) - (a.added || 0)) : vod).slice(0, 18), 'vod'));
     API.bootMark && API.bootMark('home-trending');
-    if (live.length) shelves.push(channelShelf('Live now', live.slice(0, 12)));
-    API.bootMark && API.bootMark('home-live');
+    /* Home is films and shows only. Live TV is its own tab with its own three
+       panes; a channel row here was a second way in that also put a channel
+       wall in the middle of a poster page. */
     if (series.length) shelves.push(shelf('Series', series.slice(0, 18), 'series'));
     API.bootMark && API.bootMark('home-series');
     if (App.library.favorites.length) shelves.push(shelf('My list', App.library.favorites.map(f => decorate(f)), 'favs'));
@@ -791,27 +791,41 @@
     return `<section class="shelf"><div class="shelf-head"><h2>${esc(title)}</h2>${items.length > 6 ? `<button class="ctl quiet" data-goto="${kind}"><span class="ct"><span class="lbl">See all</span>${ICONS.chevR}</span></button>` : ''}</div>
       <div class="row">${items.map(i => posterCard(i)).join('')}</div></section>`;
   }
-  function channelShelf(title, items) {
-    return `<section class="shelf"><div class="shelf-head"><h2>${esc(title)}</h2><span class="more" data-goto="live">All channels</span></div>
-      <div class="row">${items.map(c => `<div style="width:230px;flex:0 0 auto">${channelCard(c)}</div>`).join('')}</div></section>`;
-  }
 
   /* ---------------- category list screens ---------------- */
+  /* "Recently added" is a sort, not a category: his provider's categories are
+     the only categories. A row's own date is `added`. The provider sends no
+     `added` for series, so a series row falls back to its own last_modified,
+     the date the panel last changed that record - the nearest thing to a date
+     that exists for a show. A row with neither sorts last rather than being
+     dropped, and the option is not offered at all when no row in the section
+     carries a date, because a control that cannot order anything is a lie. */
+  const RECENT = '__recent';
+  const rowDate = (i) => (Number(i.added) || 0) || (Number(i.lastModified) || 0);
   function listScreen(name, cfg) { listScreenInto(view(name), name, cfg); }
   function listScreenInto(v, name, cfg) {
     const cats = App.data[cfg.cats] || [];
     const items = App.data[cfg.items] || [];
-    const cur = App.filters[name] || '';
-    const filtered = cur ? items.filter(i => String(i.catId) === String(cur)) : items;
+    const wantsRecent = cfg.items === 'vod' || cfg.items === 'series';
+    const recentOn = wantsRecent && items.some((i) => rowDate(i) > 0);
+    const stored = App.filters[name] || '';
+    /* A remembered choice this catalogue can no longer answer falls back to All
+       rather than to an empty screen. */
+    const cur = stored === RECENT && !recentOn ? '' : stored;
+    const isRecent = cur === RECENT;
+    const filtered = isRecent
+      ? items.slice().sort((a, b) => rowDate(b) - rowDate(a))
+      : cur ? items.filter(i => String(i.catId) === String(cur)) : items;
     /* Movies and Series carry the provider's categories in one dropdown beside
        the title: his server sends dozens of them, and a chip row of dozens is a
        sideways scroll with no visible end. The list is his own categories, in
-       his own order, with All first, and nothing is grouped or renamed. */
-    const curName = cur ? ((cats.find(c => String(c.id) === String(cur)) || {}).name || 'All') : 'All';
+       his own order, with All first, and nothing is grouped or renamed.
+       Recently added sits under All and above his categories, because it is a
+       way to order the whole section, not one of them. */
     const dd = cfg.dropdown ? `<span class="dd cat-dd" data-dd-cat="${name}"></span>` : '';
     const chips = cfg.dropdown ? '' : `<div class="chips"><button class="chip-btn ${cur ? '' : 'on'}" data-cat="${name}:">All</button>${cats.map(c => `<button class="chip-btn ${String(cur) === String(c.id) ? 'on' : ''}" data-cat="${name}:${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>`;
     v.innerHTML = `
-      <div class="page-head"><div><div class="title-row"><h1>${esc(cfg.title)}</h1>${dd}</div><div class="sub">${filtered.length.toLocaleString()} ${filtered.length === 1 ? cfg.unit.replace(/s$/, '') : cfg.unit}${cur ? ' in this category' : ' on your server'}</div></div>
+      <div class="page-head"><div><div class="title-row"><h1>${esc(cfg.title)}</h1>${dd}</div><div class="sub">${filtered.length.toLocaleString()} ${filtered.length === 1 ? cfg.unit.replace(/s$/, '') : cfg.unit}${isRecent ? ', newest first' : cur ? ' in this category' : ' on your server'}</div></div>
       ${cfg.type === 'channel' ? '' : `<div class="seg"><button class="ctl icon on" data-layout="${name}:grid"><span class="ct">${ICONS.grid}</span></button><button class="ctl icon" data-layout="${name}:list"><span class="ct">${ICONS.list}</span></button></div>`}</div>
       ${chips}
       <div id="${name}-body">${items.length ? '' : emptyState('Nothing here yet', 'Pick another category, or your provider has none in this one.')}</div>`;
@@ -822,7 +836,9 @@
     if (ddHost && window.DD) {
       DD.mount(ddHost, {
         value: cur || '',
-        options: [{ v: '', label: 'All' }].concat(cats.map((c) => ({ v: String(c.id), label: c.name }))),
+        options: [{ v: '', label: 'All' }]
+          .concat(recentOn ? [{ v: RECENT, label: 'Recently added' }] : [])
+          .concat(cats.map((c) => ({ v: String(c.id), label: c.name }))),
         onPick: (val) => { App.filters[name] = val; Views.listScreen(name, cfg); }
       });
     }
