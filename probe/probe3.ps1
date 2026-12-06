@@ -49,6 +49,19 @@ public class Ui3 {
   // and Electron can replace the native window underneath a run (a fullscreen
   // round trip is enough). Ask the desktop instead: the biggest visible window
   // owned by one of the app's processes.
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int max);
+  public static string WindowTitle(IntPtr h) { System.Text.StringBuilder sb = new System.Text.StringBuilder(512); GetWindowText(h, sb, 512); return sb.ToString(); }
+  public static string[] ListWindowsOf(int[] pids) {
+    System.Collections.Generic.List<string> o = new System.Collections.Generic.List<string>();
+    EnumWindows(delegate(IntPtr h, IntPtr l) {
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      if (Array.IndexOf(pids, (int)pid) < 0) return true;
+      RECT r; bool ok = GetWindowRect(h, out r);
+      o.Add(WindowTitle(h) + " | pid " + pid + " | " + (ok ? (r.Left + "," + r.Top + "," + (r.Right - r.Left) + "x" + (r.Bottom - r.Top)) : "no rect") + " | visible " + IsWindowVisible(h));
+      return true;
+    }, IntPtr.Zero);
+    return o.ToArray();
+  }
   public static IntPtr BiggestWindowOf(int[] pids) {
     IntPtr best = IntPtr.Zero; long bestArea = 0;
     EnumWindows(delegate(IntPtr h, IntPtr l) {
@@ -102,16 +115,37 @@ $script:hwnd = [IntPtr]::Zero
 $script:bx = 8
 $script:by = 4
 
+function Get-AppHwnd {
+  # The driver writes the app's own native window handle. That is the only
+  # positive identification: enumerating the desktop also finds the hidden IMDb
+  # warm-up reader the app opens ten seconds after load, and a hidden window has
+  # no rect, so the gate spent three runs measuring a rectangle that did not
+  # exist while the real window sat on screen.
+  try {
+    $raw = Get-Content (Join-Path $out 'window.json') -Raw -ErrorAction Stop
+    if ($raw) {
+      $o = $raw | ConvertFrom-Json
+      if ($o.hwnd) { return [IntPtr][int64]$o.hwnd }
+    }
+  } catch { }
+  return [IntPtr]::Zero
+}
+
 function Find-AppWindow {
-  # Ask the desktop for the app's biggest visible window. Get-Process's
-  # MainWindowHandle is only a hint: it reads 0 while the app has a perfectly
-  # good window, and it goes stale when Electron replaces the native window.
+  # Advisory only, used when the app has not told us its handle: the window has to
+  # be visible, carry the app's own title, and have a real rect. The IMDb warm-up
+  # reader fails the title test; a hidden window fails the visibility test.
   for ($i = 0; $i -lt 8; $i++) {
     $procs = Get-Process -Name 'Cinema' -ErrorAction SilentlyContinue
     if ($procs) {
       $ids = @($procs | ForEach-Object { [int]$_.Id })
       $h = [Ui3]::BiggestWindowOf($ids)
-      if ($h -ne [IntPtr]::Zero) { return $h }
+      if ($h -ne [IntPtr]::Zero) {
+        $t = ''
+        try { $t = [Ui3]::WindowTitle($h) } catch { }
+        if ($t -match 'Cinema') { return $h }
+        if (-not $script:titledSkipSaid) { Say ("window: a candidate window was rejected because its title is '{0}', not the app's" -f $t); $script:titledSkipSaid = $true }
+      }
     }
     Start-Sleep -Milliseconds 250
   }
@@ -119,6 +153,8 @@ function Find-AppWindow {
 }
 
 function Get-WinRect {
+  $own = Get-AppHwnd
+  if ($own -ne [IntPtr]::Zero) { $script:hwnd = $own }
   $r = New-Object Ui3+RECT
   [void][Ui3]::GetWindowRect($script:hwnd, [ref]$r)
   $w = $r.Right - $r.Left
@@ -147,7 +183,8 @@ function Get-WinRect {
       try {
         $ps = @(Get-Process -Name 'Cinema' -ErrorAction SilentlyContinue)
         Say ("window: {0} Cinema process(es) running: {1}" -f $ps.Count, (($ps | ForEach-Object { 'pid ' + $_.Id + ' handle ' + $_.MainWindowHandle + ' title "' + $_.MainWindowTitle + '"' }) -join '; '))
-        foreach ($pp in $ps) { if ($pp.MainWindowHandle -ne 0) { Say ("window: pid {0} placement: {1}" -f $pp.Id, [Ui3]::Placement($pp.MainWindowHandle)) } }
+        $ids2 = @($ps | ForEach-Object { [int]$_.Id })
+        foreach ($wl in @([Ui3]::ListWindowsOf($ids2))) { Say ("window: saw a top-level window: {0}" -f $wl) }
       } catch { }
       try {
         Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
@@ -180,6 +217,15 @@ function Get-State {
         # A snapshot the page stopped writing is not a live reading. The driver
         # stamps the wall clock it wrote at, so a frozen file is caught here
         # instead of being read as the app's current state for the rest of a run.
+        if ($null -ne $o.frames) {
+          # The reader window the app opens ten seconds after load drops the frame
+          # rate to about a third while it runs. A page drawing fewer frames is
+          # not a page that has stopped: the frame counter decides, not the clock.
+          if ([int64]$o.frames -gt [int64]$script:lastFrames) {
+            $script:lastFrames = [int64]$o.frames
+            return $o
+          }
+        }
         if ($o.at) {
           $age = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [int64]$o.at
           if ($age -gt 5000) {

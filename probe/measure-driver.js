@@ -449,6 +449,7 @@ const PROBE = `(() => {
        after a point it marked. */
     now: Math.round(performance.now()),
     at: Date.now(),
+    frames: window.__frameCount || 0,
     shelfSeq: (window.__shelfSampler ? window.__shelfSampler.seq : 0),
     shelfTrace: (window.__shelfSampler ? window.__shelfSampler.buf.slice(-160) : []),
     /* The sheet itself: whether it is up, whether its close button exists and
@@ -621,6 +622,11 @@ const HOOK = `(() => { try {
     const origPlay = window.Player.play;
     window.Player.play = function () { window.__probePlays++; return origPlay.apply(this, arguments); };
   }
+  if (!window.__frameCount) {
+    window.__frameCount = 0;
+    const tick = () => { window.__frameCount++; requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }
   if (!window.__shelfSampler) {
     window.__shelfSampler = { seq: 0, buf: [] };
     setInterval(() => {
@@ -765,6 +771,15 @@ app.whenReady().then(async () => {
     try { await w.webContents.executeJavaScript(HOOK, true); } catch (e) {}
     let s = null;
     try { s = await w.webContents.executeJavaScript(PROBE, true); } catch (e) { s = null; }
+    /* The window the app is actually using, from the app itself. Enumerating the
+       desktop picks up the hidden IMDb warm-up reader the app opens ten seconds
+       after load, and a hidden window has no rect: that is what put the gate on
+       a 0x0 window while the real one was on screen the whole time. */
+    try {
+      const hb = w.getNativeWindowHandle();
+      const hw = hb.length >= 8 ? hb.readBigUInt64LE(0).toString() : String(hb.readUInt32LE(0));
+      write('window.json', { hwnd: hw, bounds: w.getBounds(), visible: w.isVisible(), minimized: w.isMinimized(), title: w.getTitle(), at: Date.now() });
+    } catch (e) { }
     if (s) {
       if (!seen.firstPoster && s.posters > 0) { seen.firstPoster = Date.now(); line('timeline.log', 'firstPoster\t' + seen.firstPoster + '\t' + s.posters); }
       if (!seen.rowsReady && s.posters >= 12 && s.rows >= 3) { seen.rowsReady = Date.now(); line('timeline.log', 'rowsReady\t' + seen.rowsReady + '\t' + s.rows + '/' + s.posters); }
