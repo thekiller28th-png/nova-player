@@ -23,10 +23,12 @@ const LIVE_CATS = Array.from({ length: 4 }, (_, i) => ({ category_id: String(60 
 /* Real titles first, so the TMDB credits lookup and the actor page have
    something they can actually resolve; the rest is filler. */
 const REAL = ['Inception', 'The Wolf of Wall Street', 'Shutter Island', 'The Revenant', 'Django Unchained',
-  'Interstellar', 'The Prestige', 'Whiplash', 'Arrival', 'Gravity', 'The Grand Budapest Hotel', 'Mad Max: Fury Road'];
+  'Interstellar', 'The Prestige', 'Whiplash', 'Arrival', 'Gravity', 'The Grand Budapest Hotel', 'Mad Max: Fury Road',
+  'The Godfather'];
 /* Real release years, so the app's TMDB lookup can match title and year the
    way it does for a real provider. */
-const REAL_YEAR = ['2010', '2013', '2010', '2015', '2012', '2014', '2006', '2014', '2016', '2013', '2014', '2015'];
+const REAL_YEAR = ['2010', '2013', '2010', '2015', '2012', '2014', '2006', '2014', '2016', '2013', '2014', '2015',
+  '1972'];
 
 const VOD = Array.from({ length: N_VOD }, (_, i) => ({
   num: i + 1, name: i < REAL.length ? REAL[i] : 'Title ' + String(i + 1).padStart(4, '0'), stream_type: 'movie', stream_id: 1000 + i,

@@ -48,6 +48,29 @@ const PROBE = `(() => {
     const b = c.getBoundingClientRect();
     if (inView(b)) { card0 = [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; break; }
   }
+  /* The More like this row, and a trace of every sheet that has been open:
+     how many cards it held at each sample, how long until it first filled, and
+     which titles, so two sheets can be compared card for card. */
+  const detOpen = !!((document.querySelector('#detail .detail-body-wrap') || document.querySelector('#detail .detail-inner')) && !(document.querySelector('#detail') || {}).classList.contains?.('hidden'));
+  const moreBox = document.querySelector('#detail #more-row');
+  const moreCards = moreBox ? [...moreBox.querySelectorAll('.poster')] : [];
+  const moreNames = moreCards.map((c) => { const b = c.querySelector('.poster-cap b'); return b ? String(b.textContent || '').trim() : ''; });
+  const moreIds = moreCards.map((c) => String(c.getAttribute('data-id') || ''));
+  const mt = window.__mltTrace || (window.__mltTrace = { episodes: 0, cur: null, all: [] });
+  if (detOpen && !mt.cur) {
+    mt.episodes++;
+    mt.cur = { n: mt.episodes, start: Date.now(), samples: 0, firstCount: null, minCount: 999, maxCount: 0, filledAfterMs: null, names: [], ids: [] };
+  }
+  if (!detOpen && mt.cur) { if (mt.all.length < 8) mt.all.push(mt.cur); mt.cur = null; }
+  if (mt.cur) {
+    mt.cur.samples++;
+    const mc = moreCards.length;
+    if (mt.cur.firstCount === null) mt.cur.firstCount = mc;
+    if (mc < mt.cur.minCount) mt.cur.minCount = mc;
+    if (mc > mt.cur.maxCount) mt.cur.maxCount = mc;
+    if (mc > 0 && mt.cur.filledAfterMs === null) mt.cur.filledAfterMs = Date.now() - mt.cur.start;
+    if (mc > 0) { mt.cur.names = moreNames.slice(0, 14); mt.cur.ids = moreIds.slice(0, 14); }
+  }
   return {
     ts: Date.now(),
     dpr: window.devicePixelRatio, iw: window.innerWidth, ih: window.innerHeight,
@@ -153,6 +176,8 @@ const PROBE = `(() => {
       if (bl > hist.maxBlank) hist.maxBlank = bl;
       return { rows: rows, hist: hist };
     })(),
+    mlt: { present: !!moreBox, count: moreCards.length, names: moreNames.slice(0, 14), ids: moreIds.slice(0, 14) },
+    mltTrace: mt,
     plTopOpacity: (() => { const t = document.querySelector('.pl-top'); return t ? getComputedStyle(t).opacity : ''; })(),
     hitBackCentre: (() => {
       const b = document.querySelector('#pl-back');

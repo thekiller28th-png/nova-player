@@ -250,6 +250,48 @@ function T10-Check([string]$label) {
   Shot ("top10_" + $label)
 }
 
+$script:mltByTitle = @{}
+
+function Cold-Sheet {
+  $st = Get-State
+  $hb = Px-Point $st.rects.heroMore
+  if (-not $hb) { Say 'cold sheet: no More info button on the hero, so the first sheet was not opened'; return }
+  $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  [Ui3]::Click($hb.X, $hb.Y)
+  $ms = -1
+  while (([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $t0) -lt 8000) {
+    if ((Get-State).detailOpen) { $ms = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $t0; break }
+    Start-Sleep -Milliseconds 40
+  }
+  $a = Get-State
+  Say ("cold sheet: the sheet was up {0} ms after the click (detailOpen {1}); more-row present {2}, {3} card(s) at that instant" -f $ms, $a.detailOpen, $a.mlt.present, $a.mlt.count)
+  Start-Sleep -Milliseconds 1200
+  $b = Get-State
+  Say ("cold sheet: more-row at +1.2s: {0} card(s): {1}" -f $b.mlt.count, (($b.mlt.names) -join ' | '))
+  Start-Sleep -Milliseconds 2000
+  $c = Get-State
+  Say ("cold sheet: more-row at +3.2s: {0} card(s): {1}" -f $c.mlt.count, (($c.mlt.names) -join ' | '))
+  if ($c.mltTrace.cur) {
+    Say ("cold sheet trace: first sample {0} card(s); fewest {1}; most {2}; first non-empty after {3} ms; {4} samples" -f $c.mltTrace.cur.firstCount, $c.mltTrace.cur.minCount, $c.mltTrace.cur.maxCount, $c.mltTrace.cur.filledAfterMs, $c.mltTrace.cur.samples)
+  }
+  Shot 'cold_sheet'
+  $dc = Px-Point (Get-State).rects.detailClose
+  if ($dc) { [Ui3]::Click($dc.X, $dc.Y); Start-Sleep -Milliseconds 1200 }
+}
+
+function Mlt-Compare([string]$one, [string]$two) {
+  $A = $script:mltByTitle[$one]
+  $B = $script:mltByTitle[$two]
+  if (-not $A -or -not $B) { Say ("more like this: no snapshot for '{0}' or '{1}'" -f $one, $two); return }
+  $idsA = @($A.ids)
+  $idsB = @($B.ids)
+  $shared = @($idsA | Where-Object { $idsB -contains $_ })
+  $same = (($idsA -join ',') -eq ($idsB -join ','))
+  Say ("more like this: '{0}' {1} card(s), '{2}' {3} card(s); shared {4}; identical rows {5}" -f $one, $idsA.Count, $two, $idsB.Count, $shared.Count, $same)
+  Say ("  '{0}': {1}" -f $one, (($A.names) -join ' | '))
+  Say ("  '{0}': {1}" -f $two, (($B.names) -join ' | '))
+}
+
 function Open-Detail([string]$query) {
   [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 900
   $st = Get-State
@@ -272,6 +314,8 @@ function Open-Detail([string]$query) {
   [Ui3]::MoveTo(1010, 500)
   $st = Get-State
   Say ("opened '{0}': detail sheet {1}; trailer caption now '{2}'" -f $query, $st.detailOpen, $st.trailer.kind)
+  $script:mltByTitle[$query] = @{ count = $st.mlt.count; names = @($st.mlt.names); ids = @($st.mlt.ids) }
+  Say ("  more like this on '{0}': {1} card(s): {2}" -f $query, $st.mlt.count, (($st.mlt.names) -join ' | '))
   return $st.detailOpen
 }
 
@@ -347,6 +391,9 @@ try {
   $script:by = [int](($r0.H - $st.ih) / 2)
   Say ("window {0}; page {1}x{2}; border {3},{4}" -f (RectStr $r0), $st.iw, $st.ih, $script:bx, $script:by)
   Shot 'home'
+
+  # ---- the first sheet after a cold start, before anything else is touched ---
+  Cold-Sheet
 
   # ---- maximize: one click each way, rect must change both times -------------
   $before = Get-WinRect
@@ -582,6 +629,14 @@ try {
   # ---- trailers on Windows: a film, then a series --------------------------
   Trailer-Test 'film' 'Inception'
   Trailer-Test 'series' 'Breaking Bad'
+
+  # ---- two titles, one row: are they the same twelve? ------------------------
+  if (Open-Detail 'The Godfather') {
+    Start-Sleep -Milliseconds 1500
+    Mlt-Compare 'Inception' 'The Godfather'
+    $gc = Px-Point (Get-State).rects.detailClose
+    if ($gc) { [Ui3]::Click($gc.X, $gc.Y); Start-Sleep -Milliseconds 1200 }
+  } else { Say 'more like this: the sheet for The Godfather did not open' }
 
   # ---- did the app come up on the profile it already had -------------------
   $ud = ''
