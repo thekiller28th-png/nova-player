@@ -348,6 +348,15 @@ const PROBE = `(() => {
         prevOff: !!(pv && pv.classList.contains('is-off')),
         nextClass: nx ? String(nx.className).slice(0, 60) : '' };
     })(),
+    /* The first shelf's own header and the titles in it, so a populated
+       snapshot can be told from a shelf that renders nothing. */
+    shelfInfo: (() => {
+      const sec = document.querySelector('.shelf');
+      if (!sec) return { ok: false };
+      const head = String((sec.querySelector('.shelf-head h2') || {}).textContent || '').trim();
+      const caps = [...sec.querySelectorAll('.poster-cap b')].map((e) => String(e.textContent || '').trim()).filter(Boolean);
+      return { ok: true, header: head, count: caps.length, titles: caps.slice(0, 8) };
+    })(),
     /* What the trailer picker is showing at the moment it is read. */
     picker: (() => {
       const p = document.querySelector('.pl-picker');

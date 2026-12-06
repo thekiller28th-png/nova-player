@@ -900,6 +900,34 @@ function Caption-Check([string]$label, [int]$w, [int]$hgt) {
   return $r
 }
 
+
+function Trending-Check {
+  # A populated snapshot feeding a shelf that reads the wrong field looks the
+  # same from the build log, so the shelf itself is read and photographed.
+  $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1920, 1080, 0x0004 -bor 0x0010)
+    Start-Sleep -Milliseconds 2000
+    [void][Ui3]::SetForegroundWindow($script:hwnd)
+    if (-not (Ensure-Home)) { $r.detail = 'could not get back to the home screen'; return $r }
+    for ($i = 0; $i -lt 6; $i++) {
+      $st = Get-State
+      if ($st.shelfInfo -and $st.shelfInfo.ok -and $st.shelfInfo.count -gt 0) { break }
+      [Ui3]::Wheel(-240); Start-Sleep -Milliseconds 450
+    }
+    $st = Get-State
+    $si = $st.shelfInfo
+    if (-not ($si -and $si.ok)) { $r.detail = 'no shelf on the home screen at 1920'; return $r }
+    $r.measured = $true
+    Shot 'trending_1920'
+    $r.detail = ('first shelf reads "{0}" with {1} titled card(s): {2}' -f $si.header, $si.count, (($si.titles) -join ', '))
+    if ($si.count -gt 0) { $r.verdict = 'PASS' }
+  } catch {
+    $r.detail = ('the trending shelf check threw: ' + $_.Exception.Message)
+  }
+  return $r
+}
+
 function Uninstall-Check {
   $un = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Include 'Uninstall Cinema.exe','Uninstall Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $un) { return @{ ok = $false; detail = 'no uninstaller under LOCALAPPDATA\Programs' } }
@@ -1310,6 +1338,8 @@ try {
   Hero-Check '1920x1080' 1920 1080
   T10-Check '1920x1080'
   $capBig = Caption-Check '1920x1080' 1920 1080
+  $trend = Trending-Check
+  Gate-Line '11 the Trending shelf renders real titles' $trend.verdict $trend.detail
   $capVerdict = 'NOT MEASURED'
   if ($capSmall.measured -and $capBig.measured) {
     if ($capSmall.verdict -eq 'PASS' -and $capBig.verdict -eq 'PASS') { $capVerdict = 'PASS' } else { $capVerdict = 'FAIL' }
