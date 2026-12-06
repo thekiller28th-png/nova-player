@@ -73,7 +73,28 @@ $script:by = 4
 function Get-WinRect {
   $r = New-Object Ui3+RECT
   [void][Ui3]::GetWindowRect($script:hwnd, [ref]$r)
-  return @{ L = $r.Left; T = $r.Top; W = ($r.Right - $r.Left); H = ($r.Bottom - $r.Top) }
+  $w = $r.Right - $r.Left
+  $h = $r.Bottom - $r.Top
+  # A 0x0 window is a handle that no longer answers, not a window with no size:
+  # every capture taken after this point in the last run came back empty and the
+  # run reported the app from a live page with a dead window. Re-acquire the
+  # handle once before believing it.
+  if ($w -le 0 -or $h -le 0) {
+    $proc = Get-Process -Name 'Cinema' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+    if ($proc) {
+      $script:hwnd = $proc.MainWindowHandle
+      $r2 = New-Object Ui3+RECT
+      [void][Ui3]::GetWindowRect($script:hwnd, [ref]$r2)
+      $w = $r2.Right - $r2.Left
+      $h = $r2.Bottom - $r2.Top
+      if ($w -gt 0 -and $h -gt 0) {
+        if (-not $script:rectReacquired) { Say ("window: the handle answered 0x0, so it was re-acquired and now reads {0}x{1}" -f $w, $h); $script:rectReacquired = $true }
+        return @{ L = $r2.Left; T = $r2.Top; W = $w; H = $h }
+      }
+    }
+    if (-not $script:rectDeadSaid) { Say 'window: no handle answers with a size, so anything measured on the window from here is not a measurement of the app'; $script:rectDeadSaid = $true }
+  }
+  return @{ L = $r.Left; T = $r.Top; W = $w; H = $h }
 }
 function RectStr($r) { return ("{0}x{1} at {2},{3}" -f $r.W, $r.H, $r.L, $r.T) }
 
