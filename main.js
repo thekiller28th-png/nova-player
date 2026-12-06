@@ -801,6 +801,10 @@ ipcMain.handle('trailer:resolve-refresh', async (_e, item) => {
 });
 ipcMain.handle('trailer:find', async (_e, item) => {
   if (!item) return { available: true, trailer: null };
+  /* The catalogue row can carry the id itself. That costs no provider call and
+     no matching, and it is for this exact film, so it goes before everything. */
+  const rowId = ytId(item.youtube || item.youtube_trailer || '');
+  if (rowId) return { available: true, trailer: { key: rowId, source: 'provider', tier: 'trailer' } };
   /* The provider's own record comes first. A youtube_trailer from his panel is
      for this exact film, so it cannot be the wrong title, and it needs no
      TMDB key and no matching. */
@@ -821,7 +825,7 @@ ipcMain.handle('trailer:find', async (_e, item) => {
       meta = { kind: 'series', name: d.name || item.name, released: d.releaseDate || d.releasedate || item.released, runtime: d.episode_run_time || '', cast: d.cast || '', director: d.director || '' };
     }
   } catch (e) { /* provider metadata unavailable: fall through to TMDB */ }
-  if (provider) return { available: true, trailer: { key: provider, source: 'provider' } };
+  if (provider) return { available: true, trailer: { key: provider, source: 'provider', tier: 'trailer' } };
   const key = tmdbKey();
   if (!key) return { available: false, reason: 'no-key' };
   try {

@@ -40,6 +40,9 @@ const VOD = MOVIE_TITLES.map((name, i) => ({
   stream_icon: i % 4 === 3 ? '' : `/art/poster${i + 1}.png`,
   rating: String((7 + (i % 20) / 10).toFixed(1)), rating_5based: 4, added: String(now() - 86400 * (i + 2)),
   category_id: String(20 + (i % 3)), container_extension: i % 5 === 4 ? 'm3u8' : 'mp4',
+  /* The last film carries a real YouTube id so the provider-trailer path is
+     measured rather than assumed; every other row carries none. */
+  youtube_trailer: i === MOVIE_TITLES.length - 1 ? 'aqz-KE-bpKQ' : '',
   custom_sid: '', direct_source: ''
 }));
 const VOD_CATS = [

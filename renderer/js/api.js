@@ -114,6 +114,9 @@
     }),
 
     // ---- movies
+    /* A YouTube id straight off the provider's row, when it carries one. The
+       detail sheet and the trailer request read this field; nothing is invented
+       when the row has none. */
     vodCategories: () => cached('vodCats', async () => {
       const r = await nova.call('get_vod_categories');
       return (Array.isArray(r) ? r : []).map(c => ({ id: String(c.category_id), name: c.category_name || 'Unnamed' }));
@@ -128,6 +131,7 @@
         art: absArt(pick(s, ['stream_icon', 'movie_image', 'cover', 'cover_big', 'backdrop_path'], '')),
         rating: num(s.rating, 0),
         added: num(s.added, 0),
+        youtube: String(s.youtube_trailer || s.youtube || '').trim(),
         ext: s.container_extension || 'mp4'
       }));
     }),
@@ -149,7 +153,8 @@
         rating: num(pick(info, ['rating'], 0), 0),
         ext: md.container_extension || 'mp4',
         subs: Array.isArray(info.subtitles) ? info.subtitles.map(x => ({ label: x.language || x.lang || 'Subtitle', lang: x.language || x.lang || '', url: x.url || x.src || '' })).filter(x => x.url) : [],
-        tmdb: pick(info, ['tmdb_id'], '')
+        tmdb: pick(info, ['tmdb_id'], ''),
+        youtube: String(pick(info, ['youtube_trailer', 'youtube'], '') || '').trim()
       };
     }),
 
@@ -170,7 +175,8 @@
         plot: pick(s, ['plot'], ''),
         rating: num(pick(s, ['rating'], 0), 0),
         released: pick(s, ['releaseDate'], ''),
-        genre: pick(s, ['genre'], '')
+        genre: pick(s, ['genre'], ''),
+        youtube: String(s.youtube_trailer || s.youtube || '').trim()
       }));
     }),
     seriesInfo: (id) => cached('seriesinfo:' + id, async () => {
