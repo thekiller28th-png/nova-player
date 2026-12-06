@@ -330,6 +330,57 @@ const PROBE = `(() => {
       }
       return out.join(' ');
     })(),
+    /* The shelf's own scroll position, so the probe can measure a glide's
+       curve and whether a press on the arrow interrupts it. */
+    shelf: (() => {
+      const wrap = document.querySelector('.shelf-wrap') || document.querySelector('.shelf');
+      if (!wrap) return { ok: false };
+      const row = wrap.querySelector('.row');
+      const nx = wrap.querySelector('.shelf-arrow-next');
+      const pv = wrap.querySelector('.shelf-arrow-prev');
+      const rr = (e) => { if (!e) return null; const b = e.getBoundingClientRect();
+        if (!b.width || !b.height) return null; return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; };
+      return { ok: true,
+        left: row ? Math.round(row.scrollLeft) : -1,
+        max: row ? Math.round(row.scrollWidth - row.clientWidth) : -1,
+        next: rr(nx), prev: rr(pv),
+        nextOff: !!(nx && nx.classList.contains('is-off')),
+        prevOff: !!(pv && pv.classList.contains('is-off')),
+        nextClass: nx ? String(nx.className).slice(0, 60) : '' };
+    })(),
+    /* What the trailer picker is showing at the moment it is read. */
+    picker: (() => {
+      const p = document.querySelector('.pl-picker');
+      if (!p || p.hidden) return { open: false };
+      const groups = [...p.querySelectorAll('.pk-group')];
+      const heads = groups.map((g) => String((g.querySelector('.pk-head b') || {}).textContent || '').trim()).slice(0, 8);
+      const rows = p.querySelectorAll('.pk-row').length;
+      const states = [...p.querySelectorAll('.pk-state')].map((e) => String(e.textContent || '').trim()).slice(0, 6);
+      const spins = [...p.querySelectorAll('[class*=spin],[class*=load],progress')].filter((e) => {
+        const b = e.getBoundingClientRect(); return b.width > 2 && b.height > 2; }).length;
+      const b = p.getBoundingClientRect();
+      return { open: true, groups: groups.length, heads, rows, states, spinners: spins,
+        rect: [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)],
+        text: String(p.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 140) };
+    })(),
+    /* The card caption: how tall it is, how many lines the meta line takes and
+       whether it overflows its own box, which is what the clamp is for. */
+    caption: (() => {
+      const cap = document.querySelector('#view-home .poster .poster-cap') || document.querySelector('.poster .poster-cap');
+      if (!cap) return { ok: false };
+      const meta = cap.querySelector('span');
+      const ttl = cap.querySelector('b');
+      const cb = cap.getBoundingClientRect();
+      const mb = meta ? meta.getBoundingClientRect() : null;
+      const cs = meta ? getComputedStyle(meta) : null;
+      return { ok: true,
+        capH: Math.round(cb.height),
+        metaH: mb ? Math.round(mb.height) : null,
+        metaLines: mb ? Math.round(mb.height / (parseFloat(cs.lineHeight) || 1)) : null,
+        metaOverflow: meta ? (meta.scrollWidth > meta.clientWidth + 1) : null,
+        metaText: meta ? String(meta.textContent || '').trim().slice(0, 60) : '',
+        titleH: ttl ? Math.round(ttl.getBoundingClientRect().height) : null };
+    })(),
     searchVal: (document.getElementById('search-input') || {}).value || '',
     phOn: !!(ph && ph.classList.contains('on')),
     phArtBg: (ph ? (getComputedStyle(ph.querySelector('.ph-art')).backgroundImage || '').slice(0, 90) : ''),
@@ -358,7 +409,8 @@ const PROBE = `(() => {
       catBtn: r('#view-movies .cat-dd .dd-btn'), ddOpt0: r('#view-movies .dd-opt'),
       castCard0: r('#cast-row .cast-card'), detailBack: r('[data-back-detail]'),
       searchInput: r('#search-input'), searchCard0: searchCard0,
-      detailTrailer: r('#detail [data-trailer]'), tmClose: r('.trailer-modal .tm-close')
+      detailTrailer: r('#detail [data-trailer]'), tmClose: r('.trailer-modal .tm-close'),
+      plList: r('#pl-list')
     }
   };
 })()`;

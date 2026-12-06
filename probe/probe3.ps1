@@ -717,6 +717,189 @@ function Escape-Check {
   return $r
 }
 
+
+function Sample-Shelf([int]$ms) {
+  # The row's own scroll position, sampled fast, so a glide's curve is a curve
+  # and not one number read after the fact.
+  $out = @()
+  $t0 = Get-Date
+  while ((((Get-Date) - $t0).TotalMilliseconds) -lt $ms) {
+    $st = Get-State
+    if ($st.shelf -and $st.shelf.ok) { $out += [pscustomobject]@{ t = [int](((Get-Date) - $t0).TotalMilliseconds); left = [int]$st.shelf.left } }
+    Start-Sleep -Milliseconds 35
+  }
+  return ,$out
+}
+
+function Shelf-Glide {
+  # The arrow's press beat must not shorten or interrupt the glide it starts.
+  # Measured as two curves: one free glide, then one where the arrow is pressed
+  # again and held mid-glide.
+  $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    if (-not (Ensure-Home)) { $r.detail = 'could not get back to the home screen'; return $r }
+    for ($i = 0; $i -lt 8; $i++) {
+      $st = Get-State
+      if ($st.shelf -and $st.shelf.ok -and $st.shelf.next) { break }
+      [Ui3]::Wheel(-240); Start-Sleep -Milliseconds 450
+    }
+    $st = Get-State
+    if (-not ($st.shelf -and $st.shelf.ok -and $st.shelf.next)) { $r.detail = 'no shelf arrow came on screen'; return $r }
+    $nx = Px-Point $st.shelf.next
+    if (-not $nx) { $r.detail = 'the next arrow has no pixel position'; return $r }
+    [Ui3]::MoveTo($nx.X, $nx.Y)
+    Start-Sleep -Milliseconds 600
+    $st = Get-State
+    $nx = Px-Point $st.shelf.next
+    $r.measured = $true
+    $startFree = [int]$st.shelf.left
+    $maxFree = [int]$st.shelf.max
+    [Ui3]::Click($nx.X, $nx.Y)
+    $free = @(Sample-Shelf 1800)
+    if ($free.Count -lt 3) { $r.detail = 'the shelf produced fewer than three samples, so nothing can be said about the glide'; return $r }
+    $freeEnd = [int]$free[$free.Count - 1].left
+    $freeStop = 0
+    foreach ($sm in $free) { if ($sm.left -eq $freeEnd) { $freeStop = [int]$sm.t; break } }
+    $freeMono = $true
+    for ($i = 1; $i -lt $free.Count; $i++) { if ($free[$i].left -lt $free[$i - 1].left) { $freeMono = $false } }
+    for ($i = 0; $i -lt 8; $i++) {
+      $p2 = Get-State
+      if (-not ($p2.shelf -and $p2.shelf.prev)) { break }
+      if ([int]$p2.shelf.left -le ($startFree + 4)) { break }
+      $pv = Px-Point $p2.shelf.prev
+      if ($pv) { [Ui3]::Click($pv.X, $pv.Y); Start-Sleep -Milliseconds 650 }
+    }
+    Start-Sleep -Milliseconds 700
+    $st2 = Get-State
+    $startPress = [int]$st2.shelf.left
+    $nx2 = Px-Point $st2.shelf.next
+    if (-not $nx2) {
+      $r.detail = ('free glide: {0} -> {1} px of {2}, settled at {3} ms, monotonic {4}. The row would not go back, so the press half was not measured.' -f $startFree, $freeEnd, $maxFree, $freeStop, $freeMono)
+      return $r
+    }
+    [Ui3]::Click($nx2.X, $nx2.Y)
+    Start-Sleep -Milliseconds 300
+    $mid = Get-State
+    $beforePress = [int]$mid.shelf.left
+    [Ui3]::Press($nx2.X, $nx2.Y)
+    $held = @(Sample-Shelf 320)
+    [Ui3]::Release($nx2.X, $nx2.Y)
+    $after = @(Sample-Shelf 1700)
+    $all = @($held) + @($after)
+    if ($all.Count -lt 4) { $r.detail = ('free glide: {0} -> {1} px; the pressed glide produced too few samples' -f $startFree, $freeEnd); return $r }
+    $pressEnd = [int]$all[$all.Count - 1].left
+    $pressStop = 0
+    foreach ($sm in $all) { if ($sm.left -eq $pressEnd) { $pressStop = [int]$sm.t; break } }
+    $frozen = 0
+    for ($i = 1; $i -lt $held.Count; $i++) { if ($held[$i].left -eq $held[$i - 1].left) { $frozen++ } }
+    $reversed = $false
+    for ($i = 1; $i -lt $all.Count; $i++) { if ($all[$i].left -lt ($all[$i - 1].left - 2)) { $reversed = $true } }
+    $keptMoving = ($pressEnd -gt $beforePress)
+    $r.detail = ('free glide: {0} -> {1} px of {2}, settled at {3} ms, monotonic {4}; pressed 300 ms in and held 320 ms: from {5} to {6} px, kept moving through the press {7}, samples frozen during the hold {8}, ever went backwards {9}, stopped {10} ms after the press began' -f $startFree, $freeEnd, $maxFree, $freeStop, $freeMono, $beforePress, $pressEnd, $keptMoving, $frozen, $reversed, $pressStop)
+    if ($freeMono -and $keptMoving -and (-not $reversed) -and $frozen -le 1) { $r.verdict = 'PASS' }
+    else { $r.verdict = 'FAIL' }
+  } catch {
+    $r.detail = ('the shelf glide check threw: ' + $_.Exception.Message)
+  }
+  return $r
+}
+
+function Picker-First-Second {
+  # What the picker looks like one, three and ten seconds after it is opened on
+  # a session that has never fetched this page before.
+  $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    if (-not (Open-Detail 'Inception')) { $r.detail = 'the detail sheet did not open'; return $r }
+    $st = Get-State
+    $tb = Px-Point $st.rects.detailTrailer
+    if (-not $tb) { $r.detail = 'the sheet has no Trailer button'; return $r }
+    [Ui3]::Click($tb.X, $tb.Y)
+    Start-Sleep -Milliseconds 3000
+    $st = Get-State
+    $lb = Px-Point $st.rects.plList
+    if (-not $lb) {
+      $r.detail = ('the player offers no list button on screen; its controls read: ' + ((@($st.trailerPlayer.controls) | ForEach-Object { $_.text }) -join ' '))
+      return $r
+    }
+    [Ui3]::Click($lb.X, $lb.Y)
+    $r.measured = $true
+    $t0 = Get-Date
+    $marks = @()
+    foreach ($at in @(1000, 3000, 10000)) {
+      $wait = $at - (((Get-Date) - $t0).TotalMilliseconds)
+      if ($wait -gt 0) { Start-Sleep -Milliseconds ([int]$wait) }
+      $p = (Get-State).picker
+      $marks += ('{0}s: panel open {1}; groups {2}; rows {3}; spinner(s) {4}; reads "{5}"' -f ([int]($at / 1000)), $p.open, $p.groups, $p.rows, $p.spinners, $p.text)
+      if ($at -eq 1000) { Shot 'picker_1s' }
+      if ($at -eq 10000) { Shot 'picker_10s' }
+    }
+    $last = (Get-State).picker
+    $r.detail = ($marks -join ' | ')
+    if ($last.open -and $last.groups -gt 0 -and $last.rows -gt 0) { $r.verdict = 'PASS' } else { $r.verdict = 'FAIL' }
+  } catch {
+    $r.detail = ('the picker check threw: ' + $_.Exception.Message)
+  } finally {
+    $st = Get-State
+    if ($st.picker -and $st.picker.open) {
+      $stc = Get-State
+      $cb = Px-Point $stc.rects.plBack
+      if ($cb) { [Ui3]::Click($cb.X, $cb.Y); Start-Sleep -Milliseconds 1500 }
+    }
+    [void](Close-TrailerState)
+    [void](Close-Sheet)
+  }
+  return $r
+}
+
+function Warmup-Watch([int]$secs, [string]$label) {
+  # Electron gives every window its own process, so a reader window shows up as
+  # another Cinema.exe. Sampling the count and the total CPU time is how the
+  # warm-up can be seen without reaching into the main process.
+  $series = @()
+  $t0 = Get-Date
+  while ((((Get-Date) - $t0).TotalSeconds) -lt $secs) {
+    $ps = @(Get-Process -Name 'Cinema' -ErrorAction SilentlyContinue)
+    $cpu = 0.0
+    if ($ps.Count -gt 0) { $cpu = [double](($ps | Measure-Object -Property CPU -Sum).Sum) }
+    $series += [pscustomobject]@{ t = [math]::Round((((Get-Date) - $t0).TotalSeconds), 1); n = $ps.Count; cpu = [math]::Round($cpu, 1) }
+    Start-Sleep -Milliseconds 800
+  }
+  $first = $series[0]
+  $last = $series[$series.Count - 1]
+  $maxN = ($series | Measure-Object -Property n -Maximum).Maximum
+  $jumpT = ''
+  for ($i = 1; $i -lt $series.Count; $i++) {
+    if ($series[$i].n -gt $series[$i - 1].n -and $jumpT -eq '') { $jumpT = [string]$series[$i].t }
+  }
+  $busiest = ''
+  $biggest = 0.0
+  for ($i = 1; $i -lt $series.Count; $i++) {
+    $d = [double]$series[$i].cpu - [double]$series[$i - 1].cpu
+    if ($d -gt $biggest) { $biggest = $d; $busiest = [string]$series[$i].t }
+  }
+  Say ("warm-up watch ({0}): {1}s window; processes {2} -> {3}, peak {4}, first extra process at {5}s; cpu seconds {6} -> {7}; biggest single sample jump {8} cpu-s at {9}s" -f $label, $secs, $first.n, $last.n, $maxN, $(if ($jumpT -ne '') { $jumpT } else { 'never' }), $first.cpu, $last.cpu, [math]::Round($biggest, 1), $(if ($busiest -ne '') { $busiest } else { 'n/a' }))
+  return @{ series = $series; extra = ($maxN -gt $first.n); at = $jumpT; cpu = ($last.cpu - $first.cpu); jump = $biggest; jumpAt = $busiest }
+}
+
+function Caption-Check([string]$label, [int]$w, [int]$hgt) {
+  $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
+    Start-Sleep -Milliseconds 1800
+    [void][Ui3]::SetForegroundWindow($script:hwnd)
+    $st = Get-State
+    $c = $st.caption
+    if (-not ($c -and $c.ok)) { $r.detail = ('no card caption on the home screen at {0}x{1}' -f $w, $hgt); return $r }
+    $r.measured = $true
+    Shot ('caption_' + $label)
+    $r.detail = ('at {0}x{1}: caption {2} px tall, title line {3} px, meta line {4} px over {5} line(s), overflows its box {6}, reads "{7}"' -f $w, $hgt, $c.capH, $c.titleH, $c.metaH, $c.metaLines, $c.metaOverflow, $c.metaText)
+    if ($null -ne $c.metaLines -and $c.metaLines -le 1 -and $c.capH -le 44) { $r.verdict = 'PASS' } else { $r.verdict = 'FAIL' }
+  } catch {
+    $r.detail = ('the caption check threw: ' + $_.Exception.Message)
+  }
+  return $r
+}
+
 function Uninstall-Check {
   $un = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Include 'Uninstall Cinema.exe','Uninstall Nova.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $un) { return @{ ok = $false; detail = 'no uninstaller under LOCALAPPDATA\Programs' } }
@@ -1045,8 +1228,40 @@ try {
   Say ("window {0}; page {1}x{2}; border {3},{4}" -f (RectStr $r0), $st.iw, $st.ih, $script:bx, $script:by)
   Shot 'home'
 
+  # ---- the warm-up: what it costs, and whether it waits for the viewer -------
+  # It is the challenge page's own script, it should be paid once per launch and
+  # only while the app is idle. Electron gives each window its own process, so a
+  # reader window is visible here as another Cinema.exe.
+  $warmIdle = Warmup-Watch 16 'first 16 s after launch, untouched'
+  Say ("warm-up, idle: an extra process appeared {0}{1}; cpu {2} s over the window, biggest single jump {3} s at {4}s" -f $warmIdle.extra, $(if ($warmIdle.extra) { ' at ' + $warmIdle.at + 's' } else { '' }), [math]::Round($warmIdle.cpu, 1), [math]::Round($warmIdle.jump, 1), $warmIdle.jumpAt)
+
   # ---- the first sheet after a cold start, before anything else is touched ---
   Cold-Sheet
+
+  # ---- the shelf arrow's press beat, and the picker on a cold session -------
+  $shelf = Shelf-Glide
+  Gate-Line '7 shelf arrow press beat' $shelf.verdict $shelf.detail
+
+  $pk = Picker-First-Second
+  Gate-Line '8 picker first second, cold session' $pk.verdict $pk.detail
+
+  $warmSheet = $null
+  if (Open-Detail 'Inception') {
+    Start-Sleep -Milliseconds 1200
+    $warmSheet = Warmup-Watch 14 'while a detail sheet is open'
+    Say ("warm-up, sheet open: an extra process appeared {0}{1}; cpu {2} s over the window" -f $warmSheet.extra, $(if ($warmSheet.extra) { ' at ' + $warmSheet.at + 's' } else { '' }), [math]::Round($warmSheet.cpu, 1))
+    [void](Close-Sheet)
+  } else { Say 'warm-up, sheet open: the sheet did not open, so that half was not measured' }
+  $warmVerdict = 'NOT MEASURED'
+  if ($warmIdle -and $warmSheet) {
+    if ($warmSheet.extra) { $warmVerdict = 'FAIL' }
+    elseif ($warmIdle.extra) { $warmVerdict = 'PASS' }
+    else { $warmVerdict = 'PASS, but no reader window was seen even when idle' }
+  }
+  Gate-Line '9 warm-up waits for the viewer to be idle' $warmVerdict ("idle: extra process {0}; with a sheet open: extra process {1}. The second is the one that must be false" -f $warmIdle.extra, $(if ($warmSheet) { $warmSheet.extra } else { 'not measured' }))
+
+  Say 'store login without encryption: NOT REPRODUCED - Windows always has DPAPI, so the in-memory fallback cannot be forced on this runner. Reported, not skipped.'
+  Say 'row-click warning: NOT REPRODUCED - the mock gallery never produced a row whose video the page no longer carries, so the confirmation box could not be triggered.'
 
   # ---- maximize: one click each way, rect must change both times -------------
   $before = Get-WinRect
@@ -1091,8 +1306,15 @@ try {
   # ---- the billboard at two sizes, and the two Top 10 rows -------------------
   Hero-Check '1000x600' 1000 600
   T10-Check '1000x600'
+  $capSmall = Caption-Check '1000x600' 1000 600
   Hero-Check '1920x1080' 1920 1080
   T10-Check '1920x1080'
+  $capBig = Caption-Check '1920x1080' 1920 1080
+  $capVerdict = 'NOT MEASURED'
+  if ($capSmall.measured -and $capBig.measured) {
+    if ($capSmall.verdict -eq 'PASS' -and $capBig.verdict -eq 'PASS') { $capVerdict = 'PASS' } else { $capVerdict = 'FAIL' }
+  }
+  Gate-Line '10 caption clamp at both sizes' $capVerdict ($capSmall.detail + ' || ' + $capBig.detail)
   [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1000, 600, 0x0004 -bor 0x0010)
   Start-Sleep -Milliseconds 2000
   Say ("back to 1000x600: window {0}" -f (RectStr (Get-WinRect)))
