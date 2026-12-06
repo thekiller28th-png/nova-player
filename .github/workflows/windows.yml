@@ -1,13 +1,22 @@
 name: windows
+# A Windows run costs two billed minutes for every minute it lasts, so this one
+# no longer fires on a push. Every push used to start it: 182 runs in 24 hours,
+# 83 percent of the account's Actions minutes. A candidate is built and gated by
+# verify-build, which builds the tag itself; this workflow is dispatched when a
+# build is wanted, and dispatched again on the tag when the gate has passed, to
+# publish the release. One build per candidate, on purpose.
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
   workflow_dispatch:
+
+# A second dispatch supersedes the first instead of queueing behind it.
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 45
     permissions:
       contents: write
     steps:

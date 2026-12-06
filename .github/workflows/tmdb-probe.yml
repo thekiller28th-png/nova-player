@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: tmdb-probe-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   tmdb:
     runs-on: windows-latest

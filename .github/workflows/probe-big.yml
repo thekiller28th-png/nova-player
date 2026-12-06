@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: probe-big-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   big:
     runs-on: windows-latest
