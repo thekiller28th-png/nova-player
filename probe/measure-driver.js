@@ -95,6 +95,65 @@ const PROBE = `(() => {
         stageText: stage ? String(stage.innerText || '').trim().slice(0, 140) : ''
       };
     })(),
+    /* The billboard picture: its own pixels against the box it is drawn in.
+       A 300x450 poster stretched over a 1900px hero is what "blurry" means, so
+       the numbers are read here rather than judged from a screenshot alone. */
+    hero: (() => {
+      const h = document.querySelector('#view-home .hero') || document.querySelector('.hero');
+      const a = h ? h.querySelector('.hero-art') : null;
+      const img = a ? a.querySelector('img') : null;
+      const vid = a ? a.querySelector('video') : null;
+      if (!img) return { present: false, art: !!a, video: !!vid };
+      const b = img.getBoundingClientRect();
+      return {
+        present: true, video: !!vid,
+        src: String(img.currentSrc || img.src || '').slice(0, 160),
+        nw: img.naturalWidth || 0, nh: img.naturalHeight || 0,
+        cls: img.className || '',
+        portrait: (img.dataset && img.dataset.portrait) || '',
+        boxW: Math.round(b.width), boxH: Math.round(b.height)
+      };
+    })(),
+    /* Every Top 10 row on the home view, plus a sticky record of whether any
+       card was ever blank at any sample since the app started. A card is blank
+       when neither a loaded picture nor an initials tile is showing. */
+    t10: (() => {
+      const rows = [];
+      for (const sec of document.querySelectorAll('#view-home .shelf')) {
+        const row = sec.querySelector('.t10-row');
+        if (!row) continue;
+        const cards = [];
+        for (const c of row.querySelectorAll('.t10-card')) {
+          const art = c.querySelector('.t10-art');
+          const img = art ? art.querySelector('img') : null;
+          const fb = art ? art.querySelector('.art-fallback') : null;
+          const cs = fb ? getComputedStyle(fb) : null;
+          const imgShown = !!(img && img.style.display !== 'none' && (img.naturalWidth || 0) > 0);
+          const fbShown = !!(cs && cs.display !== 'none');
+          cards.push({
+            name: ((c.querySelector('.t10-cap b') || {}).textContent || '').trim(),
+            id: (c.dataset && c.dataset.id) || '', kind: (c.dataset && c.dataset.open) || '',
+            nw: img ? (img.naturalWidth || 0) : 0,
+            imgShown: imgShown, fallbackShown: fbShown,
+            initials: fb ? String(fb.textContent || '').trim() : '',
+            blank: !imgShown && !fbShown
+          });
+        }
+        rows.push({
+          label: ((sec.querySelector('.shelf-head h2') || {}).textContent || '').trim(),
+          sub: ((sec.querySelector('.shelf-head .more') || {}).textContent || '').trim(),
+          count: cards.length, cards: cards
+        });
+      }
+      const hist = window.__t10Hist || (window.__t10Hist = { samples: 0, maxBlank: 0, maxRows: 0, labels: [] });
+      hist.samples++;
+      if (rows.length > hist.maxRows) { hist.maxRows = rows.length; hist.labels = rows.map((x) => x.label); }
+      let bl = 0;
+      for (const r of rows) for (const c of r.cards) if (c.blank) bl++;
+      if (bl > hist.maxBlank) hist.maxBlank = bl;
+      return { rows: rows, hist: hist };
+    })(),
+    plTopOpacity: (() => { const t = document.querySelector('.pl-top'); return t ? getComputedStyle(t).opacity : ''; })(),
     hitBackCentre: (() => {
       const b = document.querySelector('#pl-back');
       if (!b) return '';
@@ -189,6 +248,7 @@ const HOOK = `(() => { try {
 } catch (e) {} return true; })()`;
 
 app.whenReady().then(async () => {
+  try { line('userdata.log', app.getPath('userData')); } catch (e) {}
   let w = null;
   const t0 = Date.now();
   while (Date.now() - t0 < 120000) {

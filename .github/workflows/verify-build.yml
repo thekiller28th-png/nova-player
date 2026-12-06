@@ -76,20 +76,35 @@ jobs:
           # Let 1.0.0 write a profile the way his machine has one: provider
           # login in the app's own store, nothing supplied later. The probe
           # then has to come up on that profile without any env credentials.
+          $root = (Resolve-Path probesrc).Path
+          node "$root\probe\make-media.js"
+          $mock = Start-Process -FilePath node -ArgumentList "$root\probe\mock-big.js" -PassThru
+          Start-Sleep -Seconds 3
           $env:NOVA_SERVER = 'http://127.0.0.1:8100'
           $env:NOVA_USERNAME = 'test'
           $env:NOVA_PASSWORD = 'test'
           $pOld = Start-Process -FilePath $old.FullName -PassThru
-          Start-Sleep -Seconds 14
+          Start-Sleep -Seconds 22
           Stop-Process -Id $pOld.Id -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 4
+          Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
           Remove-Item Env:NOVA_SERVER -ErrorAction SilentlyContinue
           Remove-Item Env:NOVA_USERNAME -ErrorAction SilentlyContinue
           Remove-Item Env:NOVA_PASSWORD -ErrorAction SilentlyContinue
-          $prof = Join-Path $env:APPDATA 'nova-player'
-          $pfiles = @(Get-ChildItem $prof -File -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
-          "1.0.0 profile: $prof holds $($pfiles -join ', ')" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
-          if (-not (Test-Path $prof) -or $pfiles.Count -eq 0) { throw "1.0.0 left no profile in $prof" }
+          $dirs = @(Get-ChildItem $env:APPDATA -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Cinema|nova' })
+          $seeded = 0
+          foreach ($d in $dirs) {
+            $fs = @(Get-ChildItem $d.FullName -Recurse -File -ErrorAction SilentlyContinue)
+            $seeded += $fs.Count
+            "1.0.0 profile: $($d.FullName) holds $($fs.Count) file(s): $((($fs | Select-Object -ExpandProperty Name) | Select-Object -First 12) -join ', ')" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+            foreach ($f in ($fs | Where-Object { $_.Extension -eq '.json' })) {
+              try {
+                $keys = @((Get-Content $f.FullName -Raw | ConvertFrom-Json).PSObject.Properties.Name)
+                "  $($f.Name) keys: $($keys -join ', ')" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+              } catch { "  $($f.Name) is not json" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt }
+            }
+          }
+          if ($seeded -eq 0) { throw "1.0.0 left no profile under $env:APPDATA for Cinema/nova-player" }
           $new = Get-Item "app\dist\Cinema-Setup-$ver.exe"
           $p1 = Start-Process -FilePath $new.FullName -ArgumentList '/S' -Wait -PassThru
           "$ver installer exit: $($p1.ExitCode)" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt

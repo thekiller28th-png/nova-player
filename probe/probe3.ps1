@@ -190,6 +190,66 @@ function Say-Net {
   Say ("network: dns cache entries for youtube/googlevideo/ytimg: {0}" -f (($dns | Select-Object -First 25) -join ' '))
 }
 
+function Hero-Sample {
+  $st = Get-State
+  $h = $st.hero
+  if (-not $h.present) {
+    if ($h.video) { return @{ v = 'trailer playing in the hero'; nw = 0; box = 0; src = '' } }
+    return @{ v = 'no picture'; nw = 0; box = 0; src = '' }
+  }
+  $v = 'soft'
+  $boxPx = [double]$h.boxW * [double]$st.dpr
+  if ($h.cls -match 'ambient' -or $h.portrait -eq '1') { $v = 'ambient wash (portrait demoted)' }
+  elseif ([double]$h.nw -ge ($boxPx * 0.98)) { $v = 'sharp' }
+  return @{ v = $v; nw = [int]$h.nw; nh = [int]$h.nh; box = [int]$h.boxW; boxh = [int]$h.boxH; src = $h.src; cls = $h.cls; portrait = $h.portrait; video = $h.video }
+}
+
+function Hero-Check([string]$label, [int]$w, [int]$hgt) {
+  [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
+  Start-Sleep -Milliseconds 3000
+  $seen = @()
+  for ($i = 0; $i -lt 6; $i++) {
+    $seen += (Hero-Sample)
+    Start-Sleep -Milliseconds 2500
+  }
+  $st = Get-State
+  Say ("hero {0}: asked for {1}x{2}; window {3}; page {4}x{5} at dpr {6}" -f $label, $w, $hgt, (RectStr (Get-WinRect)), $st.iw, $st.ih, $st.dpr)
+  foreach ($smp in $seen) {
+    Say ("  hero sample: {0}; picture {1}x{2} in a {3}x{4} box; class '{5}' portrait '{6}'; src {7}" -f $smp.v, $smp.nw, $smp.nh, $smp.box, $smp.boxh, $smp.cls, $smp.portrait, $smp.src)
+  }
+  $real = @($seen | Where-Object { $_.v -eq 'sharp' -or $_.v -eq 'soft' })
+  $soft = @($seen | Where-Object { $_.v -eq 'soft' }).Count
+  $sharp = @($seen | Where-Object { $_.v -eq 'sharp' }).Count
+  $wash = @($seen | Where-Object { $_.v -match 'ambient' }).Count
+  Say ("hero {0} verdict: sharp {1} of {2} drawn samples, soft {3}, ambient wash {4} => {5}" -f $label, $sharp, $real.Count, $soft, $wash, $(if ($soft -gt 0) { 'SOFT' } elseif ($sharp -gt 0) { 'SHARP' } elseif ($wash -gt 0) { 'only a wash, no wide picture' } else { 'no picture to judge' }))
+  Shot ("hero_" + $label)
+}
+
+function T10-Check([string]$label) {
+  $st = Get-State
+  $rows = @($st.t10.rows)
+  $hist = $st.t10.hist
+  Say ("top10 ({0}): {1} row(s); sticky history: {2} samples, most rows {3} ({4}), most blank cards at any sample {5}" -f $label, $rows.Count, $hist.samples, $hist.maxRows, (($hist.labels) -join ' / '), $hist.maxBlank)
+  foreach ($r in $rows) {
+    $blank = @($r.cards | Where-Object { $_.blank }).Count
+    $real = @($r.cards | Where-Object { $_.imgShown }).Count
+    $init = @($r.cards | Where-Object { $_.fallbackShown }).Count
+    Say ("  row '{0}' ({1}): {2} cards; pictures loaded {3}; initials tiles showing {4}; blank {5}" -f $r.label, $r.sub, $r.count, $real, $init, $blank)
+    Say ("  row '{0}' cards: {1}" -f $r.label, (($r.cards | ForEach-Object { $_.name }) -join ' | '))
+    $c0 = $r.cards[0]
+    Say ("  row '{0}' first card: name '{1}' kind {2}; picture loaded {3} ({4}px wide); initials tile showing {5} '{6}'; blank {7}" -f $r.label, $c0.name, $c0.kind, $c0.imgShown, $c0.nw, $c0.fallbackShown, $c0.initials, $c0.blank)
+  }
+  if ($rows.Count -ge 2) {
+    $a = (($rows[0].cards | ForEach-Object { $_.name }) -join '|')
+    $b = (($rows[1].cards | ForEach-Object { $_.name }) -join '|')
+    Say ("  the two rows carry the same titles in the same order: {0}" -f ($a -eq $b))
+    $ka = (($rows[0].cards | ForEach-Object { $_.kind }) -join ',')
+    $kb = (($rows[1].cards | ForEach-Object { $_.kind }) -join ',')
+    Say ("  row kinds: '{0}' / '{1}'" -f $ka, $kb)
+  }
+  Shot ("top10_" + $label)
+}
+
 function Open-Detail([string]$query) {
   [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 900
   $st = Get-State
@@ -265,10 +325,9 @@ try {
   Remove-Item Env:NOVA_USERNAME -ErrorAction SilentlyContinue
   Remove-Item Env:NOVA_PASSWORD -ErrorAction SilentlyContinue
   Remove-Item Env:NOVA_USERDATA -ErrorAction SilentlyContinue
-  $profileDir = Join-Path $env:APPDATA 'nova-player'
-  if (Test-Path $profileDir) {
-    Say ("profile: {0} holds {1}" -f $profileDir, ((Get-ChildItem $profileDir -File -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', '))
-  } else { Say ("profile: {0} is MISSING" -f $profileDir) }
+  foreach ($d in @(Get-ChildItem $env:APPDATA -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Cinema|nova' })) {
+    Say ("profile before launch: {0} holds {1} file(s)" -f $d.FullName, (@(Get-ChildItem $d.FullName -Recurse -File -ErrorAction SilentlyContinue)).Count)
+  }
   $env:NOVA_E2E_DRIVER = (Join-Path $ProbeRoot 'probe\measure-driver.js')
   $env:PROBE_OUT = $out
   $env:PROBE_INTERVAL = '60'
@@ -328,6 +387,15 @@ try {
   Start-Sleep -Milliseconds 1500
   [void][Ui3]::SetForegroundWindow($script:hwnd)
   Say ("restored: window {0}" -f (RectStr (Get-WinRect)))
+
+  # ---- the billboard at two sizes, and the two Top 10 rows -------------------
+  Hero-Check '1000x600' 1000 600
+  T10-Check '1000x600'
+  Hero-Check '1920x1080' 1920 1080
+  T10-Check '1920x1080'
+  [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1000, 600, 0x0004 -bor 0x0010)
+  Start-Sleep -Milliseconds 2000
+  Say ("back to 1000x600: window {0}" -f (RectStr (Get-WinRect)))
 
   # ---- detail sheet reached through the search box, so the title is a real
   # film TMDB can resolve: cast names, cast faces, then an actor page ---------
@@ -500,7 +568,7 @@ try {
             $sx2 = Get-State
             $v = 'FAIL'
             if (-not $sx2.playerOpen) { $v = 'PASS' }
-            Say ("idle back button: controls showing {0}; what is under the arrow's centre while idle '{1}'; clicked {2},{3}; player still open {4} => {5}" -f $idle.playerUI, $hit, $bp2.X, $bp2.Y, $sx2.playerOpen, $v)
+            Say ("idle back button: controls showing {0}; top bar opacity while idle {1}; what is under the arrow's centre while idle '{2}'; clicked {3},{4}; player still open {5} => {6}" -f $idle.playerUI, $idle.plTopOpacity, $hit, $bp2.X, $bp2.Y, $sx2.playerOpen, $v)
             Shot 'idle_back'
           } else {
             Say ("idle back button: controls showing {0}; the back button is not on screen at all while idle => FAIL" -f $idle.playerUI)
@@ -514,6 +582,27 @@ try {
   # ---- trailers on Windows: a film, then a series --------------------------
   Trailer-Test 'film' 'Inception'
   Trailer-Test 'series' 'Breaking Bad'
+
+  # ---- did the app come up on the profile it already had -------------------
+  $ud = ''
+  if (Test-Path (Join-Path $out 'userdata.log')) { $ud = (Get-Content (Join-Path $out 'userdata.log') -TotalCount 1).Trim() }
+  Say ("profile in use: '{0}'" -f $ud)
+  if ($ud -and (Test-Path $ud)) {
+    $ufs = @(Get-ChildItem $ud -Recurse -File -ErrorAction SilentlyContinue)
+    Say ("profile in use: {0} file(s): {1}" -f $ufs.Count, ((($ufs | Select-Object -ExpandProperty Name) | Select-Object -First 15) -join ', '))
+    $cfg = $ufs | Where-Object { $_.Name -eq 'config.json' } | Select-Object -First 1
+    if ($cfg) {
+      try {
+        $o = Get-Content $cfg.FullName -Raw | ConvertFrom-Json
+        $keys = @($o.PSObject.Properties.Name)
+        Say ("profile in use: config.json keys: {0}" -f ($keys -join ', '))
+        $hasLogin = @($keys | Where-Object { $_ -match 'user|pass|login|server|account|cred|auth' })
+        Say ("profile in use: login-looking keys: {0}" -f (($hasLogin) -join ', '))
+      } catch { Say 'profile in use: config.json could not be parsed' }
+    } else { Say 'profile in use: no config.json in the profile' }
+    $cacheDirs = @($ufs | Where-Object { $_.DirectoryName -match 'info-cache|catalog' } | Select-Object -First 6)
+    Say ("profile in use: cache/catalog files: {0}" -f ((($cacheDirs | Select-Object -ExpandProperty Name)) -join ', '))
+  } else { Say 'profile in use: the app reported no userData directory' }
 
   Say '--- app boot marks ---'
   if (Test-Path (Join-Path $out 'marks.log')) { Get-Content (Join-Path $out 'marks.log') | ForEach-Object { Say $_ } }
