@@ -190,18 +190,20 @@
       video.addEventListener('error', async () => {
         if (this.recovering) return;
         const code = video.error && video.error.code;
+        let key = window.StreamError.fromElement(code);
+        let raw = 'element error ' + (code || 0);
         /* A 4 says only "I could not use what came back". That covers a title
            the panel no longer serves and a format this build cannot decode, and
            the two need different sentences, so the address is asked for its
-           status once - on failure, never on the way in. */
+           status once - on failure, never on the way in. One exit either way. */
         if (Number(code) === 4 && this.url) {
           let st = 0;
           try { st = Number(await API.streamProbe(this.url)) || 0; } catch (e) { st = 0; }
           if (!this.open) return;
-          if (st === 404 || st === 410) return this.failStream('gone', 'element error 4, HTTP ' + st);
-          if (st === 401 || st === 403) return this.failStream(window.StreamError.byStatus(st, ''), 'element error 4, HTTP ' + st);
+          if (st === 404 || st === 410) { key = 'gone'; raw += ', HTTP ' + st; }
+          else if (st === 401 || st === 403) { key = window.StreamError.byStatus(st, ''); raw += ', HTTP ' + st; }
         }
-        this.failStream(window.StreamError.fromElement(code), 'element error ' + (code || 0));
+        this.failStream(key, raw);
       });
 
       const bar = $('#pl-progress', host);
