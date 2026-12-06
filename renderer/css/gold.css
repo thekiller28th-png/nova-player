@@ -565,3 +565,20 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
 @media (min-width:1600px){
   .detail-hero-inner,.detail-body-wrap{max-width:1420px}
 }
+
+
+/* ============================================================
+   Background, decided: rail haze. The warmth sits behind the poster row and
+   nowhere else; the stops are tied to the page, so if the rail moves the
+   gradient moves with it. These selectors must carry .v15: gold.css sets body
+   and .topbar with a class, and a plain body or .topbar rule loses to it.
+   ============================================================ */
+.v15 body{background:linear-gradient(180deg, rgba(255,196,110,0) 0%, rgba(255,196,110,0) 56%, rgba(255,196,110,.11) 74%, rgba(255,196,110,.05) 88%, rgba(255,196,110,0) 100%) fixed,#050404}
+.v15 .topbar{background:transparent}
+/* the anchor's own border is killed before the hairline is drawn, or there are
+   two lines under the current item */
+.v15 nav a.on{position:relative;border-bottom-color:transparent}
+.v15 nav a.on::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:1px;border-radius:1px;background:#E9CE7E}
+/* the nav in this build is buttons, not anchors, so the decided hairline goes on
+   the element that actually carries the current item */
+.v15 .ctl.navitem.on::after{height:1px;border-radius:1px;background:#E9CE7E}
