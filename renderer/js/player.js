@@ -88,7 +88,7 @@
             <span class="pl-time" id="pl-time">${isLive ? '' : '0:00 / 0:00'}</span>
             <span class="pl-live" id="pl-live" style="${isLive ? '' : 'display:none'}"><i></i>LIVE</span>
             <span class="spacer"></span>
-            ${it.source === 'clip' ? `<button class="pl-real" id="pl-real" title="Open the real trailer in your browser">Watch the real trailer</button>` : ''}
+            ${it.source === 'clip' ? `<button class="pl-real" id="pl-real" title="Open the real trailer in your browser">Real trailer</button>` : ''}
             ${isLive ? '' : `<button class="pl-btn stroke ctl icon ghost" id="pl-list" title="Trailers"><span class="ct">${ICONS.list}</span></button>`}
             <button class="pl-ar" id="pl-ar" title="Aspect ratio (R)"><span class="lbl" id="pl-ar-lbl">Auto</span></button>
             <span class="pl-time" id="pl-quality"></span>
@@ -759,8 +759,12 @@
          title's gallery page when it could not. Never a search, and never a
          button that quietly does nothing. */
       const tconst = String((r && r.tconst) || it.tconst || '');
+      /* The trailer's own page, then the title's gallery page, and only when
+         there is no title at all, a search for the name. A button that does
+         nothing is the one outcome this must never have. */
       const url = (r && r.ok && r.url) ? String(r.url)
-        : (/^tt\d+$/.test(tconst) ? 'https://www.imdb.com/title/' + tconst + '/videogallery/' : '');
+        : (/^tt\d+$/.test(tconst) ? 'https://www.imdb.com/title/' + tconst + '/videogallery/'
+          : (it.name ? 'https://www.imdb.com/find/?q=' + encodeURIComponent(it.name) : ''));
       if (url) API.openExternal(url);
       return url;
     },
