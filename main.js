@@ -702,7 +702,14 @@ async function trailerResolve(item) {
   }
   return r;
 }
-ipcMain.handle('trailer:resolve', async (_e, item) => trailerResolve(item));
+ipcMain.handle('trailer:resolve', async (_e, item) => {
+  const out = await trailerResolve(item);
+  /* The picker's page is warmed while the trailer plays, so opening the picker
+     a second later does not start a page load with the panel already on screen.
+     Nothing awaits this: the trailer is the thing being waited for. */
+  if (out && out.tconst) { try { imdb.galleryPropsFor(out.tconst, { deadlineMs: 20000 }); } catch (e) {} }
+  return out;
+});
 ipcMain.handle('trailer:resolve-refresh', async (_e, item) => {
   /* The IMDb entry for this title is dropped so the page is read again. */
   try { require('./lib/imdb').invalidate(item && (item.tconst || item.imdbId)); } catch (e) {}
