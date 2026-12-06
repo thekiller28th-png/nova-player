@@ -86,7 +86,20 @@ const PROBE = `(() => {
     actorGrid: n('#actor-grid .poster'), actorFace: n('.actor-face img'),
     actorEmpty: (document.querySelector('#actor-grid .actor-empty') || {}).textContent || '',
     searchCards: n('#view-search .poster'),
-    playerOpen: !!document.querySelector('#pl-video'),
+    /* The player keeps its markup after it closes: player.js only adds the
+       hidden class to the host. So an element that exists is not a player that
+       is up, and every gate that means "the player is open" asks this. */
+    playerOpen: (() => {
+      const h = document.getElementById('player');
+      return !!h && !h.classList.contains('hidden') && !!h.querySelector('#pl-video');
+    })(),
+    /* What is actually the thing on screen: the home view with nothing over it.
+       A check that judges pixels reads this first. */
+    homeShowing: (() => {
+      const p = document.getElementById('player'), d = document.getElementById('detail');
+      const covered = (!!p && !p.classList.contains('hidden')) || (!!d && !d.classList.contains('hidden'));
+      return !!(view && view.id === 'view-home') && !covered;
+    })(),
     playerUI: !!document.querySelector('.player.show-ui'),
     /* Where the back button's hit area actually ends, asked of the page itself
        in CSS space: for each offset past the drawn circle's right edge, which
@@ -516,7 +529,8 @@ const HOOK = `(() => { try {
   const map = { max: '[data-win="max"]', plBack: '#pl-back', phPlay: '.ph [data-ph="play"]',
                 phOpen: '.ph [data-ph="open"]', catBtn: '#view-movies .cat-dd .dd-btn',
                 navMovies: '.nav [data-view="movies"]', navHome: '.nav [data-view="home"]',
-                tmBrowser: '[data-tm-browser]', tmClose: '.trailer-modal [data-tm-close]' };
+                tmBrowser: '[data-tm-browser]', tmClose: '.trailer-modal [data-tm-close]',
+                detailTrailer: '#detail [data-trailer]' };
   window.__probeClicks = window.__probeClicks || {};
   for (const k in map) {
     const e = document.querySelector(map[k]);

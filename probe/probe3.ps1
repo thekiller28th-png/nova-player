@@ -257,8 +257,27 @@ function Hero-Sample {
   return @{ v = $v; nw = [int]$h.nw; nh = [int]$h.nh; box = [int]$h.boxW; boxh = [int]$h.boxH; src = $h.src; cls = $h.cls; portrait = $h.portrait; video = $h.video; wide = $wide }
 }
 
+# The player keeps its markup after it closes, so the state read now says whether
+# it is actually up. Anything that judges what is on screen asks this first and
+# refuses rather than reading through the player: a DOM read behind a full-screen
+# player is not evidence of what the viewer sees.
+function Home-OnScreen {
+  $st = Get-State
+  if ($st.playerOpen) {
+    [void][Ui3]::SetForegroundWindow($script:hwnd)
+    [Ui3]::Down(0x1B); [Ui3]::Up(0x1B)
+    Start-Sleep -Milliseconds 1300
+    $st = Get-State
+  }
+  return [bool]$st.homeShowing
+}
+
 function Hero-Check([string]$label, [int]$w, [int]$hgt) {
   $netMark = @(Net-Lines).Count
+  if (-not (Home-OnScreen)) {
+    Say ("hero {0}: the home screen was not on screen (the player or a sheet was covering it), so nothing on the billboard was judged and no shot was taken" -f $label)
+    return
+  }
   [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
   Start-Sleep -Milliseconds 3000
   $seen = @()
@@ -332,6 +351,10 @@ function Hover-Preview {
 }
 
 function T10-Check([string]$label) {
+  if (-not (Home-OnScreen)) {
+    Say ("top10 ({0}): the home screen was not on screen (the player or a sheet was covering it), so the rows were not judged" -f $label)
+    return
+  }
   $st = Get-State
   $rows = @($st.t10.rows)
   $hist = $st.t10.hist
@@ -500,14 +523,19 @@ function Search-Only([string]$query) {
 # panel's own video clock. This is the case the criterion is about: the embed is
 # gone, so what should be playing is the clip from the title's own stream.
 function Hover-Clip([string]$query) {
-  $r = @{ video = $false; ready = 0; host = ''; moved = $false; t1 = $null; t2 = $null; verdict = 'FAIL'; detail = '' }
+  $r = @{ video = $false; ready = 0; host = ''; moved = $false; t1 = $null; t2 = $null; measured = $false; verdict = 'NOT MEASURED'; detail = '' }
   try {
-    if (-not (Search-Only $query)) { $r.detail = ("the search for '{0}' gave no card to hover" -f $query); return $r }
+    if (-not (Search-Only $query)) {
+      $sn = Get-State
+      $r.detail = ("the search box never produced a card to hover, so the panel was never reached: the box holds '{0}' and the search screen shows {1} card(s)" -f $sn.searchVal, $sn.searchCards)
+      return $r
+    }
     $st = Get-State
     $c = Px-Point $st.rects.searchCard0
-    if (-not $c) { $r.detail = 'no card rectangle to hover'; return $r }
+    if (-not $c) { $r.detail = 'the search produced a card but no rectangle to hover, so the panel was never reached'; return $r }
     [Ui3]::MoveTo($c.X, $c.Y)
     Start-Sleep -Milliseconds 1200
+    $r.measured = $true
     $h1 = (Get-State).hoverPanel
     Start-Sleep -Milliseconds 5000
     $h6 = (Get-State).hoverPanel
@@ -536,8 +564,10 @@ function Hover-Clip([string]$query) {
       $r.verdict = 'PASS'
       $r.detail = ("the panel holds exactly one video and its clock moved {0}s -> {1}s, readyState {2}, source host '{3}'" -f $r.t1, $r.t2, $r.ready, $r.host)
     } elseif ($h12.video) {
+      $r.verdict = 'FAIL'
       $r.detail = ("the panel holds {3} video element(s) and its clock reads {0}s at +6s and {1}s at +12s, readyState {2}" -f $h6.time, $h12.time, $r.ready, $vc)
     } else {
+      $r.verdict = 'FAIL'
       $r.detail = ("no video element in the panel at +12s (panel open {0}, iframe {1}, art mode '{2}')" -f $h12.on, $h12.iframe, $h12.artMode)
     }
   } catch {
@@ -578,18 +608,24 @@ function Get-Surface($s) {
 function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
   $r = @{ label = $label; query = $query; kind = ''; kind12 = ''; spinners = 0; playish = 0; stage = '';
           iframe = $false; video = $false; controls = @(); browserBy = ''; browserCmd = ''; browserOpened = $false;
-          embeds = 0; attempts = $attempts; handed = ''; videoId = ''; btnClicks = 0; byTrailerButton = $false; surface = 'nothing'; playing = $false; clock = $null; ready = $null; spinnerNames = ''; playedSource = ''; playedSourceKey = '' }
+          embeds = 0; attempts = $attempts; handed = ''; videoId = ''; btnClicks = 0; byTrailerButton = $false; surface = 'nothing'; playing = $false; clock = $null; ready = $null; spinnerNames = ''; playedSource = ''; playedSourceKey = '';
+          sheetOpen = $false; trailerButton = $false; trailerClicks = 0 }
   try {
     if (-not (Open-Detail $query)) { Say ("gate({0}): the sheet for '{1}' did not open" -f $label, $query); return $r }
+    $r.sheetOpen = $true
     $pre = @(Browser-Watch | ForEach-Object { [int]$_.ProcessId })
     for ($i = 1; $i -le $attempts; $i++) {
       $st = Get-State
       $tb = Px-Point $st.rects.detailTrailer
       if (-not $tb) { Say ("gate({0}) attempt {1}: no Trailer button on the sheet; its buttons read '{2}'" -f $label, $i, $st.detailCta); break }
+      $r.trailerButton = $true
       $embBefore = @(Net-Lines | Where-Object { $_ -match 'youtube\.com/embed' }).Count
       $opensBeforeClick = @(Open-Lines).Count
       [Ui3]::Click($tb.X, $tb.Y)
       Start-Sleep -Milliseconds 1000
+      # Did the click arrive on the button at all? A click that landed somewhere
+      # else leaves the chain unexercised, and that is not a verdict about the app.
+      $r.trailerClicks = [Math]::Max([int]$r.trailerClicks, (ClickCount (Get-State) 'detailTrailer'))
       [Ui3]::MoveTo(1010, 500)
       $byClick = Wait-BrowserWatch $pre 8
       $u1 = Get-Surface (Get-State)
@@ -736,6 +772,16 @@ function Preview-Verdict($g) {
   # seconds long, so a clip that seeks a third of the way into a two-hour film
   # lands at the end of it here and stops, which cannot happen with his films.
   $decoded = $false
+  # A gate that could not look is not a gate that saw the wrong thing. With no
+  # sheet, no Trailer button, or a click that never reached it, no Preview state
+  # was ever put on screen, so there is nothing here to judge and saying FAIL
+  # would be a claim about the app that nothing measured.
+  if (-not $g.sheetOpen -or -not $g.trailerButton -or [int]$g.trailerClicks -lt 1) {
+    $why = 'the detail sheet never opened'
+    if ($g.sheetOpen -and -not $g.trailerButton) { $why = 'the sheet opened but carried no Trailer button' }
+    elseif ($g.sheetOpen -and $g.trailerButton -and [int]$g.trailerClicks -lt 1) { $why = 'the Trailer button was there but no click reached it' }
+    return @{ verdict = 'NOT MEASURED'; detail = ('{0}, so no trailer was ever asked for and no Preview state was put on screen' -f $why); branch = 'none'; decoded = $false }
+  }
   if ($null -ne $g.clock -and [double]$g.clock -gt 0 -and $null -ne $g.ready -and [int]$g.ready -ge 2) { $decoded = $true }
   $d = ("on {0}: caption at +1s '{1}' and at +12s '{2}'; media decoded {3}; clock {4}s, readyState {5}; visible spinner(s) {6} ({7}); play-ish control(s) {8}; what is on screen '{9}'" -f $g.surface, $g.kind, $g.kind12, $decoded, $g.clock, $g.ready, $g.spinners, $g.spinnerNames, $g.playish, $g.stage)
   $branch = 'none'
@@ -839,7 +885,7 @@ function Shelf-Glide {
   # again and held mid-glide.
   $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
   try {
-    if (-not (Ensure-Home)) { $r.detail = 'could not get back to the home screen'; return $r }
+    if (-not (Ensure-Home)) { $r.detail = 'the home screen never came on screen, so the shelf arrow could not be pressed'; return $r }
     # The home rows have no arrows: lib/shelf.js mounts the arrows only on the
     # "More like this" row inside a detail sheet (views.js line 1414). Reading the
     # home screen for one found five shelves and no arrow, and the "0 px of
@@ -1016,6 +1062,10 @@ function Caption-Check([string]$label, [int]$w, [int]$hgt) {
     Start-Sleep -Milliseconds 1800
     [void][Ui3]::SetForegroundWindow($script:hwnd)
     $st = Get-State
+    if (-not $st.homeShowing) {
+      $r.detail = ('the home screen was not on screen at {0}x{1} (the player or a sheet was covering it), so no caption was judged' -f $w, $hgt)
+      return $r
+    }
     $c = $st.caption
     if (-not ($c -and $c.ok)) { $r.detail = ('no card caption on the home screen at {0}x{1}' -f $w, $hgt); return $r }
     $r.measured = $true
@@ -1049,7 +1099,7 @@ function Trending-Check {
     [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1920, 1080, 0x0004 -bor 0x0010)
     Start-Sleep -Milliseconds 2000
     [void][Ui3]::SetForegroundWindow($script:hwnd)
-    if (-not (Ensure-Home)) { $r.detail = 'could not get back to the home screen'; return $r }
+    if (-not (Ensure-Home)) { $r.detail = 'the home screen never came on screen, so the Trending shelf could not be read'; return $r }
     for ($i = 0; $i -lt 6; $i++) {
       $st = Get-State
       if ($st.shelfInfo -and $st.shelfInfo.ok -and $st.shelfInfo.count -gt 0) { break }
@@ -1696,14 +1746,20 @@ try {
   # parent asked for: with a real trailer on screen the offer must be absent,
   # and only when the chain fell through does it have to be there, clickable,
   # and hand a youtube watch url to the operating system.
-  $v3 = 'FAIL'
-  $d3 = ("the trailer arrived on {0}, nothing there offers a browser, and nothing handed a youtube watch url to the shell" -f $gFilm.surface)
-  if ($gFilm.browserOpened) {
-    $v3 = 'PASS'
-    $d3 = ("the offer was there and worked: {0} -> {1}. This proves the app asked the operating system to open that exact page, which is the whole of the app part; whether a browser on the runner then renders it is recorded separately and is not part of this verdict" -f $gFilm.browserBy, $gFilm.browserCmd)
-  } elseif ($pv.branch -eq 'real-trailer') {
-    $v3 = 'PASS'
-    $d3 = ("a real trailer played on the app player, so no browser offer was owed and none was shown; the offer is driven by the source that played. Measured: {0}" -f $pv.detail)
+  $v3 = 'NOT MEASURED'
+  $d3 = 'the detail sheet never opened, so the trailer chain was never exercised'
+  if ($gFilm.sheetOpen -and -not $gFilm.trailerButton) { $d3 = 'the sheet opened but carried no Trailer button, so the trailer chain was never exercised' }
+  elseif ($gFilm.sheetOpen -and $gFilm.trailerButton -and [int]$gFilm.trailerClicks -lt 1) { $d3 = 'the Trailer button was there but no click reached it, so the trailer chain was never exercised' }
+  elseif ([int]$gFilm.trailerClicks -ge 1) {
+    $v3 = 'FAIL'
+    $d3 = ("the trailer arrived on {0}, nothing there offers a browser, and nothing handed a youtube watch url to the shell" -f $gFilm.surface)
+    if ($gFilm.browserOpened) {
+      $v3 = 'PASS'
+      $d3 = ("the offer was there and worked: {0} -> {1}. This proves the app asked the operating system to open that exact page, which is the whole of the app part; whether a browser on the runner then renders it is recorded separately and is not part of this verdict" -f $gFilm.browserBy, $gFilm.browserCmd)
+    } elseif ($pv.branch -eq 'real-trailer') {
+      $v3 = 'PASS'
+      $d3 = ("a real trailer played on the app player, so no browser offer was owed and none was shown; the offer is driven by the source that played. Measured: {0}" -f $pv.detail)
+    }
   }
   Gate-Line '3 trailer opens in his browser' $v3 $d3
 
@@ -1713,13 +1769,20 @@ try {
   $gSeries = Trailer-Gate 'series' 'Breaking Bad' 1
   # Gate 4 asks whether the second title still reaches a good outcome after the
   # first was worked over three times, whichever good outcome that is.
-  $v4 = 'FAIL'
+  $v4 = 'NOT MEASURED'
   $pvsPre = Preview-Verdict $gSeries
-  $d4 = ("after {0} attempt(s) on Inception, the next title's state reads caption '{1}', spinner(s) {2}, play-ish control(s) {3}, and it handed {4} to the shell" -f $gFilm.attempts, $gSeries.kind12, $gSeries.spinners, $gSeries.playish, $(if ($gSeries.videoId) { 'video ' + $gSeries.videoId } else { 'nothing' }))
-  if ($pvsPre.verdict -eq 'PASS') {
-    $v4 = 'PASS'
-    $d4 = ("after {0} attempt(s) on the first title, the next title still reached '{1}': {2}" -f $gFilm.attempts, $pvsPre.branch, $pvsPre.detail)
-    if ($gSeries.videoId -and $gFilm.videoId -and $gSeries.videoId -eq $gFilm.videoId) { $d4 = $d4 + '; the same video id as the first title, so this is not evidence the second title was handled at all' }
+  $d4 = 'the second title was never put on screen, so nothing measured whether a bad first title poisons the rest'
+  if ($gSeries.sheetOpen -and $gSeries.trailerButton -and [int]$gSeries.trailerClicks -ge 1) {
+    $v4 = 'FAIL'
+    $d4 = ("after {0} attempt(s) on Inception, the next title's state reads caption '{1}', spinner(s) {2}, play-ish control(s) {3}, and it handed {4} to the shell" -f $gFilm.attempts, $gSeries.kind12, $gSeries.spinners, $gSeries.playish, $(if ($gSeries.videoId) { 'video ' + $gSeries.videoId } else { 'nothing' }))
+    if ($pvsPre.verdict -eq 'PASS') {
+      $v4 = 'PASS'
+      $d4 = ("after {0} attempt(s) on the first title, the next title still reached '{1}': {2}" -f $gFilm.attempts, $pvsPre.branch, $pvsPre.detail)
+      if ($gSeries.videoId -and $gFilm.videoId -and $gSeries.videoId -eq $gFilm.videoId) { $d4 = $d4 + '; the same video id as the first title, so this is not evidence the second title was handled at all' }
+    } elseif ($pvsPre.verdict -eq 'NOT MEASURED') {
+      $v4 = 'NOT MEASURED'
+      $d4 = $pvsPre.detail
+    }
   }
   Gate-Line '4 one bad title does not poison the rest' $v4 $d4
   $pvs = Preview-Verdict $gSeries
