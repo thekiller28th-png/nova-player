@@ -26,6 +26,11 @@
       this.item = { kind, id, name: o.name || item.name || '', subtitle: o.subtitle || '', epgId: o.epgId || item.epgId || '', series: o.series || '', seriesId: o.seriesId || item.seriesId || '', subs: o.subs || item.subs || [],
         transient: !!o.transient, source: o.source || '',
         tconst: o.tconst || item.tconst || '', year: o.year || item.year || item.released || 0,
+        /* What the meta line under the title is allowed to say: only fields the
+           caller actually carries, and nothing is filled in when they are
+           absent. */
+        released: o.released || item.released || '', genre: o.genre || item.genre || '',
+        duration: o.duration || item.duration || '',
         startAt: o.startAt || 0, endAt: o.endAt || 0, titleCard: o.titleCard || '', cardSeconds: o.cardSeconds || 0 };
       this.next = o.next || null;
       /* What is playing, in the two words anything outside this file acts on:
@@ -67,13 +72,23 @@
     render() {
       const it = this.item;
       const isLive = it.kind === 'live';
+      /* Year, runtime, genres, in that order, skipping what the item does not
+         carry. A title with none of the three gets no line at all rather than a
+         made-up one. */
+      const metaBits = [];
+      const metaYear = (String(it.released || it.year || '').match(/\d{4}/) || [''])[0];
+      if (metaYear) metaBits.push(metaYear);
+      if (it.duration) metaBits.push(String(it.duration));
+      const metaGenre = String(it.genre || '').split(/[,/|]/).map((g) => g.trim()).filter(Boolean).slice(0, 3).join(', ');
+      if (metaGenre) metaBits.push(metaGenre);
+      const meta = metaBits.join(' \u00b7 ');
       this.host().innerHTML = `
         <video id="pl-video" playsinline></video>
         <div class="pl-center"><div class="pl-spinner" id="pl-spin"></div><div class="pl-big" id="pl-big">${ICONS.play}</div></div>
         <div class="pl-sub" id="pl-sub"></div>
         <div class="pl-top">
           <button class="pl-btn stroke ctl icon ghost" id="pl-back" title="Back (Esc)"><span class="ct">${ICONS.back}</span></button>
-          <div class="pl-title"><b>${esc(it.name)}</b><span id="pl-sub2">${esc(it.subtitle || '')}</span></div>
+          <div class="pl-title"><b>${esc(it.name)}</b>${meta ? `<span class="pl-meta" id="pl-meta">${esc(meta)}</span>` : ''}<span id="pl-sub2">${esc(it.subtitle || '')}</span><span class="pl-runtime" id="pl-time">${isLive ? '' : '0:00 / 0:00'}</span></div>
         </div>
         <div class="pl-bottom">
           <div class="pl-progress" id="pl-progress" ${isLive ? 'style="display:none"' : ''}>
@@ -86,7 +101,6 @@
               <button class="pl-btn stroke ctl icon ghost" id="pl-mute" title="Mute (M)"><span class="ct">${ICONS.vol}</span></button>
               <input class="pl-vol-range" id="pl-volrange" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
             </div>
-            <span class="pl-time" id="pl-time">${isLive ? '' : '0:00 / 0:00'}</span>
             <span class="pl-live" id="pl-live" style="${isLive ? '' : 'display:none'}"><i></i>LIVE</span>
             <span class="spacer"></span>
             ${it.source === 'clip' && (window.TrailerOffer ? TrailerOffer.canOffer(it) : !!it.name) ? `<button class="pl-real" id="pl-real" title="Open the real trailer in your browser">Real trailer</button>` : ''}

@@ -328,14 +328,16 @@
       const info = await API.vodInfo(id).catch(() => null);
       if (info && info.ext) ext = info.ext;
       const prog = App.getProgress('movie:' + id);
-      Player.play({ item: Object.assign({}, m, { kind: 'movie' }), kind: 'movie', id, name: (info && info.name) || m.name, ext, art: m.art, subs: ((info && info.subs) || []).map(x => Object.assign({}, x, { url: /^https?:/i.test(x.url) ? x.url : (App.server || '') + x.url })), resume: prog && prog.dur && prog.pos < prog.dur - 30 ? prog.pos : 0 });
+      Player.play({ item: Object.assign({}, m, { kind: 'movie' }), kind: 'movie', id, name: (info && info.name) || m.name, ext, art: m.art, released: (info && info.released) || m.released || '', genre: (info && info.genre) || m.genre || '', duration: (info && info.duration) || m.duration || '', subs: ((info && info.subs) || []).map(x => Object.assign({}, x, { url: /^https?:/i.test(x.url) ? x.url : (App.server || '') + x.url })), resume: prog && prog.dur && prog.pos < prog.dur - 30 ? prog.pos : 0 });
       return;
     }
     if (kind === 'episode') {
       const sid = extra.seriesId;
       let ext = extra.ext || 'mp4', name = extra.name || 'Episode', next = null;
+      let epInfo = null;
       if (sid) {
         const info = await API.seriesInfo(sid).catch(() => null);
+        epInfo = info;
         if (info) {
           const flat = [];
           for (const s of info.seasons) for (const e of s.episodes) flat.push({ s: s.number, e });
@@ -349,7 +351,7 @@
         }
       }
       const prog = App.getProgress('episode:' + id);
-      Player.play({ kind: 'episode', id, name, ext, seriesId: sid || '', subtitle: extra.subtitle || '', series: extra.seriesName || '', next, art: extra.art, resume: prog && prog.dur && prog.pos < prog.dur - 30 ? prog.pos : 0 });
+      Player.play({ kind: 'episode', id, name, ext, seriesId: sid || '', subtitle: extra.subtitle || '', series: extra.seriesName || '', next, art: extra.art, released: (epInfo && epInfo.released) || '', genre: (epInfo && epInfo.genre) || '', resume: prog && prog.dur && prog.pos < prog.dur - 30 ? prog.pos : 0 });
       return;
     }
     if (kind === 'series') { Views.Detail.open('series', id); return; }

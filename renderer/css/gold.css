@@ -726,18 +726,31 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
 .v15 .pl-bottom{display:grid;grid-template-columns:392px 1fr;column-gap:76px;align-items:end;bottom:44px;padding:0 56px}
 .v15 .pl-progress{grid-column:2}
 .v15 .pl-controls{grid-column:2;margin-top:14px;height:48px;gap:26px}
-.v15 .pl-top .pl-title{position:fixed;left:56px;bottom:128px;max-width:392px;padding:0;background:none;
+/* Column 1 sits inside the band the bottom scrim darkens, and the scrim is a
+   sibling that paints after the top strip. Lifting the strip above it keeps the
+   title block at full ink instead of under a wash. */
+.v15 .pl-top{z-index:4}
+.v15 .pl-top .pl-title{position:fixed;left:56px;bottom:44px;max-width:392px;padding:0;background:none;
   border:0;border-radius:0;backdrop-filter:none;-webkit-app-region:no-drag;align-items:flex-start}
 .v15 .pl-top .pl-title b{font-size:40px;line-height:1.06}
-.v15 .pl-top .pl-title span{font-size:11px;margin-top:12px}
+/* Column 1 reads title, meta, running time, and its bottom edge lands with the
+   control row's. */
+.v15 .pl-top .pl-title #pl-sub2{font-size:11px;margin-top:12px}
+.v15 .pl-top .pl-title #pl-sub2:empty{display:none}
+.v15 .pl-top .pl-title .pl-meta{font-size:11px;line-height:1.5;margin-top:12px;letter-spacing:.20em;
+  text-transform:uppercase;color:rgba(255,246,233,.72);text-shadow:0 1px 8px rgba(4,3,2,.6)}
+.v15 .pl-top .pl-title #pl-time{font-size:28px;line-height:1.1;margin-top:10px;color:#FFF6E9;
+  letter-spacing:.01em;font-variant-numeric:tabular-nums;white-space:nowrap}
 .v15 .pl-controls .pl-btn.pri{width:44px;height:44px}
 .v15 .pl-controls .pl-btn.pri svg{width:23px;height:23px}
 @media (max-width:1279px){
   .v15 .pl-bottom{grid-template-columns:214px 1fr;column-gap:34px;bottom:20px;padding:0 24px}
   .v15 .pl-controls{margin-top:8px;height:28px;gap:14px}
-  .v15 .pl-top .pl-title{left:24px;bottom:76px;max-width:214px}
+  .v15 .pl-top .pl-title{left:24px;bottom:20px;max-width:214px}
   .v15 .pl-top .pl-title b{font-size:18px}
-  .v15 .pl-top .pl-title span{font-size:7.5px;margin-top:6px}
+  .v15 .pl-top .pl-title #pl-sub2{font-size:7.5px;margin-top:6px}
+  .v15 .pl-top .pl-title .pl-meta{font-size:7.5px;margin-top:6px;letter-spacing:.18em}
+  .v15 .pl-top .pl-title #pl-time{font-size:14px;margin-top:6px}
   .v15 .pl-controls .pl-btn.pri{width:28px;height:28px}
   .v15 .pl-controls .pl-btn.pri svg{width:14px;height:14px}
 }
