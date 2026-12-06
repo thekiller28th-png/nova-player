@@ -153,6 +153,22 @@ function Find-AppWindow {
 }
 
 function Get-WinRect {
+  # The app's own report is the primary source. window.json is written every beat
+  # by the driver from the window the app itself owns, and it stayed truthful -
+  # hwnd, bounds, visible, title - to the last beat of a run whose probe had
+  # given up on the handle. A rect the app reports cannot be 0x0, so GetWindowRect
+  # and any desktop enumeration are the fallback, not the other way round.
+  try {
+    $rawW = Get-Content (Join-Path $out 'window.json') -Raw -ErrorAction Stop
+    if ($rawW) {
+      $wo = $rawW | ConvertFrom-Json
+      $wb = $wo.bounds
+      if ($wb -and [int]$wb.width -gt 0 -and [int]$wb.height -gt 0) {
+        if ($wo.hwnd) { try { $script:hwnd = [IntPtr][int64]$wo.hwnd } catch { } }
+        return @{ L = [int]$wb.x; T = [int]$wb.y; W = [int]$wb.width; H = [int]$wb.height }
+      }
+    }
+  } catch { }
   $own = Get-AppHwnd
   if ($own -ne [IntPtr]::Zero) { $script:hwnd = $own }
   $r = New-Object Ui3+RECT
@@ -177,6 +193,25 @@ function Get-WinRect {
         if (-not $script:rectReacquired) { Say ("window: the handle answered 0x0, so the app's window was found again and now reads {0}x{1}" -f $w, $h); $script:rectReacquired = $true }
         return @{ L = $r2.Left; T = $r2.Top; W = $w; H = $h }
       }
+    }
+    # The app reports its own bounds every beat in window.json. When the handle
+    # stops answering, those numbers are still the app's own, and the gates that
+    # need a rectangle (a capture, a resize check) can go on with them instead of
+    # abandoning the rest of the run. What the handle says and what the app says
+    # are both printed, so the substitution is never silent.
+    if (-not $script:rectFromAppSaid) {
+      try {
+        $raw2 = Get-Content (Join-Path $out 'window.json') -Raw -ErrorAction Stop
+        if ($raw2) {
+          $wo = $raw2 | ConvertFrom-Json
+          $b2 = $wo.bounds
+          if ($b2 -and [int]$b2.width -gt 0 -and [int]$b2.height -gt 0) {
+            Say ("window: the handle answers 0x0; the app's own window.json reports {0}x{1} at {2},{3}, visible {4}, title '{5}', so the gates use that" -f [int]$b2.width, [int]$b2.height, [int]$b2.x, [int]$b2.y, $wo.visible, $wo.title)
+            $script:rectFromAppSaid = $true
+            return @{ L = [int]$b2.x; T = [int]$b2.y; W = [int]$b2.width; H = [int]$b2.height }
+          }
+        }
+      } catch { }
     }
     if (-not $script:rectDeadSaid) {
       Say 'window: no handle answers with a size, so anything measured on the window from here is not a measurement of the app'
@@ -1172,6 +1207,33 @@ function Shelf-Glide {
     Start-Sleep -Milliseconds 600
     $st = Get-State
     $nx = Px-Point $st.shelf.next
+    # What is actually under the arrow's own centre, asked of the page after the
+    # pointer is on it. The arrow is drawn at opacity 0 until its row is hovered,
+    # so a press that lands beside it looks exactly like a glide that never
+    # starts, and this gate must not report the second when it measured the first.
+    $hitJs = @'
+(() => {
+  const el = document.querySelector('#detail #more-row .shelf-arrow-next') || document.querySelector('.shelf-arrow-next');
+  if (!el) return { found: false };
+  const b = el.getBoundingClientRect();
+  const x = Math.round(b.left + b.width / 2), y = Math.round(b.top + b.height / 2);
+  const at = document.elementFromPoint(x, y);
+  const cs = getComputedStyle(el);
+  return { found: true, x: x, y: y, w: Math.round(b.width), h: Math.round(b.height),
+    opacity: cs.opacity, pointerEvents: cs.pointerEvents, visibility: cs.visibility, display: cs.display,
+    atTag: at ? at.tagName : '', atCls: at ? String(at.className || '').slice(0, 60) : '',
+    isArrow: !!(at && (at === el || (el.contains && el.contains(at)) || (at.closest && at.closest('.shelf-arrow-next') === el))) };
+})()
+'@
+    $hit = Act-Send @{ t = 'eval'; code = $hitJs }
+    $hv = $null
+    if ($hit -and $hit.ok) { $hv = $hit.value }
+    if (-not $hv -or -not $hv.found) { $r.detail = 'the page has no next arrow on the More like this row, so there is nothing to press'; return $r }
+    Say ("shelf arrow under the pointer: box {0}x{1} at {2},{3}; opacity {4}; pointer-events {5}; what the page says is at its centre: {6} '{7}'; that is the arrow: {8}" -f $hv.w, $hv.h, $hv.x, $hv.y, $hv.opacity, $hv.pointerEvents, $hv.atTag, $hv.atCls, $hv.isArrow)
+    if (-not $hv.isArrow) {
+      $r.detail = ('the press would not land on the arrow: the page says {0} ''{1}'' is at the arrow''s own centre, opacity {2}, pointer-events {3}, so a press there measures that element and not the glide' -f $hv.atTag, $hv.atCls, $hv.opacity, $hv.pointerEvents)
+      return $r
+    }
     $r.measured = $true
     $startFree = [int]$st.shelf.left
     $maxFree = [int]$st.shelf.max
@@ -1254,8 +1316,8 @@ function App-Log-Lines {
 # and which chain lines the app wrote for this press. Nothing here is inferred
 # from the panel's wording alone.
 function Picker-Probe([string]$title) {
-  $o = [ordered]@{ title = $title; opened = $false; clicked = $false; sheetTitle = ''; sawLooking = $false
-    lookingAt = $null; samples = @(); panel = ''; state = ''; item = $null; itemWhy = ''; chain = @() }
+  $o = [ordered]@{ title = $title; opened = $false; clicked = $false; listPressed = $false; player = ''; sheetTitle = ''; sawLooking = $false
+    lookingAt = $null; samples = @(); panel = ''; state = ''; item = $null; itemWhy = ''; chain = @(); chainList = @() }
   if (-not (Open-Detail $title)) { $o.panel = ('the sheet for ' + $title + ' did not open'); return $o }
   $o.opened = $true
   Start-Sleep -Milliseconds 500
@@ -1267,6 +1329,21 @@ function Picker-Probe([string]$title) {
   $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   Invoke-Click($tb.X, $tb.Y)
   $o.clicked = $true
+  # A successful resolve does not open the picker: it plays the trailer. The
+  # picker is the player's own list button, so that is what is pressed, and the
+  # first second is sampled from that press - the moment the panel is asked.
+  $tOpen = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  [void](Wait-Until { param($s) ($s.playerOpen -or $s.trailerPlayer.open -or $s.trailer.open) } 25 $tOpen)
+  Start-Sleep -Milliseconds 1200
+  $stP = Get-State
+  $o.player = ('player open {0}; trailer player {1}; modal {2}' -f $stP.playerOpen, $stP.trailerPlayer.open, $stP.trailer.open)
+  $lb = Px-Point $stP.rects.plList
+  if (-not $lb) { $o.panel = ('the player offers no list button on screen; its controls read: ' + ((@($stP.trailerPlayer.controls) | ForEach-Object { $_.text }) -join ' ')); return $o }
+  $o.listPressed = $true
+  $beforeList = @(App-Log-Lines)
+  $tList = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  Invoke-Click($lb.X, $lb.Y)
+  $t0 = $tList
   # The first second, every 100 ms. openPicker paints "Looking for trailers"
   # and then awaits the lookup, so a fresh attempt shows that text at least
   # once; a panel that was already holding an answer never does.
@@ -1302,6 +1379,7 @@ function Picker-Probe([string]$title) {
   else { $o.itemWhy = $(if ($idr -and $idr.error) { [string]$idr.error } else { 'the page gave no answer' }) }
   $after = @(App-Log-Lines)
   $o.chain = @($after | Select-Object -Skip $before.Count | Where-Object { $_ -match '^\[(trailer|imdb|beyazperde|dailymotion|archive)\]' })
+  $o.chainList = @($after | Select-Object -Skip $beforeList.Count | Where-Object { $_ -match '^\[(trailer|imdb|beyazperde|dailymotion|archive)\]' })
   return $o
 }
 
