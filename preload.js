@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('nova', {
   actor: (name) => ipcRenderer.invoke('tmdb:actor', name),
   info: () => ipcRenderer.invoke('app:info'),
   open: (u) => ipcRenderer.invoke('open:external', u),
+  streamProbe: (url) => ipcRenderer.invoke('stream:probe', url),
   quit: () => ipcRenderer.invoke('app:quit'),
   catalogOpen: (arg) => ipcRenderer.invoke('catalog:open', arg),
   catalogAll: (section) => ipcRenderer.invoke('catalog:all', { section }),

@@ -187,9 +187,20 @@
       /* A plain video element says only a number: 2 network, 3 decode,
          4 source not supported. The number decides the sentence, and only the
          first of them is worth a retry. */
-      video.addEventListener('error', () => {
+      video.addEventListener('error', async () => {
         if (this.recovering) return;
         const code = video.error && video.error.code;
+        /* A 4 says only "I could not use what came back". That covers a title
+           the panel no longer serves and a format this build cannot decode, and
+           the two need different sentences, so the address is asked for its
+           status once - on failure, never on the way in. */
+        if (Number(code) === 4 && this.url) {
+          let st = 0;
+          try { st = Number(await API.streamProbe(this.url)) || 0; } catch (e) { st = 0; }
+          if (!this.open) return;
+          if (st === 404 || st === 410) return this.failStream('gone', 'element error 4, HTTP ' + st);
+          if (st === 401 || st === 403) return this.failStream(window.StreamError.byStatus(st, ''), 'element error 4, HTTP ' + st);
+        }
         this.failStream(window.StreamError.fromElement(code), 'element error ' + (code || 0));
       });
 

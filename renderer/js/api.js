@@ -199,6 +199,8 @@
 
     // ---- streams
     streamUrl: (kind, id, ext) => nova.streamUrl(kind, id, ext),
+    /* The provider's own answer for a stream address, asked once on failure. */
+    streamProbe: (url) => nova.streamProbe(url),
     /* The key carries the date and the row's own id, so an attempt made
        without them cannot answer the attempt that has them: the second
        attempt is what turns a name-only miss into a name-and-year match. */

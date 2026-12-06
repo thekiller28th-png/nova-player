@@ -673,6 +673,17 @@ async function streamUrlFor(kind, id, ext) {
   return s.xtream.streamUrl(kind, id, ext);
 }
 ipcMain.handle('stream:url', async (_e, { kind, id, ext }) => streamUrlFor(kind, id, ext));
+/* What the provider answers for a stream address. The player asks once, only
+   after a failure it cannot explain by itself: a video element's error 4 covers
+   both a title the panel no longer has and a format this build cannot decode,
+   and the status is what separates them. */
+ipcMain.handle('stream:probe', async (_e, url) => {
+  if (!url) return 0;
+  try {
+    const r = await request(String(url), { method: 'GET', timeout: 8000, headers: { Range: 'bytes=0-0' } });
+    return Number(r && r.status) || 0;
+  } catch (e) { return 0; }
+});
 
 function srtToVtt(srt) {
   const body = srt.replace(/\r+/g, '').replace(/^\d+\s*$/gm, '').trim();

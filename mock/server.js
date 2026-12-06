@@ -60,13 +60,23 @@ const SERIES = SERIES_TITLES.map((name, i) => ({
 }));
 const SERIES_CATS = [{ category_id: '30', category_name: 'Crime drama', parent_id: 0 }];
 
+/* Matlock: the shape he hit - two seasons, and the container extension differs
+   per episode, which is what a real panel does. */
+SERIES.push({
+  num: SERIES.length + 1, name: 'Matlock', series_id: 320, cover: '/art/poster5.png',
+  plot: 'A defense attorney returns to practice at a prestigious law firm.',
+  cast: 'K. Bates, S. Haysbert', director: 'J. Lee', genre: 'Drama', releaseDate: '2024-09-22',
+  last_modified: String(now() - 86400), rating: '7.8', rating_5based: 4, backdrop_path: [],
+  youtube_trailer: '', episode_run_time: '45', category_id: '30'
+});
 function seriesInfo(id) {
   const s = SERIES.find(x => String(x.series_id) === String(id)) || SERIES[0];
   const episodes = {};
   for (let season = 1; season <= 2; season++) {
     episodes[String(season)] = [1, 2, 3].map(n => ({
       id: String(`${s.series_id}${season}${n}`), episode_num: n, title: `Episode ${n}`,
-      container_extension: 'mp4', custom_sid: '', added: String(now() - 86400 * 10),
+      container_extension: (String(s.series_id) === '320' && n === 2) ? 'm3u8' : 'mp4',
+      custom_sid: '', added: String(now() - 86400 * 10),
       season,
       info: { plot: `Season ${season}, episode ${n} of ${s.name}.`, duration: '00:48:00', rating: 7.5, movie_image: '' },
       direct_source: ''
@@ -239,6 +249,9 @@ const server = http.createServer((req, res) => {
   // HLS tree for live and movie (master + segments), all under the provider's usual paths
   if (p.startsWith('/live/' + USER + '/' + PASS + '/') || p.startsWith('/movie/' + USER + '/' + PASS + '/') || p.startsWith('/series/' + USER + '/' + PASS + '/')) {
     const name = p.split('/').pop();
+    /* One id the panel does not serve, so the "no longer available" sentence
+       has something to be measured against. */
+    if (/^999/.test(name)) { res.writeHead(404); return res.end(); }
     if (name.endsWith('.ts') && p.startsWith('/live/') && /^\d+\.ts$/.test(name)) {
       res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Cache-Control': 'no-store' });
       const ff = spawn('ffmpeg', ['-v', 'error', '-re', '-stream_loop', '-1', '-i', path.join(MEDIA, 'movie.mp4'), '-c', 'copy', '-f', 'mpegts', 'pipe:1']);
@@ -246,7 +259,12 @@ const server = http.createServer((req, res) => {
       req.on('close', () => ff.kill('SIGKILL'));
       return;
     }
-    if (name === 'master.m3u8' || /\.m3u8$/.test(name)) return serveFile(req, res, path.join(HLS, name.endsWith('.m3u8') && name !== 'master.m3u8' ? name : 'master.m3u8'));
+    if (/\.m3u8$/.test(name)) {
+      /* A named playlist wins so a test can ask for a specific one; anything
+         else - an episode's own .m3u8 name, say - is the mock's one master. */
+      const named = path.join(HLS, name);
+      return serveFile(req, res, fs.existsSync(named) ? named : path.join(HLS, 'master.m3u8'));
+    }
     if (name.endsWith('.ts')) return serveFile(req, res, path.join(HLS, name), 'video/mp2t');
     if (name.endsWith('.mp4') || name.endsWith('.mkv')) {
       /* a named file wins, so a test can ask for a specific shape (4:3, or a
