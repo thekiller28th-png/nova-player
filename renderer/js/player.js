@@ -487,7 +487,10 @@
       if (window.Billboard) { try { Billboard.pause(); } catch (e) {} }
       if (window.Trailer) { try { Trailer.stop(); } catch (e) {} }
       const key = (item.kind || 'movie') + ':' + item.id;
-      if (this.failed.has(key)) return;
+      /* A failed trailer is not a failed panel. Skipping the embed for this
+         title is right; returning here is what left the hover panel with
+         nothing at all after one refusal, instead of the clip below. */
+      const trailerOff = this.failed.has(key);
       /* The preview belongs in the hover panel's artwork area: the panel is
          what the eye is on, and a clip running in the card underneath it would
          be hidden behind the panel. Fall back to the card when no panel is up. */
@@ -502,7 +505,7 @@
          takes over, so the worst case is a clip rather than a panel waiting on
          a video that never arrives. A trailer that does start is never
          swapped out afterwards. */
-      const handle = await Trailer.previewInto(box, item, { maxSeconds: 20, trailerTimeout: 8000, onEnd: () => this.stop() });
+      const handle = trailerOff ? null : await Trailer.previewInto(box, item, { maxSeconds: 20, trailerTimeout: 8000, onEnd: () => this.stop() });
       if (this.pending !== key) { if (handle) Trailer.killHandle(handle); this.pending = null; return; }
       if (handle) {
         this.active = { key, handle, box, mode: 'trailer', tier: handle.tier || 'trailer' };

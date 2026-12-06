@@ -567,7 +567,8 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
 }
 
 
-/* ============================================================
+/* 
+====================================================
    Background, decided: rail haze. The warmth sits behind the poster row and
    nowhere else; the stops are tied to the page, so if the rail moves the
    gradient moves with it. These selectors must carry .v15: gold.css sets body
@@ -623,3 +624,10 @@ h1 .title-logo[data-tint="fg"]{filter:brightness(0) invert(1) sepia(.16) saturat
 @media (prefers-reduced-motion: reduce){
   .dd,.dd *{transition-duration:0ms !important;animation-duration:0ms !important}
 }
+=======
+/* ---------- trailer sheet: the escape hatch ---------- */
+/* When YouTube's embed is refused there is no trailer to play in the window,
+   and the sheet says so and offers the one thing that does work. It sits at
+   the end of the caption row, sized like the sheet's other secondary actions. */
+.trailer-modal .tm-cap{align-items:center}
+.trailer-modal .tm-browser{margin-left:auto;height:28px;padding:0 12px;font-size:9px;letter-spacing:.14em;text-transform:uppercase;flex:0 0 auto}

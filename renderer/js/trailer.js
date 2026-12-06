@@ -70,27 +70,19 @@
     /* Whether this machine can play the YouTube embed at all. Learned from the
        first attempt and remembered, so a machine where the embed is refused
        never shows a button that cannot work. null = not tried yet. */
-    /* What this machine learned about the embed, with a shelf life. A refusal
-       is remembered for six hours, not forever: one bad minute on a network
-       used to turn every trailer into a preview until the app was reinstalled,
-       which is the wrong trade for a flag we can simply try again. */
-    get embedOK() {
-      try {
-        const v = localStorage.getItem('ce.embed');
-        if (v === '1') return true;
-        if (v === '0') {
-          const at = Number(localStorage.getItem('ce.embedAt') || 0);
-          if (at && Date.now() - at < 6 * 60 * 60 * 1000) return false;
-          return null;
-        }
-        return null;
-      } catch (e) { return null; }
-    },
+    /* Whether to try the embed at all. YouTube answers 150 for one video whose
+       owner disabled embedding, and that is a fact about the video, not about
+       the machine. This used to be written to localStorage on the first failure
+       and read back for six hours, so a single bad title turned every trailer
+       in the app into the film's opening. Now it takes three failures in a row
+       to pause the embed, the pause is ten minutes, and it dies with the
+       process. */
+    _emb: { fail: 0, until: 0 },
+    get embedOK() { return this._emb.until > Date.now() ? false : null; },
     setEmbedOK(ok) {
-      try {
-        localStorage.setItem('ce.embed', ok ? '1' : '0');
-        localStorage.setItem('ce.embedAt', String(Date.now()));
-      } catch (e) {}
+      if (ok) { this._emb.fail = 0; this._emb.until = 0; return; }
+      this._emb.fail++;
+      if (this._emb.fail >= 3) this._emb.until = Date.now() + 10 * 60 * 1000;
     },
 
     busy() { return !!(this.current || this.modal); },
@@ -147,12 +139,20 @@
         return handle;
       }
       if (found) {
+        /* The key travels with the handle so a caller that ends up without a
+           playable trailer can still send him to it in his own browser. */
+        handle.trailerKey = found.key;
         const ok = await this._youtube(handle, found.key, { muted: o.muted !== false, controls: !!o.controls, onEnd: o.onEnd, onFail: o.onFail });
         if (ok) return handle;
         if (this.current !== handle) return null;
-        console.info('[trailer] youtube unavailable or refused, using the stream opening');
+        console.info('[trailer] youtube refused; the sheet offers the browser');
         teardown(handle.player ? { node: handle.node, player: handle.player, host: handle.host } : { node: handle.node, host: handle.host });
         handle.node = null; handle.player = null;
+        /* A trailer exists, this window just cannot play it. Hand the caller a
+           preview handle so the sheet can say what it is and offer the one
+           route that works, instead of falling through to "no trailer". */
+        handle.source = 'preview';
+        return handle;
       }
 
       // No confident trailer: no video at all. The caller keeps its still.
@@ -324,8 +324,12 @@
         /* The embed cannot play here. Use the film itself, a third of the way
            in, and say Preview rather than pretend it is a trailer. */
         if (kindEl) kindEl.textContent = 'Preview';
+        this._browserFallback(wrap, h.trailerKey);
         const ph = await this.stagePreview(stage, item);
         if (ph) { this.current = ph; this.modal.handle = ph; return; }
+        if (kindEl) kindEl.textContent = 'Preview';
+        stage.innerHTML = '<div class="tm-empty">This trailer cannot play inside the app.</div>';
+        return;
       }
       if (!h) {
         /* Nothing to stream as a trailer. Play the title itself, say it is a
@@ -338,6 +342,27 @@
         if (kindEl) kindEl.textContent = 'No trailer';
         stage.innerHTML = '<div class="tm-empty">No trailer for this title.</div>';
       }
+    },
+
+    /* YouTube's embedded player can be refused outright inside this app (error
+       150 on every video, including ones that play in the same user's Chrome),
+       and no player option fixes that: the origin, the user agent and the
+       cookies were all measured and none of them change the answer. The watch
+       page in his own browser does play it, so the modal offers that rather
+       than only pretending the film's opening is the trailer. */
+    _browserFallback(wrap, key) {
+      if (!key || !wrap || wrap.querySelector('[data-tm-browser]')) return;
+      const bar = wrap.querySelector('.tm-cap');
+      if (!bar) return;
+      const b = document.createElement('button');
+      b.className = 'tm-browser ctl ghost';
+      b.setAttribute('data-tm-browser', '');
+      b.innerHTML = '<span class="ct"><span class="lbl">Open trailer in browser</span></span>';
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        try { API.open('https://www.youtube.com/watch?v=' + encodeURIComponent(key)); } catch (_) {}
+      });
+      bar.appendChild(b);
     },
 
     /* A mid-film moment in the modal, using the same attach/seek path the card
