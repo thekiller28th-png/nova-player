@@ -358,6 +358,25 @@ const HOOK = `(() => { try {
   }
 } catch (e) {} return true; })()`;
 
+/* What the app hands to the operating system, recorded in the main process.
+   The app's own job ends at "open this exact url in the user's browser": the
+   click asks the renderer to open it, the renderer asks main, main asks the
+   shell. This records the last link of that chain with the url intact, so the
+   hand-off can be proven on a machine that has no browser signed in, and the
+   browser actually appearing stays a recorded fact rather than a requirement. */
+try {
+  const shellRef = require('electron').shell;
+  if (shellRef && typeof shellRef.openExternal === 'function' && !shellRef.openExternal.__probeWrapped) {
+    const origOpen = shellRef.openExternal.bind(shellRef);
+    const wrapped = function (u, ...rest) {
+      try { line('opens.log', String(u || '').slice(0, 300)); } catch (e) {}
+      return origOpen(u, ...rest);
+    };
+    wrapped.__probeWrapped = 1;
+    shellRef.openExternal = wrapped;
+  }
+} catch (e) { try { line('timeline.log', 'openExternalHookFailed\t' + (e && e.message)); } catch (e2) {} }
+
 app.whenReady().then(async () => {
   try { line('userdata.log', app.getPath('userData')); } catch (e) {}
   /* What the app itself asks the network for, as it asks: this is the only

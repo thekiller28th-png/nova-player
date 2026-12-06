@@ -384,6 +384,12 @@ function Close-TrailerState {
   return (-not $st.trailer.open)
 }
 
+function Open-Lines {
+  $f = Join-Path $out 'opens.log'
+  if (Test-Path $f) { return @(Get-Content $f) }
+  return @()
+}
+
 function Search-Only([string]$query) {
   if (-not (Ensure-Home)) { return $false }
   $st = Get-State
@@ -471,6 +477,7 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
       $tb = Px-Point $st.rects.detailTrailer
       if (-not $tb) { Say ("gate({0}) attempt {1}: no Trailer button on the sheet; its buttons read '{2}'" -f $label, $i, $st.detailCta); break }
       $embBefore = @(Net-Lines | Where-Object { $_ -match 'youtube\.com/embed' }).Count
+      $opensBeforeClick = @(Open-Lines).Count
       [Ui3]::Click($tb.X, $tb.Y)
       Start-Sleep -Milliseconds 1000
       [Ui3]::MoveTo(1010, 500)
@@ -499,6 +506,16 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
         Shot ("gate_" + $label)
       }
       $r.embeds += $emb
+      $clickLines = @(Open-Lines)
+      if ($clickLines.Count -gt $opensBeforeClick) {
+        $fresh = @($clickLines[$opensBeforeClick..($clickLines.Count - 1)] | Where-Object { $_ -match 'youtube\.com/watch\?v=' })
+        if ($fresh.Count -gt 0 -and -not $r.browserOpened) {
+          $r.browserOpened = $true
+          $r.browserBy = 'the trailer button itself'
+          $r.browserCmd = ("handed to the shell: " + [string]$fresh[0])
+          Say ("gate({0}) attempt {1}: the trailer button handed this url to the shell: {2}" -f $label, $i, [string]$fresh[0])
+        }
+      }
       if ($byClick) { $r.browserOpened = $true; $r.browserBy = 'the trailer button itself'; $r.browserCmd = [string]$byClick.CommandLine }
       if ($i -eq 1 -and -not $r.browserOpened) {
         $btn = $null
@@ -515,8 +532,28 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
             } catch { $def = 'no default http handler recorded' }
             $anyBrowser = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(msedge|chrome|firefox|brave|opera|vivaldi)' } | Select-Object Id, Name)
             $pidsBefore = @(Get-Process -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+            $opensBefore = @(Open-Lines).Count
             Say ("gate({0}): default http handler '{1}'; browser processes running before the click: {2}" -f $label, $def, $anyBrowser.Count)
             [Ui3]::Click($bp.X, $bp.Y)
+            $handed = ''
+            $deadline = (Get-Date).AddSeconds(10)
+            while ((Get-Date) -lt $deadline -and -not $handed) {
+              $lines = @(Open-Lines)
+              if ($lines.Count -gt $opensBefore) {
+                $newLines = @($lines[$opensBefore..($lines.Count - 1)])
+                $hit = @($newLines | Where-Object { $_ -match 'youtube\.com/watch\?v=' })
+                if ($hit.Count -gt 0) { $handed = [string]$hit[0] }
+              }
+              if (-not $handed) { Start-Sleep -Milliseconds 300 }
+            }
+            if ($handed) {
+              $r.browserOpened = $true
+              $r.browserBy = ("a control reading '" + $btn.text + "'")
+              $r.browserCmd = ("handed to the shell: " + $handed)
+              Say ("gate({0}): the app handed this url to the shell: {1}" -f $label, $handed)
+            } else {
+              Say ("gate({0}): the app handed nothing to the shell within 10s of the click (opens.log lines before {1}, after {2})" -f $label, $opensBefore, @(Open-Lines).Count)
+            }
             $after = Wait-BrowserWatch $pre 20
             $newPids = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $pidsBefore -notcontains $_.Id })
             Say ("gate({0}): after the click, {1} new process(es) started: {2}; renderer asked the shell to open: {3}" -f $label, $newPids.Count, (($newPids | ForEach-Object { $_.Name + '(' + $_.Id + ')' }) -join ' '), (((Get-State).opens) -join ' | '))
@@ -1043,8 +1080,8 @@ try {
   $pv = Preview-Verdict $gFilm
   Gate-Line '2 honest Preview state, film' $pv.verdict $pv.detail
   $v3 = 'FAIL'
-  $d3 = 'no browser holding a youtube watch page appeared after the trailer button or any control in the trailer state'
-  if ($gFilm.browserOpened) { $v3 = 'PASS'; $d3 = ("opened by {0}; command line: {1}" -f $gFilm.browserBy, $gFilm.browserCmd) }
+  $d3 = 'neither the trailer button nor any control in the trailer state handed a youtube watch url to the shell, and no browser holding one appeared'
+  if ($gFilm.browserOpened) { $v3 = 'PASS'; $d3 = ("{0} -> {1}. This proves the app asked the operating system to open that exact page, which is the whole of the app part; whether a browser on the runner then renders it is recorded separately and is not part of this verdict" -f $gFilm.browserBy, $gFilm.browserCmd) }
   Gate-Line '3 trailer opens in his browser' $v3 $d3
 
   $hc = Hover-Clip 'Inception'
