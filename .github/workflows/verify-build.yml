@@ -302,6 +302,19 @@ jobs:
       # The build reaches us through a DRAFT release, never a published one and
       # never an artifact. Drafts are invisible to everyone without write access,
       # so the key-bearing installer stays inside our own house.
+      # The build reaches us through a DRAFT release, never a published one and
+      # never an artifact. Drafts are invisible to everyone without write access,
+      # so the key-bearing installer stays inside our own house.
+      #
+      # The release is created on an EXISTING tag, never with --target. GitHub
+      # refuses a release whose target_commitish is not the tip of a branch when
+      # the compare range touches a workflow file, and the token an Actions job
+      # gets cannot hold the workflows scope that would allow it: run 47634134891
+      # passed every gate and then died here with "HTTP 403: Resource not
+      # accessible by integration". So the plain version tag is made first, at
+      # the exact commit this run built, and the release is created on it with
+      # --verify-tag. If a tag of that name already points somewhere else this
+      # refuses rather than moving it.
       - name: Attach the gated build to a draft release
         if: success()
         shell: pwsh
@@ -319,6 +332,7 @@ jobs:
           $gated = ''
           try { $gated = (git -C app rev-parse HEAD).Trim() } catch { $gated = '' }
           Write-Output "gate tag $tag; release tag $relTag; gated commit $gated"
+          if ([string]::IsNullOrWhiteSpace($gated)) { throw 'the commit this run gated could not be read, so the release tag cannot be pinned to the build that passed' }
           # An overridden run says so in the draft's own notes, so the artifact of
           # record carries the reason and the gates that failed.
           $notes = 'Windows build, unsigned. SmartScreen will ask: click More info, then Run anyway. Where a trailer cannot be played, the app shows a silent preview instead.'
@@ -334,6 +348,21 @@ jobs:
           if (-not $setup) { throw 'the gate passed but there is no Setup to attach' }
           if (-not $portable) { throw 'the gate passed but there is no Portable to attach' }
           $h = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          $existing = $null
+          try { $existing = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/ref/tags/$relTag" -Headers $h } catch { $existing = $null }
+          if ($existing) {
+            $at = [string]$existing.object.sha
+            if ($at -ne $gated) { throw "the tag $relTag already points at $at and this run gated $gated; refusing to attach a build to a tag that belongs to another commit" }
+            Write-Output "tag $relTag already points at the gated commit"
+          } else {
+            $body = @{ ref = "refs/tags/$relTag"; sha = $gated } | ConvertTo-Json -Compress
+            try {
+              Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/$repo/git/refs" -Headers $h -Body $body -ContentType 'application/json' | Out-Null
+              Write-Output "created tag $relTag at $gated"
+            } catch {
+              throw ("the tag $relTag could not be created at $gated, and a release is never created with --target: " + $_.Exception.Message)
+            }
+          }
           $rels = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=100" -Headers $h
           $rel = $rels | Where-Object { $_.tag_name -eq $relTag } | Select-Object -First 1
           if ($rel) {
@@ -342,21 +371,16 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "the upload to the draft release $relTag failed" }
             Write-Output "attached to the existing draft $relTag"
           } else {
-            # The release tag is created at the commit this run gated, never at
-            # whatever the default branch happens to hold when the attach runs.
-            $target = @()
-            if ($gated) { $target = @('--target', $gated) }
-            & gh release create $relTag $setup.FullName $portable.FullName --repo $repo --draft @target --title "Cinema $relTag" --notes $notes
+            & gh release create $relTag $setup.FullName $portable.FullName --repo $repo --draft --verify-tag --title "Cinema $relTag" --notes $notes
             if ($LASTEXITCODE -ne 0) { throw "the draft release $relTag was not created" }
-            Write-Output "created the draft $relTag at $gated"
+            Write-Output "created the draft $relTag on the tag at $gated"
           }
           $rels2 = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=100" -Headers $h
           $rel2 = $rels2 | Where-Object { $_.tag_name -eq $relTag } | Select-Object -First 1
-          if (-not $rel2) { throw "the release $tag cannot be found after attaching, which should be impossible" }
+          if (-not $rel2) { throw "the release $relTag cannot be found after attaching, which should be impossible" }
           if (-not $rel2.draft) { throw "the release $relTag is not a draft after attaching; refusing to go on" }
           $names = @($rel2.assets | ForEach-Object { $_.name })
           if ($names -notcontains $setup.Name) { throw "the Setup is not on the draft release after attaching" }
           if ($names -notcontains $portable.Name) { throw "the Portable is not on the draft release after attaching" }
           "draft release $relTag holds: $($names -join ', '); page $($rel2.html_url); drafts are visible only to people with write access" | Out-File -Append -Encoding utf8 (Join-Path $env:GITHUB_WORKSPACE 'out3\results.txt')
           Write-Output "draft release: $($rel2.html_url) holding $($names -join ', ')"
-
