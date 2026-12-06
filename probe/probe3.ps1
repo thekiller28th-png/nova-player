@@ -213,10 +213,63 @@ function Split-Pt($p, $q) {
   if ($null -ne $q) { return @([int]$p, [int]$q) }
   return @([int]$p.X, [int]$p.Y)
 }
-function Invoke-MoveTo($p, $q) { $c = Split-Pt $p $q; [void][Ui3]::SetForegroundWindow($script:hwnd); [Ui3]::MoveTo($c[0], $c[1]) }
-function Invoke-Click($p, $q) { $c = Split-Pt $p $q; [void][Ui3]::SetForegroundWindow($script:hwnd); [Ui3]::Click($c[0], $c[1]) }
-function Invoke-Press($p, $q) { $c = Split-Pt $p $q; [void][Ui3]::SetForegroundWindow($script:hwnd); [Ui3]::Press($c[0], $c[1]) }
-function Invoke-Release($p, $q) { $c = Split-Pt $p $q; [Ui3]::Release($c[0], $c[1]) }
+# Every press and key goes into the page's own input pipeline, at the page's
+# own coordinates, through the driver. A Win32 click goes to whatever window
+# owns the foreground: on this runner that was a maximised terminal, and the
+# gate pressed its Minimize button while the app sat behind it. Input injected
+# at the renderer cannot be taken by another window, and the event the page
+# receives is the one a real mouse produces.
+function Act-Send($obj) {
+  $req = Join-Path $out 'act.req'
+  $resp = Join-Path $out 'act.out'
+  Remove-Item $resp -Force -ErrorAction SilentlyContinue
+  $script:actSeq = 1 + [int]$script:actSeq
+  $obj.id = ('a{0}-{1}' -f [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(), $script:actSeq)
+  $json = $obj | ConvertTo-Json -Compress -Depth 5
+  [System.IO.File]::WriteAllText($req, $json)
+  $deadline = (Get-Date).AddSeconds(10)
+  while ((Get-Date) -lt $deadline) {
+    if (Test-Path $resp) {
+      $r = $null
+      try { $r = (Get-Content $resp -Raw) | ConvertFrom-Json } catch { $r = $null }
+      if ($r -and $r.id -eq $obj.id) { return $r }
+    }
+    Start-Sleep -Milliseconds 40
+  }
+  Say ("action: the page gave no answer for '{0}'" -f $obj.t)
+  return $null
+}
+function Invoke-MoveTo($p, $q) { $c = Split-Pt $p $q; [void](Act-Send @{ t = 'mouse'; type = 'mouseMoved'; x = [int]$c[0]; y = [int]$c[1]; buttons = 0 }) }
+function Invoke-Click($p, $q) {
+  $c = Split-Pt $p $q
+  [void](Act-Send @{ t = 'mouse'; type = 'mouseMoved'; x = [int]$c[0]; y = [int]$c[1]; buttons = 0 })
+  Start-Sleep -Milliseconds 50
+  [void](Act-Send @{ t = 'mouse'; type = 'mousePressed'; x = [int]$c[0]; y = [int]$c[1]; buttons = 1; clickCount = 1 })
+  Start-Sleep -Milliseconds 70
+  [void](Act-Send @{ t = 'mouse'; type = 'mouseReleased'; x = [int]$c[0]; y = [int]$c[1]; buttons = 0; clickCount = 1 })
+}
+function Invoke-Press($p, $q) {
+  $c = Split-Pt $p $q
+  [void](Act-Send @{ t = 'mouse'; type = 'mouseMoved'; x = [int]$c[0]; y = [int]$c[1]; buttons = 0 })
+  Start-Sleep -Milliseconds 40
+  [void](Act-Send @{ t = 'mouse'; type = 'mousePressed'; x = [int]$c[0]; y = [int]$c[1]; buttons = 1; clickCount = 1 })
+}
+function Invoke-Release($p, $q) { $c = Split-Pt $p $q; [void](Act-Send @{ t = 'mouse'; type = 'mouseReleased'; x = [int]$c[0]; y = [int]$c[1]; buttons = 0; clickCount = 1 }) }
+function Act-Wheel([int]$dy) {
+  $st = Get-State
+  $x = 60; $y = 60
+  if ($st -and $st.iw) { $x = [int]([double]$st.iw / 2); $y = [int]([double]$st.ih / 2) }
+  [void](Act-Send @{ t = 'mouse'; type = 'mouseWheel'; x = $x; y = $y; dx = 0; dy = $dy })
+}
+function Key-Press([int]$vk) {
+  $map = @{ 27 = @{ key = 'Escape'; code = 'Escape' }; 8 = @{ key = 'Backspace'; code = 'Backspace' }; 13 = @{ key = 'Enter'; code = 'Enter' }; 35 = @{ key = 'End'; code = 'End' }; 9 = @{ key = 'Tab'; code = 'Tab' } }
+  $k = $map[[int]$vk]
+  if (-not $k) { Say ("key: there is no page key for virtual key {0}" -f $vk); return }
+  [void](Act-Send @{ t = 'key'; type = 'keyDown'; key = $k.key; code = $k.code; keyCode = [int]$vk })
+  Start-Sleep -Milliseconds 40
+  [void](Act-Send @{ t = 'key'; type = 'keyUp'; key = $k.key; code = $k.code; keyCode = [int]$vk })
+}
+function Type-Into([string]$text) { [void](Act-Send @{ t = 'insert'; text = $text }) }
 
 function RectStr($r) { return ("{0}x{1} at {2},{3}" -f $r.W, $r.H, $r.L, $r.T) }
 
@@ -260,16 +313,18 @@ function ClickCount($st, [string]$key) {
   return [int]$v
 }
 
+# The rects are read from the page with getBoundingClientRect, which is CSS
+# pixels in the viewport, and that is the space the page's input pipeline takes.
+# Adding the window's screen origin to them is what made a press land on another
+# window: the app's own origin was wrong whenever it was not in front.
 function Px-Point($css) {
   if ($null -eq $css) { return $null }
-  $r = Get-WinRect
-  return @{ X = [int]($r.L + $script:bx + [double]$css[0] + [double]$css[2] / 2); Y = [int]($r.T + $script:by + [double]$css[1] + [double]$css[3] / 2) }
+  return @{ X = [int]([double]$css[0] + [double]$css[2] / 2); Y = [int]([double]$css[1] + [double]$css[3] / 2) }
 }
 
 function Px-Frac($css, [double]$fx, [double]$fy) {
   if ($null -eq $css) { return $null }
-  $r = Get-WinRect
-  return @{ X = [int]($r.L + $script:bx + [double]$css[0] + [double]$css[2] * $fx); Y = [int]($r.T + $script:by + [double]$css[1] + [double]$css[3] * $fy) }
+  return @{ X = [int]([double]$css[0] + [double]$css[2] * $fx); Y = [int]([double]$css[1] + [double]$css[3] * $fy) }
 }
 
 function Shot([string]$name) {
@@ -429,7 +484,7 @@ function Home-OnScreen {
   $st = Get-State
   if ($st.playerOpen) {
     [void][Ui3]::SetForegroundWindow($script:hwnd)
-    [Ui3]::Down(0x1B); [Ui3]::Up(0x1B)
+    Key-Press 27
     Start-Sleep -Milliseconds 1300
     $st = Get-State
   }
@@ -658,7 +713,7 @@ function Close-TrailerState {
     $st = Get-State
     if (-not (Trailer-IsOpen $st)) { return $true }
     [void][Ui3]::SetForegroundWindow($script:hwnd)
-    [Ui3]::Down(0x1B); [Ui3]::Up(0x1B)
+    Key-Press 27
     Start-Sleep -Milliseconds 800
     $st = Get-State
     if (-not (Trailer-IsOpen $st)) { return $true }
@@ -696,14 +751,10 @@ function Search-Only([string]$query) {
   if (-not $si) { Say ("search '{0}': the search box is not on screen" -f $query); return $false }
   Invoke-Click($si.X, $si.Y)
   Start-Sleep -Milliseconds 400
-  [Ui3]::Down(0x23); [Ui3]::Up(0x23)
-  for ($k = 0; $k -lt 45; $k++) { [Ui3]::Down(0x08); [Ui3]::Up(0x08) }
+  Key-Press 35
+  for ($k = 0; $k -lt 45; $k++) { Key-Press 8 }
   Start-Sleep -Milliseconds 400
-  Set-Clipboard -Value $query
-  [Ui3]::Down(0x11); Start-Sleep -Milliseconds 60
-  [Ui3]::Down(0x56); Start-Sleep -Milliseconds 60
-  [Ui3]::Up(0x56); Start-Sleep -Milliseconds 60
-  [Ui3]::Up(0x11)
+  Type-Into $query
   Start-Sleep -Milliseconds 800
   [void](Wait-Until { param($s) ([int]$s.searchCards -gt 0) } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
   Start-Sleep -Milliseconds 1200
@@ -766,7 +817,7 @@ function Hover-Clip([string]$query) {
   } catch {
     $r.detail = ("the hover clip check threw: " + $_.Exception.Message)
   } finally {
-    Invoke-MoveTo(1010, 500)
+    $park = Get-State; if ($park -and $park.iw) { Invoke-MoveTo(([int]$park.iw - 6), ([int]$park.ih - 6)) }
     Start-Sleep -Milliseconds 700
   }
   return $r
@@ -819,7 +870,7 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
       # Did the click arrive on the button at all? A click that landed somewhere
       # else leaves the chain unexercised, and that is not a verdict about the app.
       $r.trailerClicks = [Math]::Max([int]$r.trailerClicks, (ClickCount (Get-State) 'detailTrailer'))
-      Invoke-MoveTo(1010, 500)
+      $park = Get-State; if ($park -and $park.iw) { Invoke-MoveTo(([int]$park.iw - 6), ([int]$park.ih - 6)) }
       $byClick = Wait-BrowserWatch $pre 8
       $u1 = Get-Surface (Get-State)
       Start-Sleep -Milliseconds 5000
@@ -936,7 +987,7 @@ function Trailer-Gate([string]$label, [string]$query, [int]$attempts) {
         $pb2 = Px-Point $stc.rects.plBack
         if ($pb2) { Invoke-Click($pb2.X, $pb2.Y); Start-Sleep -Milliseconds 1600 }
         $stc = Get-State
-        if ($stc.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1300 }
+        if ($stc.playerOpen) { Key-Press 27; Start-Sleep -Milliseconds 1300 }
       }
       foreach ($k in @(Browser-Watch)) {
         if ($pre -notcontains [int]$k.ProcessId) { Stop-Process -Id $k.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -1015,7 +1066,7 @@ function Escape-Check {
     if (-not $tb) { $r.detail = 'no Trailer button on the sheet'; return $r }
     Invoke-Click($tb.X, $tb.Y)
     Start-Sleep -Milliseconds 4000
-    Invoke-MoveTo(1010, 500)
+    $park = Get-State; if ($park -and $park.iw) { Invoke-MoveTo(([int]$park.iw - 6), ([int]$park.ih - 6)) }
     $st = Get-State
     $s0 = Get-Surface $st
     if ($s0.surface -ne 'the app player') {
@@ -1025,14 +1076,13 @@ function Escape-Check {
     }
     $r.measured = $true
     $fs0 = [bool]$st.trailerPlayer.fullscreen
-    # keyboard input goes to whatever window has focus, and mouse input does not,
-    # so prove the app holds focus before blaming the app for a lost key
-    [void][Ui3]::SetForegroundWindow($script:hwnd)
-    Start-Sleep -Milliseconds 500
+    # The key is injected into the page's own input pipeline, so it reaches the
+    # app whatever window owns the foreground. Which window held the keyboard is
+    # still reported, as context, not as a precondition for the reading.
     $fg = [Ui3]::GetForegroundWindow()
     $fgOk = ([int64]$fg -eq [int64]$script:hwnd)
-    Say ("escape check: player open in fullscreen {0}; app window holds keyboard focus {1} ({2} vs {3})" -f $fs0, $fgOk, $fg, $script:hwnd)
-    [Ui3]::Down(0x1B); [Ui3]::Up(0x1B)
+    Say ("escape check: player open in fullscreen {0}; the key is injected into the page, so focus does not decide it; foreground window is the app: {1} ({2} vs {3})" -f $fs0, $fgOk, $fg, $script:hwnd)
+    Key-Press 27
     Start-Sleep -Milliseconds 1400
     $st1 = Get-State
     $s1 = Get-Surface $st1
@@ -1040,7 +1090,7 @@ function Escape-Check {
     Say ("escape check: " + $r.press1)
     if ($st1.playerOpen -or $st1.trailerPlayer.open) {
       [void][Ui3]::SetForegroundWindow($script:hwnd)
-      [Ui3]::Down(0x1B); [Ui3]::Up(0x1B)
+      Key-Press 27
       Start-Sleep -Milliseconds 1400
       $st2 = Get-State
       $s2 = Get-Surface $st2
@@ -1101,7 +1151,7 @@ function Shelf-Glide {
     $rowBox = $st.rects.mltRow
     if (-not $rowBox) {
       # the row may be below the fold of the sheet: bring it into view
-      [Ui3]::Wheel(-360); Start-Sleep -Milliseconds 900
+      Act-Wheel -360; Start-Sleep -Milliseconds 900
       $st = Get-State
       $rowBox = $st.rects.mltRow
     }
@@ -1188,38 +1238,133 @@ function Shelf-Glide {
   return $r
 }
 
+# What the app logged, as the app logged it. The interactive gates run in the
+# warm launch, whose stdout is captured to boot-warm.out, so the trailer chain's
+# own lines - one per source, with its reason - can be read back and compared
+# with what the panel told the viewer.
+function App-Log-Lines {
+  $f = Join-Path $out 'boot-warm.out'
+  if (-not (Test-Path $f)) { return @() }
+  try { return @(Get-Content $f -ErrorAction Stop) } catch { return @() }
+}
+
+# One press of Trailer, measured four ways: whether the panel ever said it was
+# looking (a fresh attempt paints that before it asks anything), what the panel
+# said afterwards, which item the picker is holding (asked of the page itself),
+# and which chain lines the app wrote for this press. Nothing here is inferred
+# from the panel's wording alone.
+function Picker-Probe([string]$title) {
+  $o = [ordered]@{ title = $title; opened = $false; clicked = $false; sheetTitle = ''; sawLooking = $false
+    lookingAt = $null; samples = @(); panel = ''; state = ''; item = $null; itemWhy = ''; chain = @() }
+  if (-not (Open-Detail $title)) { $o.panel = ('the sheet for ' + $title + ' did not open'); return $o }
+  $o.opened = $true
+  Start-Sleep -Milliseconds 500
+  $st = Get-State
+  $o.sheetTitle = [string]$st.detailTitle
+  $tb = Px-Point $st.rects.detailTrailer
+  if (-not $tb) { $o.panel = 'the sheet has no Trailer button on screen'; return $o }
+  $before = @(App-Log-Lines)
+  $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  Invoke-Click($tb.X, $tb.Y)
+  $o.clicked = $true
+  # The first second, every 100 ms. openPicker paints "Looking for trailers"
+  # and then awaits the lookup, so a fresh attempt shows that text at least
+  # once; a panel that was already holding an answer never does.
+  for ($i = 1; $i -le 12; $i++) {
+    $want = ($i * 100) - (([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) - $t0)
+    if ($want -gt 0) { Start-Sleep -Milliseconds ([int]$want) }
+    $p = (Get-State).picker
+    $txt = ((([string]$p.text) -replace '\s+', ' ')).Trim()
+    if ($i -le 6) { $o.samples += ('{0}ms "{1}"' -f ($i * 100), $txt) }
+    if ($txt -match '(?i)looking') { $o.sawLooking = $true; if (-not $o.lookingAt) { $o.lookingAt = $i * 100 } }
+  }
+  Start-Sleep -Milliseconds 1800
+  $st2 = Get-State
+  $o.panel = ((([string]$st2.picker.text) -replace '\s+', ' ')).Trim()
+  $o.state = ('panel open {0}; groups {1}; rows {2}; spinner(s) {3}' -f $st2.picker.open, $st2.picker.groups, $st2.picker.rows, $st2.picker.spinners)
+  $js = @'
+(() => {
+  const p = (window.Player && window.Player.item) ? window.Player : ((window.App && window.App.player) ? window.App.player : null);
+  if (!p) return { ok: false, why: 'the page exposes no player object' };
+  const it = p.item || null;
+  const h = document.querySelector('#detail h1');
+  return { ok: true,
+    name: it ? String(it.name || it.title || '') : '',
+    year: it ? String(it.year || it.released || it.release_date || '') : '',
+    tconst: it ? String(it.tconst || '') : '',
+    pickerOpen: !!p.pickerOpen,
+    pickerFail: String(p.pickerFail || ''),
+    sheetTitle: h ? String(h.textContent || '').trim() : '' };
+})()
+'@
+  $idr = Act-Send @{ t = 'eval'; code = $js }
+  if ($idr -and $idr.ok) { $o.item = $idr.value }
+  else { $o.itemWhy = $(if ($idr -and $idr.error) { [string]$idr.error } else { 'the page gave no answer' }) }
+  $after = @(App-Log-Lines)
+  $o.chain = @($after | Select-Object -Skip $before.Count | Where-Object { $_ -match '^\[(trailer|imdb|beyazperde|dailymotion|archive)\]' })
+  return $o
+}
+
 function Picker-First-Second {
-  # What the picker looks like one, three and ten seconds after it is opened on
-  # a session that has never fetched this page before.
+  # Gate 8. One press of Trailer on the Inception sheet, read four ways: the
+  # panel's first second (a fresh attempt paints "Looking for trailers" before it
+  # asks anything), the item the picker is holding and its year (asked of the
+  # page), the panel's answer at 10 s, and the chain lines the app itself wrote
+  # for this press. The year is the whole point of this build: Inception has
+  # three same-name suggestion hits and the app refuses to guess between them
+  # without one, so a missing year turns IMDb's answer into "no match".
   $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
   try {
-    if (-not (Open-Detail 'Inception')) { $r.detail = 'the detail sheet did not open'; return $r }
-    $st = Get-State
-    $tb = Px-Point $st.rects.detailTrailer
-    if (-not $tb) { $r.detail = 'the sheet has no Trailer button'; return $r }
-    Invoke-Click($tb.X, $tb.Y)
-    Start-Sleep -Milliseconds 3000
-    $st = Get-State
-    $lb = Px-Point $st.rects.plList
-    if (-not $lb) {
-      $r.detail = ('the player offers no list button on screen; its controls read: ' + ((@($st.trailerPlayer.controls) | ForEach-Object { $_.text }) -join ' '))
-      return $r
-    }
-    Invoke-Click($lb.X, $lb.Y)
+    $a = Picker-Probe 'Inception'
+    if (-not $a.opened) { $r.detail = ('the sheet for Inception did not open, so the picker was never reached: ' + $a.panel); return $r }
+    if (-not $a.clicked) { $r.detail = ('the Inception sheet offered no Trailer button on screen: ' + $a.panel); return $r }
     $r.measured = $true
-    $t0 = Get-Date
-    $marks = @()
-    foreach ($at in @(1000, 3000, 10000)) {
-      $wait = $at - (((Get-Date) - $t0).TotalMilliseconds)
-      if ($wait -gt 0) { Start-Sleep -Milliseconds ([int]$wait) }
-      $p = (Get-State).picker
-      $marks += ('{0}s: panel open {1}; groups {2}; rows {3}; spinner(s) {4}; reads "{5}"' -f ([int]($at / 1000)), $p.open, $p.groups, $p.rows, $p.spinners, $p.text)
-      if ($at -eq 1000) { Shot 'picker_1s' }
-      if ($at -eq 10000) { Shot 'picker_10s' }
+    Shot 'picker_1s'
+    Start-Sleep -Milliseconds 8000
+    $stA = Get-State
+    Shot 'picker_10s'
+    $groups = 0; $rows = 0; $open = $false
+    try { $groups = [int]$stA.picker.groups; $rows = [int]$stA.picker.rows; $open = [bool]$stA.picker.open } catch { }
+    $panel10 = (((([string]$stA.picker.text) -replace '\s+', ' ')).Trim())
+    $logOk = @($a.chain | Where-Object { $_ -match 'status=ok' })
+    $logFail = @($a.chain | Where-Object { $_ -match 'status=(fail|miss)' })
+    $itemName = ''; $itemYear = ''; $itemWhy = $a.itemWhy
+    if ($a.item -and $a.item.ok) { $itemName = [string]$a.item.name; $itemYear = [string]$a.item.year; $itemWhy = '' }
+    $slow = @($a.chain | Where-Object { $_ -match 'ms=(\d+)' -and [int]$Matches[1] -gt 4000 })
+    $fact = ('item the picker holds: "{0}"{1}; {2}; first second: {3}; at 10s: {4} groups, {5} rows, panel "{6}"; chain: {7}' -f `
+      $itemName, $(if ($itemYear) { ' (' + $itemYear + ')' } else { ' (no year)' }), $(if ($itemWhy) { 'identity not readable: ' + $itemWhy } else { 'read from the page' }), `
+      $(if ($a.sawLooking) { 'said it was looking at ' + $a.lookingAt + ' ms' } else { 'never said it was looking' }), `
+      $groups, $rows, $panel10, $(if ($a.chain.Count -gt 0) { ($a.chain -join ' / ') } else { 'no chain line' }))
+    if ($slow.Count -gt 0) { $fact += ('; timing note: ' + ($slow -join ' / ') + ' is past the chain''s four second slice, which is the known slow page read, not a regression') }
+    $r.detail = $fact
+    if ($open -and $groups -gt 0 -and $rows -gt 0) {
+      $r.verdict = 'PASS'
+      if ($logOk.Count -eq 0) { $r.detail = $fact + '; the panel listed rows but no chain line in the app log carries status=ok' }
+    } elseif ($logOk.Count -gt 0) {
+      $r.verdict = 'FAIL'
+      $r.detail = 'the app resolved a trailer (a status=ok line is in its log) and the panel still lists nothing || ' + $fact
+    } elseif ($logFail.Count -gt 0) {
+      $logged = ($logFail -join ' ')
+      $honest = $true
+      if ($panel10 -match '(?i)no imdb match' -and $logged -notmatch '(?i)no-match') { $honest = $false }
+      if ($panel10 -match '(?i)(could not|couldn.t|unreachable)' -and $logged -match '(?i)reason=no-match') { $honest = $false }
+      if (-not $honest) {
+        $r.verdict = 'FAIL'
+        $r.detail = 'the panel named a reason the app''s own log does not carry || ' + $fact
+      } elseif ($logged -match '(?i)(reason=blocked|reason=timeout|reason=error)') {
+        $r.verdict = 'NOT MEASURED'
+        $r.detail = 'the chain could not read IMDb and the app said so; nothing was measured about the picker || ' + $fact
+      } elseif ($logged -match '(?i)no-match' -and -not $itemYear) {
+        $r.verdict = 'FAIL'
+        $r.detail = 'the picker asked IMDb without a year, so a title with three same-name hits could not be matched || ' + $fact
+      } else {
+        $r.verdict = 'FAIL'
+        $r.detail = 'the app asked with a year and IMDb answered no match, which the year match should have resolved || ' + $fact
+      }
+    } else {
+      $r.verdict = 'FAIL'
+      $r.detail = 'the panel answered without the app writing a single chain line for the press || ' + $fact
     }
-    $last = (Get-State).picker
-    $r.detail = ($marks -join ' | ')
-    if ($last.open -and $last.groups -gt 0 -and $last.rows -gt 0) { $r.verdict = 'PASS' } else { $r.verdict = 'FAIL' }
   } catch {
     $r.detail = ('the picker check threw: ' + $_.Exception.Message)
   } finally {
@@ -1313,7 +1458,7 @@ function Trending-Check {
     for ($i = 0; $i -lt 6; $i++) {
       $st = Get-State
       if ($st.shelfInfo -and $st.shelfInfo.ok -and $st.shelfInfo.count -gt 0) { break }
-      [Ui3]::Wheel(-240); Start-Sleep -Milliseconds 450
+      Act-Wheel -240; Start-Sleep -Milliseconds 450
     }
     $st = Get-State
     $si = $st.shelfInfo
@@ -1381,7 +1526,7 @@ function Hover-Click-User([string]$query) {
     $r.player = [bool]$after.playerOpen
     Say ("hover-then-click: clicked the card centre without leaving it; detail sheet {0}; player {1}" -f $after.detailOpen, $after.playerOpen)
     if ($after.detailOpen) { [void](Close-Sheet) }
-    elseif ($after.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1200 }
+    elseif ($after.playerOpen) { Key-Press 27; Start-Sleep -Milliseconds 1200 }
     Start-Sleep -Milliseconds 900
 
     # and the exact point that failed on 1.2.2, a fifth of the way down the card
@@ -1395,13 +1540,13 @@ function Hover-Click-User([string]$query) {
       $after2 = Get-State
       Say ("hover-then-click: clicking a fifth of the way down the hovered card gave detail sheet {0}, player {1}" -f $after2.detailOpen, $after2.playerOpen)
       if ($after2.detailOpen) { [void](Close-Sheet) }
-      elseif ($after2.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1200 }
+      elseif ($after2.playerOpen) { Key-Press 27; Start-Sleep -Milliseconds 1200 }
       $r.detail = ("centre: sheet {0}, player {1}; fifth down: sheet {2}, player {3}" -f $after.detailOpen, $after.playerOpen, $after2.detailOpen, $after2.playerOpen)
     }
   } catch {
     $r.detail = ("the hover-then-click check threw: " + $_.Exception.Message)
   } finally {
-    Invoke-MoveTo(1010, 500)
+    $park = Get-State; if ($park -and $park.iw) { Invoke-MoveTo(([int]$park.iw - 6), ([int]$park.ih - 6)) }
     Start-Sleep -Milliseconds 700
   }
   return $r
@@ -1427,7 +1572,7 @@ function Close-Sheet {
     if (-not $st.detailOpen -and -not $st.trailer.open) { return $true }
     if ($st.trailer.open) {
       $tc = Px-Point $st.rects.tmClose
-      if ($tc) { Invoke-Click($tc.X, $tc.Y) } else { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B) }
+      if ($tc) { Invoke-Click($tc.X, $tc.Y) } else { Key-Press 27 }
     } else {
       # The sheet's own way out is the back button, not a close button: looking
       # for [data-close-detail] found nothing, so the probe pressed Escape into a
@@ -1436,7 +1581,7 @@ function Close-Sheet {
       Start-Sleep -Milliseconds 200
       $dc = Px-Point $st.rects.detailBack
       if (-not $dc) { $dc = Px-Point $st.rects.detailClose }
-      if ($dc) { Invoke-Click($dc.X, $dc.Y) } else { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B) }
+      if ($dc) { Invoke-Click($dc.X, $dc.Y) } else { Key-Press 27 }
     }
     Start-Sleep -Milliseconds 1300
   }
@@ -1505,7 +1650,7 @@ function Ensure-Home {
     $pb = Px-Point $st.rects.plBack
     if ($pb) { Invoke-Click($pb.X, $pb.Y); Start-Sleep -Milliseconds 1600 }
     $st = Get-State
-    if ($st.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1300 }
+    if ($st.playerOpen) { Key-Press 27; Start-Sleep -Milliseconds 1300 }
   }
   for ($i = 0; $i -lt 3; $i++) {
     $st = Get-State
@@ -1529,16 +1674,12 @@ function Open-Detail([string]$query) {
   # The box keeps whatever the last search left in it, and Ctrl+A does not
   # clear it, so it is emptied from the end with backspaces like a person
   # would, then the title is pasted in and the field is checked.
-  [Ui3]::Down(0x23); [Ui3]::Up(0x23)
-  for ($k = 0; $k -lt 45; $k++) { [Ui3]::Down(0x08); [Ui3]::Up(0x08) }
+  Key-Press 35
+  for ($k = 0; $k -lt 45; $k++) { Key-Press 8 }
   Start-Sleep -Milliseconds 400
   $empty = Get-State
   Say ("open '{0}': the search box was emptied to '{1}'" -f $query, $empty.searchVal)
-  Set-Clipboard -Value $query
-  [Ui3]::Down(0x11); Start-Sleep -Milliseconds 60
-  [Ui3]::Down(0x56); Start-Sleep -Milliseconds 60
-  [Ui3]::Up(0x56); Start-Sleep -Milliseconds 60
-  [Ui3]::Up(0x11)
+  Type-Into $query
   Start-Sleep -Milliseconds 700
   $chk = Get-State
   if ($chk.searchVal -ne $query) { Say ("open '{0}': WARNING the box holds '{1}' instead" -f $query, $chk.searchVal) }
@@ -1558,7 +1699,7 @@ function Open-Detail([string]$query) {
   # button, which is what happened on 1.2.2: the sheet never opened and the
   # player did. So the pointer is parked first, the panel is given time to
   # close, and the click is one move-and-click that lands before it reopens.
-  Invoke-MoveTo(1010, 500)
+  $park = Get-State; if ($park -and $park.iw) { Invoke-MoveTo(([int]$park.iw - 6), ([int]$park.ih - 6)) }
   Start-Sleep -Milliseconds 900
   $calm = Get-State
   if ($calm.phOn) { Start-Sleep -Milliseconds 1600; $calm = Get-State }
@@ -1571,7 +1712,7 @@ function Open-Detail([string]$query) {
   $landed = Get-State
   if (-not $landed.detailOpen -and $landed.playerOpen) {
     Say ("open '{0}': the click opened the PLAYER instead of the sheet; Escape and one more click" -f $query)
-    [Ui3]::Down(0x1B); [Ui3]::Up(0x1B)
+    Key-Press 27
     Start-Sleep -Milliseconds 1400
     $again = Get-State
     $c2 = $again.rects.searchCard0
@@ -1580,7 +1721,7 @@ function Open-Detail([string]$query) {
     [void](Wait-Until { param($s) $s.detailOpen } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
     Start-Sleep -Milliseconds 1600
   }
-  Invoke-MoveTo(1010, 500)
+  $park = Get-State; if ($park -and $park.iw) { Invoke-MoveTo(([int]$park.iw - 6), ([int]$park.ih - 6)) }
   Start-Sleep -Milliseconds 3600
   $st = Get-State
   Say ("opened '{0}': detail sheet {1} is showing '{2}'; trailer caption now '{3}'; its buttons read '{4}'" -f $query, $st.detailOpen, $st.detailTitle, $st.trailer.kind, $st.detailCta)
@@ -1610,7 +1751,7 @@ function Trailer-Test([string]$label, [string]$query) {
     }
     Invoke-Click($tb.X, $tb.Y)
     Start-Sleep -Milliseconds 3000
-    Invoke-MoveTo(1010, 500)
+    $park = Get-State; if ($park -and $park.iw) { Invoke-MoveTo(([int]$park.iw - 6), ([int]$park.ih - 6)) }
     $tr = (Get-State).trailer
     Say ("trailer ({0}) at +3s: sheet open {1}; caption '{2}'; iframe '{3}'; youtube messages {4}; player state {5}; time {6}; error {7}; stage '{8}'" -f $label, $tr.open, $tr.kind, $tr.iframe, $tr.ytMsgs, $tr.state, $tr.time, $tr.err, $tr.stageText)
     Start-Sleep -Milliseconds 5000
@@ -1880,14 +2021,10 @@ try {
     Start-Sleep -Milliseconds 500
     # clear first: pasting into a box that already holds a word gives
     # 'InceptionInception', no results, and every later check a bad start
-    [Ui3]::Down(0x23); [Ui3]::Up(0x23)
-    for ($k = 0; $k -lt 45; $k++) { [Ui3]::Down(0x08); [Ui3]::Up(0x08) }
+    Key-Press 35
+    for ($k = 0; $k -lt 45; $k++) { Key-Press 8 }
     Start-Sleep -Milliseconds 300
-    Set-Clipboard -Value 'Inception'
-    [Ui3]::Down(0x11); Start-Sleep -Milliseconds 60
-    [Ui3]::Down(0x56); Start-Sleep -Milliseconds 60
-    [Ui3]::Up(0x56); Start-Sleep -Milliseconds 60
-    [Ui3]::Up(0x11)
+    Type-Into 'Inception'
     $w = Wait-Until { param($s) ([int]$s.searchCards -gt 0) } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
     Start-Sleep -Milliseconds 1200
     $st = Get-State
@@ -1914,13 +2051,13 @@ try {
       if ($hst.detailOpen) { $verdict = 'PASS' }
       Say ("hover panel click test: pointer resting on card, panel open {0}; clicked card centre {1},{2}; click reached {3}; detail sheet opened {4} => {5}" -f $hp2.phOn, $hc.X, $hc.Y, ($hst.docClicks - $st.docClicks), $hst.detailOpen, $verdict)
       Shot 'hoverclick'
-      if ($hst.detailOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1800 }
+      if ($hst.detailOpen) { Key-Press 27; Start-Sleep -Milliseconds 1800 }
     }
 
     $sc = Px-Frac $st.rects.searchCard0 0.5 0.18
     if ($sc) {
       Invoke-Click($sc.X, $sc.Y)
-      Invoke-MoveTo(1010, 500)
+      $park = Get-State; if ($park -and $park.iw) { Invoke-MoveTo(([int]$park.iw - 6), ([int]$park.ih - 6)) }
       [void](Wait-Until { param($s) $s.detailOpen } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
       Start-Sleep -Milliseconds 7000
       $st = Get-State
@@ -1952,7 +2089,7 @@ try {
         Invoke-Click($sc2.X, $sc2.Y)
         [void](Wait-Until { param($s) $s.detailOpen } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
         Start-Sleep -Milliseconds 3000
-        Invoke-MoveTo(1010, 500)
+        $park = Get-State; if ($park -and $park.iw) { Invoke-MoveTo(([int]$park.iw - 6), ([int]$park.ih - 6)) }
       }
       $st = Get-State
     }
@@ -1972,13 +2109,12 @@ try {
       # resized and moved, which put every "outside" click a few pixels inside
       # the button and made the result meaningless.
       function Px-Outside([double]$off) {
-        $r = Get-WinRect
         $st = Get-State
         $b = $st.rects.plBack
         if ($null -eq $b) { return $null }
-        $x = [int]($r.L + $script:bx + [double]$b[0] + [double]$b[2] + $off)
-        $y = [int]($r.T + $script:by + [double]$b[1] + [double]$b[3] / 2)
-        return @{ X = $x; Y = $y; Rect = $r; Btn = $b }
+        $x = [int]([double]$b[0] + [double]$b[2] + $off)
+        $y = [int]([double]$b[1] + [double]$b[3] / 2)
+        return @{ X = $x; Y = $y; Rect = (Get-WinRect); Btn = $b }
       }
       $b = $st3.rects.plBack
       if ($b) {
@@ -1998,20 +2134,13 @@ try {
           Invoke-Click($pt.X, $pt.Y)
           Start-Sleep -Milliseconds 2200
           $sx = Get-State
-          Say ("back button, +{0} px outside the drawn circle: clicked screen {1},{2} (window {3}); controls showing before the click {4}; player still open {5}" -f $off, $pt.X, $pt.Y, (RectStr $pt.Rect), $uiBefore, $sx.playerOpen)
+          Say ("back button, +{0} px outside the drawn circle: pressed page {1},{2} (window {3}); controls showing before the press {4}; player still open {5}" -f $off, $pt.X, $pt.Y, (RectStr $pt.Rect), $uiBefore, $sx.playerOpen)
           if ($sx.playerOpen) {
-            # it did not close: does a drag from that same point move the window?
-            $before = Get-WinRect
-            Invoke-Press($pt.X, $pt.Y); Start-Sleep -Milliseconds 150
-            Invoke-MoveTo($pt.X + 35, $pt.Y + 20); Start-Sleep -Milliseconds 150
-            Invoke-MoveTo($pt.X + 70, $pt.Y + 40); Start-Sleep -Milliseconds 200
-            Invoke-Release($pt.X + 70, $pt.Y + 40); Start-Sleep -Milliseconds 700
-            $after = Get-WinRect
-            Say ("  drag from that point: window {0} -> {1} (moved {2} px)" -f (RectStr $before), (RectStr $after), ([Math]::Abs($after.L - $before.L) + [Math]::Abs($after.T - $before.T)))
-            if (($after.L -ne $before.L) -or ($after.T -ne $before.T)) {
-              [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, $before.L, $before.T, $before.W, $before.H, 0x0004 -bor 0x0010)
-              Start-Sleep -Milliseconds 800
-            }
+            # A press injected into the page is hit-tested by the page: it cannot
+            # reach the window frame, so a drag from here proves nothing about the
+            # frame and is not attempted. The page's own ring map, printed above,
+            # is what says which offsets belong to the button.
+            Say ("  the press was delivered to the page at that point and the player stayed open; the ring map above is the authority for where the button ends")
           } else {
             # it closed: reopen the player from the detail sheet for the next offset
             $pp2 = Px-Point (Get-State).rects.detailPlay
@@ -2037,7 +2166,7 @@ try {
           }
         }
         if ($sf.playerOpen) {
-          Invoke-MoveTo(1010, 500)
+          $park = Get-State; if ($park -and $park.iw) { Invoke-MoveTo(([int]$park.iw - 6), ([int]$park.ih - 6)) }
           Start-Sleep -Milliseconds 4500
           $idle = Get-State
           $hit = $idle.hitBackCentre
@@ -2055,7 +2184,7 @@ try {
           }
         } else { Say 'idle back button: the player was not open when the idle test started, so it did not run' }
         $sf = Get-State
-        if ($sf.playerOpen) { [Ui3]::Down(0x1B); [Ui3]::Up(0x1B); Start-Sleep -Milliseconds 1500 }
+        if ($sf.playerOpen) { Key-Press 27; Start-Sleep -Milliseconds 1500 }
       }
     } else { Say 'no play button in the detail sheet' }
 

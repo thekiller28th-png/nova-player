@@ -1,10 +1,14 @@
 'use strict';
-/* Passive measurement module for the UI probe.
-   main.js loads this when NOVA_E2E_DRIVER points at it. It never clicks, types
-   or dispatches DOM events: it only reads geometry and state out of the renderer
-   and counts the clicks that arrive, so the probe can drive the window with real
-   Win32 mouse and keyboard input and still know where the controls are and
-   whether a real click reached them. */
+/* Measurement module for the UI probe.
+   main.js loads this when NOVA_E2E_DRIVER points at it. It reads geometry and
+   state out of the renderer and counts the clicks that arrive, and it takes the
+   probe's actions in through act.req and delivers them into the page's own
+   input pipeline (Chromium's Input domain). That is the only way a press is
+   safe here: a Win32 click goes to whatever window owns the foreground, and on
+   this runner that was a maximised terminal, so the gate pressed its Minimize
+   button while the app sat behind it. An injected press is hit-tested by the
+   page at the page's own coordinates, so it lands on the app whatever is in
+   front, and the event the page receives is the one a real mouse produces. */
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const path = require('path');
@@ -26,6 +30,57 @@ console.log = function (...a) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const seen = { started: Date.now(), window: null, firstPoster: null, rowsReady: null };
+
+/* One action, in the page's own input pipeline. Coordinates are CSS pixels in
+   the viewport, which is the space the state file's rects are read in. */
+async function actRun(dbg, w, req) {
+  if (!dbg) return { ok: false, error: 'no debugger attached' };
+  if (!dbg.isAttached()) dbg.attach('1.3');
+  const t = String(req.t || '');
+  const x = Number(req.x || 0);
+  const y = Number(req.y || 0);
+  if (t === 'mouse') {
+    const type = String(req.type || 'mouseMoved');
+    const press = type === 'mousePressed';
+    const rel = type === 'mouseReleased';
+    const p = {
+      type: type, x: x, y: y,
+      button: String(req.button || 'left'),
+      buttons: Number(req.buttons != null ? req.buttons : (press ? 1 : 0)),
+      clickCount: Number(req.clickCount != null ? req.clickCount : ((press || rel) ? 1 : 0))
+    };
+    if (req.modifiers) p.modifiers = Number(req.modifiers);
+    if (type === 'mouseWheel') { p.deltaX = Number(req.dx || 0); p.deltaY = Number(req.dy || 0); }
+    await dbg.sendCommand('Input.dispatchMouseEvent', p);
+    return { ok: true };
+  }
+  if (t === 'key') {
+    const p = {
+      type: String(req.type || 'keyDown'),
+      key: String(req.key || ''),
+      code: String(req.code || req.key || ''),
+      windowsVirtualKeyCode: Number(req.keyCode || 0),
+      nativeVirtualKeyCode: Number(req.keyCode || 0)
+    };
+    if (req.text) { p.text = String(req.text); p.unmodifiedText = String(req.text); }
+    if (req.modifiers) p.modifiers = Number(req.modifiers);
+    await dbg.sendCommand('Input.dispatchKeyEvent', p);
+    return { ok: true };
+  }
+  if (t === 'insert') {
+    await dbg.sendCommand('Input.insertText', { text: String(req.text || '') });
+    return { ok: true };
+  }
+  if (t === 'eval') {
+    const v = await Promise.race([
+      w.webContents.executeJavaScript(String(req.code || 'true'), true),
+      new Promise((res) => setTimeout(() => res({ __probeTimeout: true }), 4000))
+    ]);
+    if (v && v.__probeTimeout === true) return { ok: false, error: 'the page did not answer within 4 s' };
+    return { ok: true, value: v };
+  }
+  return { ok: false, error: 'unknown action ' + t };
+}
 
 const PROBE = `(() => {
   const r = (sel) => { const e = document.querySelector(sel); if (!e) return null;
@@ -749,8 +804,9 @@ app.whenReady().then(async () => {
      then be read as a frozen hero. Motion is emulated as allowed, and the
      page-side flag is printed beside the transforms so the reading can be
      checked rather than assumed. */
+  let dbg = null;
   try {
-    const dbg = w.webContents.debugger;
+    dbg = w.webContents.debugger;
     if (!dbg.isAttached()) dbg.attach('1.3');
     await dbg.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     line('timeline.log', 'motionEmulated\tno-preference');
@@ -786,6 +842,25 @@ app.whenReady().then(async () => {
       s.firstWindow = seen.window; s.firstPoster = seen.firstPoster; s.rowsReady = seen.rowsReady;
       write('latest.json', s);
     }
+    /* An action, taken into the page's own input pipeline. The probe writes
+       act.req with what it wants done in CSS pixels and reads act.out back, so
+       a press never depends on which window owns the foreground. */
+    try {
+      const reqPath = path.join(OUT, 'act.req');
+      if (fs.existsSync(reqPath)) {
+        let req = null;
+        try { req = JSON.parse(fs.readFileSync(reqPath, 'utf8')); } catch (e) { req = null; }
+        try { fs.unlinkSync(reqPath); } catch (e) { }
+        if (req && req.id) {
+          const tAct = Date.now();
+          let out = { id: req.id, ok: false };
+          try { out = Object.assign(out, await Promise.race([actRun(dbg, w, req), new Promise((res) => setTimeout(() => res({ ok: false, error: 'the action did not answer within 5 s' }), 5000))])); } catch (e) { out.error = String((e && e.message) || e); }
+          out.ms = Date.now() - tAct;
+          try { fs.writeFileSync(path.join(OUT, 'act.out'), JSON.stringify(out)); } catch (e) { }
+          line('timeline.log', 'actDone\t' + req.id + '\t' + (out.ok ? 'ok' : 'fail') + '\t' + out.ms + (out.error ? '\t' + String(out.error).slice(0, 80) : ''));
+        }
+      }
+    } catch (e) { line('timeline.log', 'actFailed\t' + (e && e.message)); }
     /* Screenshot on request. The window can be wider than the runner's desktop
        (1920 on a 1024x768 screen), where a screen copy loses everything past
        the edge and PrintWindow hands back a stale frame; the app's own surface
