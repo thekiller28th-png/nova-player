@@ -122,6 +122,7 @@ const PROBE = `(() => {
        A 300x450 poster stretched over a 1900px hero is what "blurry" means, so
        the numbers are read here rather than judged from a screenshot alone. */
     heroTitle: (() => { const h = document.querySelector('#view-home .hero h1') || document.querySelector('.hero h1'); return h ? String(h.textContent || '').trim() : ''; })(),
+    detailTitle: (() => { const h = document.querySelector('#detail h1'); return h ? String(h.textContent || '').trim() : ''; })(),
     detailCta: (() => { const c = document.querySelector('#detail .cta'); return c ? String(c.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 120) : ''; })(),
     hero: (() => {
       const h = document.querySelector('#view-home .hero') || document.querySelector('.hero');
@@ -200,7 +201,10 @@ const PROBE = `(() => {
         artMode: art ? String(art.getAttribute('data-mode') || '') : '',
         ytMsgs: window.__ytMsgs || 0,
         tier: act ? String(act.tier || '') : '',
-        mode: act ? String(act.mode || '') : ''
+        mode: act ? String(act.mode || '') : '',
+        pending: (window.Preview && window.Preview.pending) || '',
+        failedKeys: (window.Preview && window.Preview.failed) ? Object.keys(window.Preview.failed).slice(0, 6) : [],
+        lastError: (window.Trailer && window.Trailer.lastError) || ''
       };
     })(),
     mlt: { present: !!moreBox, count: moreCards.length, names: moreNames.slice(0, 14), ids: moreIds.slice(0, 14) },

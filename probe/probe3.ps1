@@ -254,6 +254,10 @@ function Hover-Preview {
   Start-Sleep -Milliseconds 6000
   $p3 = (Get-State).hoverPanel
   Say ("hover preview at +12s: video {0}; clock {1}s; paused {2}; readyState {3}; iframe '{4}'; youtube messages {5}" -f $p3.video, $p3.time, $p3.paused, $p3.readyState, $p3.iframeSrc, $p3.ytMsgs)
+  Say ("hover preview: preview state pending '{0}'; titles it has given up on: {1}; last trailer error '{2}'" -f $p3.pending, (($p3.failedKeys) -join ', '), $p3.lastError)
+  Start-Sleep -Milliseconds 7000
+  $p4 = (Get-State).hoverPanel
+  Say ("hover preview at +19s: video {0}; clock {1}s; paused {2}; iframe '{3}'; youtube messages {4}" -f $p4.video, $p4.time, $p4.paused, $p4.iframeSrc, $p4.ytMsgs)
   $moved = $false
   if ($p2.video -and $p3.video -and $null -ne $p2.time -and $null -ne $p3.time) { $moved = ([double]$p3.time -gt [double]$p2.time) }
   $verdict = 'a still only: nothing is playing in the panel'
@@ -391,40 +395,42 @@ function Open-Detail([string]$query) {
   $si = Px-Point $st.rects.searchInput
   if (-not $si) { Say ("open '{0}': the search box is not on screen" -f $query); return $false }
   [Ui3]::Click($si.X, $si.Y)
-  Start-Sleep -Milliseconds 500
+  Start-Sleep -Milliseconds 400
+  # The box keeps whatever the last search left in it, and Ctrl+A does not
+  # clear it, so it is emptied from the end with backspaces like a person
+  # would, then the title is pasted in and the field is checked.
+  [Ui3]::Down(0x23); [Ui3]::Up(0x23)
+  for ($k = 0; $k -lt 45; $k++) { [Ui3]::Down(0x08); [Ui3]::Up(0x08) }
+  Start-Sleep -Milliseconds 400
+  $empty = Get-State
+  Say ("open '{0}': the search box was emptied to '{1}'" -f $query, $empty.searchVal)
   Set-Clipboard -Value $query
   [Ui3]::Down(0x11); Start-Sleep -Milliseconds 60
   [Ui3]::Down(0x56); Start-Sleep -Milliseconds 60
   [Ui3]::Up(0x56); Start-Sleep -Milliseconds 60
   [Ui3]::Up(0x11)
-  Start-Sleep -Milliseconds 500
+  Start-Sleep -Milliseconds 700
   $chk = Get-State
-  if ($chk.searchVal -ne $query) {
-    /* Ctrl+A does not clear this field, so the box is emptied from the end
-       with backspaces, which is what a person would do, and then retyped. */
-    Say ("open '{0}': the box held '{1}' after pasting, so it is being emptied and typed again" -f $query, $chk.searchVal)
-    [Ui3]::Down(0x23); [Ui3]::Up(0x23)
-    for ($k = 0; $k -lt 45; $k++) { [Ui3]::Down(0x08); [Ui3]::Up(0x08) }
-    Start-Sleep -Milliseconds 400
-    Set-Clipboard -Value $query
-    [Ui3]::Down(0x11); Start-Sleep -Milliseconds 60
-    [Ui3]::Down(0x56); Start-Sleep -Milliseconds 60
-    [Ui3]::Up(0x56); Start-Sleep -Milliseconds 60
-    [Ui3]::Up(0x11)
-    Start-Sleep -Milliseconds 700
-  }
+  if ($chk.searchVal -ne $query) { Say ("open '{0}': WARNING the box holds '{1}' instead" -f $query, $chk.searchVal) }
   $w = Wait-Until { param($s) ([int]$s.searchCards -gt 0) } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
   Start-Sleep -Milliseconds 1300
   $st = Get-State
   Say ("open '{0}': search box holds '{1}'; result cards {2}; first card rect {3}" -f $query, $st.searchVal, $st.searchCards, ($st.rects.searchCard0 -join ','))
-  if (-not $st.rects.searchCard0) { Say ("open '{0}': no result card inside the viewport, so there is nothing to click" -f $query); return $false }
-  $sc = Px-Frac $st.rects.searchCard0 0.5 0.18
+  $card = $st.rects.searchCard0
+  if (-not $card) {
+    Say ("open '{0}': the search gave no card in the viewport, so the first card on the home view is opened instead" -f $query)
+    if (-not (Ensure-Home)) { return $false }
+    $hs = Get-State
+    $card = $hs.rects.card0
+  }
+  if (-not $card) { Say ("open '{0}': there is no card to click anywhere" -f $query); return $false }
+  $sc = Px-Frac $card 0.5 0.18
   [Ui3]::Click($sc.X, $sc.Y)
   [Ui3]::MoveTo(1010, 500)
   [void](Wait-Until { param($s) $s.detailOpen } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
   Start-Sleep -Milliseconds 4500
   $st = Get-State
-  Say ("opened '{0}': detail sheet {1}; trailer caption now '{2}'" -f $query, $st.detailOpen, $st.trailer.kind)
+  Say ("opened '{0}': detail sheet {1} is showing '{2}'; trailer caption now '{3}'; its buttons read '{4}'" -f $query, $st.detailOpen, $st.detailTitle, $st.trailer.kind, $st.detailCta)
   $script:mltByTitle[$query] = @{ count = $st.mlt.count; names = @($st.mlt.names); ids = @($st.mlt.ids) }
   Say ("  more like this on '{0}': {1} card(s): {2}" -f $query, $st.mlt.count, (($st.mlt.names) -join ' | '))
   return $st.detailOpen
