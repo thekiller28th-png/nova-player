@@ -2790,7 +2790,12 @@ try {
   if (Test-Path (Join-Path $out 'timeline.log')) { Get-Content (Join-Path $out 'timeline.log') | ForEach-Object { Say $_ } }
 
   Stop-Process -Id $warm.Proc.Id -Force -ErrorAction SilentlyContinue
-  Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
+  # The provider stays up. It used to be stopped here, and every gate after this
+  # point that needs a picture - the mkv episode, the mp4 proof, Live TV under a
+  # resize - was asking a dead port: the app's own record of the attempt said
+  # "connect ECONNREFUSED 127.0.0.1:8100" and the failure read exactly like a
+  # player refusing a file. The app survives without it on its cache, which is
+  # why nothing before this noticed.
 # --------------------------------------------------------------- gate 14/15/16
 # Whether a YouTube trailer actually plays inside the installed app cannot be
 # asked of the page: the embed is a cross-origin iframe, so its playback state
@@ -4530,6 +4535,8 @@ function Fill-All {
   Gate-Summary
   Write-Verdicts
   Say 'probe3 finished'
+  # The provider is stopped here, after the last gate that could need it.
+  try { Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue } catch { }
 } catch {
   Say ("PROBE3 FAILED: " + $_.Exception.Message)
   Say ($_.ScriptStackTrace)
