@@ -399,7 +399,43 @@
     const hasBackdrop = !!(item.backdrop || (info && info.backdrop));
     /* The arch's matte is a real element: the approved hero clips the still
        inside a 2px rim, so the image sits in .matte, not straight in the frame. */
-    if (backdrop) art.innerHTML = `<div class="matte"><img src="${esc(backdrop)}" alt="" onerror="this.remove()"${hasBackdrop ? '' : ' class="portrait-fit"'}></div>`;
+    const demoteIfPortrait = (node) => {
+      if (!node || !node.naturalWidth) return;
+      if (node.naturalHeight > node.naturalWidth * 1.05) { node.className = 'portrait-fit'; node.dataset.portrait = '1'; }
+    };
+    /* A picture that will not load must not leave the billboard as text on an
+       empty frame. A provider backdrop that 404s falls back to the poster, a
+       poster that 404s falls back to the frame's own wash, and art that is
+       absent or empty starts on that wash - so all three cases end on a
+       picture, never on a black box with a title on it. */
+    const posterArt = (info && info.art) || item.art || '';
+    const chain = [backdrop];
+    if (posterArt && posterArt !== backdrop) chain.push(posterArt);
+    const urls = chain.filter(Boolean);
+    let heroImg = null;
+    if (urls.length) {
+      art.innerHTML = '<div class="matte"><img alt=""></div>';
+      art.classList.remove('no-art');
+      heroImg = art.querySelector('img');
+      let at = 0;
+      const tryNext = () => {
+        if (at >= urls.length) { if (heroImg) heroImg.remove(); art.classList.add('no-art'); return; }
+        const url = urls[at++];
+        heroImg.onerror = tryNext;
+        heroImg.onload = () => {
+          art.classList.remove('no-art');
+          /* A poster standing in for wide art is a wash, whichever field it
+             came out of, including when it is the fallback for a broken one. */
+          if (!hasBackdrop || url !== backdrop) heroImg.classList.add('portrait-fit');
+          demoteIfPortrait(heroImg);
+        };
+        heroImg.src = url;
+      };
+      tryNext();
+    } else {
+      art.innerHTML = '';
+      art.classList.add('no-art');
+    }
     /* No wide art from the provider means the poster is standing in for one.
        Stretched across a 1900px hero a poster is what "blurry billboard" looks
        like, so it is used only as a soft wash underneath, and a real backdrop
@@ -408,14 +444,8 @@
        poster path in it. Judging the image by its own shape is the only check
        that survives that, so a portrait "backdrop" is demoted to the wash and
        a real wide frame is fetched for the hero. */
-    const demoteIfPortrait = (node) => {
-      if (!node || !node.naturalWidth) return;
-      if (node.naturalHeight > node.naturalWidth * 1.05) { node.className = 'portrait-fit'; node.dataset.portrait = '1'; }
-    };
     const firstImg = art.querySelector('img');
-    if (firstImg) {
-      if (firstImg.complete) demoteIfPortrait(firstImg); else firstImg.addEventListener('load', () => demoteIfPortrait(firstImg), { once: true });
-    }
+    if (firstImg && firstImg.complete && firstImg.naturalWidth) demoteIfPortrait(firstImg);
     if ((!hasBackdrop || (firstImg && firstImg.dataset.portrait === '1')) && backdrop && window.API && API.tmdbBackdrop) {
       const wantId = String(item.id);
       /* Only a real release date goes out with this. A catalogue row's `added`
@@ -431,8 +461,18 @@
           const now = $('.hero-art', v);
           if (!now || v.querySelector('.hero') && v.querySelector('.hero').dataset.heroId && v.querySelector('.hero').dataset.heroId !== wantId) return;
           const img = now.querySelector('img');
-          if (img) { img.className = ''; img.src = wide; }
-          else now.insertAdjacentHTML('afterbegin', `<img src="${esc(wide)}" alt="">`);
+          if (img) {
+            /* If the wide frame itself will not load, the art that was already
+               standing there comes back rather than being lost to a 404. */
+            const prev = img.getAttribute('src') || '';
+            img.className = '';
+            img.onerror = () => {
+              if (prev) { img.onerror = null; img.src = prev; }
+              else { img.remove(); now.classList.add('no-art'); }
+            };
+            img.src = wide;
+          }
+          else now.insertAdjacentHTML('afterbegin', `<img src="${esc(wide)}" alt="" onerror="this.remove()">`);
         })
         .catch(() => {});
     }
@@ -478,16 +518,22 @@
       if (director) facts.push(`<div class="fact"><b>Director</b><span>${esc(director)}</span></div>`);
       if (durTxt) facts.push(`<div class="fact"><b>Runtime</b><span>${esc(durTxt)}</span></div>`);
       if (imdbNow != null) facts.push(`<div class="score"><em>IMDb</em><b>${imdbNow.toFixed(1)}</b></div>`);
-      let rail = hero.querySelector(':scope > .rail');
-      if (facts.length) {
-        if (!rail) {
-          rail = document.createElement('div');
-          rail.className = 'rail';
-          const body = hero.querySelector('.hero-body');
-          if (body) body.after(rail); else hero.appendChild(rail);
-        }
+      /* One rail, or none. A hero swap can leave a second one behind, and an
+         empty rail is a light glass bar with nothing in it sitting over the
+         art, which is exactly what a broken billboard looks like. */
+      const rails = [...hero.querySelectorAll(':scope > .rail')];
+      const body = hero.querySelector('.hero-body');
+      if (facts.length && body) {
+        const rail = rails.shift() || document.createElement('div');
+        rail.className = 'rail';
         rail.innerHTML = facts.join('');
-      } else if (rail) rail.remove();
+        if (!rail.isConnected) body.after(rail);
+      }
+      rails.forEach((r) => r.remove());
+      if (!facts.length && body) {
+        const only = hero.querySelector(':scope > .rail');
+        if (only) only.remove();
+      }
     }
   }
   async function fillHero(v, item) {
@@ -1337,7 +1383,7 @@
         else await this.series(host, id);
       } catch (e) {
         if (host._mSeq !== seq) return false;
-        host.innerHTML = `<button class="detail-back ctl icon ghost" data-back-detail title="Back (Esc)"><span class="ct">${ICONS.back}</span></button><div class="detail-inner">${emptyState('Could not load this title', e.message || '')}</div>`;
+        host.innerHTML = `<button class="detail-back ctl icon ghost" data-back-detail title="Back (Esc)"><span class="ct">${ICONS.back}<span class="lbl">Back</span></span></button><div class="detail-inner">${emptyState('Could not load this title', e.message || '')}</div>`;
         return false;
       }
       /* A missing name is a bug in what the card passed, not something to put on
@@ -1365,7 +1411,7 @@
       const prog = App.getProgress('movie:' + id);
       const caps = [info.released ? String(info.released).slice(0, 4) : '', info.genre || '', fmtRuntime(info.duration) || ''].filter(Boolean);
       host.innerHTML = `
-        <button class="detail-back ctl icon ghost" data-back-detail title="Back (Esc)"><span class="ct">${ICONS.back}</span></button>
+        <button class="detail-back ctl icon ghost" data-back-detail title="Back (Esc)"><span class="ct">${ICONS.back}<span class="lbl">Back</span></span></button>
         ${detailHero(item, info, {
           kind: 'Film',
           name: info.name,
@@ -1409,7 +1455,7 @@
         seasons.length ? seasons.length + (seasons.length === 1 ? ' season' : ' seasons') : ''
       ].filter(Boolean);
       host.innerHTML = `
-        <button class="detail-back ctl icon ghost" data-back-detail title="Back (Esc)"><span class="ct">${ICONS.back}</span></button>
+        <button class="detail-back ctl icon ghost" data-back-detail title="Back (Esc)"><span class="ct">${ICONS.back}<span class="lbl">Back</span></span></button>
         ${detailHero(item, info, {
           kind: 'Series',
           name: info.name,
@@ -1801,7 +1847,7 @@
     async open(name, from) {
       const host = $('#detail');
       host.classList.remove('hidden');
-      host.innerHTML = `<button class="detail-back ctl icon ghost" data-back-detail title="Back (Esc)"><span class="ct">${ICONS.back}</span></button>
+      host.innerHTML = `<button class="detail-back ctl icon ghost" data-back-detail title="Back (Esc)"><span class="ct">${ICONS.back}<span class="lbl">Back</span></span></button>
         <div class="actor-head"><div class="actor-face"><span>${esc(initials(name))}</span></div>
           <div class="actor-id"><div class="detail-eyebrow">Actor</div><h1>${esc(name)}</h1>
           <div class="actor-count" id="actor-count">Looking through your catalogue…</div></div></div>

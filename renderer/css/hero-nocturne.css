@@ -88,3 +88,40 @@
 .hero .rail .score b{font-family:'Playfair Display',serif; font-size:clamp(14px,1.9vh,19px); font-weight:500; color:#E9EEF5}
 @media (max-height:760px){ .hero .rail .fact:nth-of-type(n+4){display:none} }
 @media (max-width:1000px){ .hero .rail{flex-wrap:nowrap; overflow:hidden} .hero .rail .fact:nth-of-type(n+3){display:none} }
+
+/* ---- empties never draw ---------------------------------------------------
+   An empty synopsis or an empty facts rail used to paint as a light bar lying
+   across the art with nothing in it. Nothing to say means nothing on screen. */
+.hero .syn:empty{display:none}
+.hero .rail:empty{display:none}
+/* The rail always sits after the copy, whatever order the theme gives the
+   pieces: a swapped-in hero once left the facts strip above the title. */
+.hero .rail{order:9}
+/* The rail is a pill around the facts it carries, not a full-width bar: with
+   two facts in it the bar read as an empty light strip lying across the art. */
+.hero .rail{width:fit-content;max-width:100%}
+.hero.rtl .rail{align-self:auto}
+
+/* ---- Arabic billboard -----------------------------------------------------
+   One block, one alignment. The label, title, meta row, rule, synopsis, the
+   buttons and the facts rail all anchor to the right edge, and the meta row
+   keeps its order (year, runtime, genre, HD) whichever way the title reads. */
+.hero.rtl .hero-body{width:100%;text-align:right;align-items:stretch}
+.hero.rtl .eyebrow{justify-content:flex-end}
+.hero.rtl .meta{direction:ltr;justify-content:flex-end}
+.hero.rtl .rule{background:linear-gradient(270deg,rgba(212,222,234,.26),rgba(212,222,234,.02))}
+.hero.rtl .syn{text-align:right}
+.hero.rtl .cta{justify-content:flex-start}
+.hero.rtl .rail{direction:rtl;justify-content:flex-start}
+.hero.rtl .rail .fact{border-right:0;border-left:1px solid rgba(212,222,234,.12);padding:8px 0 8px clamp(12px,1.5vw,26px)}
+.hero.rtl .rail .fact:last-of-type{border-left:0}
+.hero.rtl .rail .score{margin-left:0;margin-right:auto}
+.hero.rtl .hero-body::before{inset:-46px -58px -34px -120px;
+  background:radial-gradient(120% 130% at 70% 60%,rgba(20,22,26,.80),rgba(20,22,26,.55) 55%,rgba(20,22,26,0) 78%)}
+
+/* One edge for the whole column. The copy block and the facts rail are both
+   children of the hero, so the hero itself decides which edge they hug: left
+   for a Latin title, right for an Arabic one, and the rail can never sit on a
+   different edge from the title above it. */
+.hero{align-items:flex-start}
+.hero.rtl{align-items:flex-end}

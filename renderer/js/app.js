@@ -450,6 +450,11 @@
       const item = (pool || []).find(x => String(x.id) === String(id)) || (App.library.favorites.find(f => f.kind === kind && String(f.id) === String(id))) || { kind, id, name: '' };
       const on = App.toggleFav(item);
       favBtn.classList.toggle('on', on);
+      /* The sheet's own My list button has to say what the press did: a toggle
+         that only toasts leaves the button reading exactly as it did before,
+         which is what a dead button looks like. */
+      const favLbl = favBtn.querySelector('.lbl');
+      if (favLbl) favLbl.textContent = on ? 'In my list' : 'My list';
       App.toast(on ? 'Added to My list' : 'Removed from My list');
       if (App.view === 'favs') Views.favs();
       return;
@@ -590,6 +595,13 @@
       if (el.matches('.hero h1')) {
         const hero = el.closest('.hero');
         if (hero) hero.classList.toggle('rtl', d === 'rtl');
+        /* The title is not the only thing on the billboard: the label above it,
+           the meta row, the synopsis and the buttons are one block, and they
+           have to read the same way. The block takes the title's direction, so
+           everything inside it anchors to the same edge. */
+        const block = el.closest('.hero-body');
+        if (block && d === 'rtl') block.setAttribute('dir', 'rtl');
+        else if (block && block.getAttribute('dir') === 'rtl') block.removeAttribute('dir');
       }
     }
   }

@@ -284,8 +284,18 @@ let syncState = { running: false, phase: 'idle', section: null, count: 0, total:
 const TEST = process.env.NOVA_TEST === '1';
 
 function createWindow() {
+  /* The window opens inside the space it actually has. A fixed 1440x900 on a
+     1366x768 laptop is taller than the work area, so the taskbar cut the second
+     row off the bottom of the app. Everything here is measured against the work
+     area (the screen minus the taskbar), never the full screen. */
+  const wa = screen.getPrimaryDisplay().workAreaSize;
+  const roomW = Math.max(480, wa.width - 24);
+  const roomH = Math.max(360, wa.height - 24);
+  const wantW = Math.min(1440, roomW);
+  const wantH = Math.min(900, roomH);
   win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 880, minHeight: 540,
+    width: wantW, height: wantH,
+    minWidth: Math.min(880, roomW), minHeight: Math.min(540, roomH),
     frame: false, show: false, backgroundColor: '#07080a', title: 'Cinema',
     icon: path.join(__dirname, 'renderer', 'assets', 'icon.png'),
     webPreferences: {
@@ -294,6 +304,17 @@ function createWindow() {
       spellcheck: false, backgroundThrottling: false
     }
   });
+  /* Frameless windows are not centred for us, and a window that opens at the
+     screen's top-left edge leaves the bottom under the taskbar. Centre it in
+     the work area, which is the rectangle the window can actually occupy. */
+  try {
+    const wa2 = screen.getPrimaryDisplay().workArea;
+    win.setBounds({
+      x: Math.round(wa2.x + (wa2.width - wantW) / 2),
+      y: Math.round(wa2.y + (wa2.height - wantH) / 2),
+      width: wantW, height: wantH
+    });
+  } catch (e) {}
   /* The renderer is a file:// page, so it sends no Referer, and YouTube's
      embedded player rejects that with error 153. Give its requests a stable
      origin so trailers can play inside the window. */
