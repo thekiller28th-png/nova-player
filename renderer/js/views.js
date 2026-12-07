@@ -172,6 +172,12 @@
     /* Picking the billboard scans the catalogue, so it happens after the
        shelves are drawn rather than in front of them. */
     const pickFeatured = () => (full ? featuredFor() : ((App.home && App.home.featured) || []));
+    /* The billboard's first choice comes from TMDB's top-rated charts, looked up
+       in his own catalogue. Asked for here, before the shelves are built, so a
+       warm answer is already in hand when the hero paints; it never blocks a
+       shelf and it never blocks the first hero paint either - the chart takes
+       the billboard only if the billboard has not moved on. */
+    const chartsP = (window.API && API.heroCharts) ? API.heroCharts().catch(() => null) : Promise.resolve(null);
     /* The billboard paints its own text and art synchronously; only the extra
        detail call behind it is slow. Not waiting for that call means the first
        shelf is drawn as soon as the catalogue is in memory instead of after a
@@ -187,6 +193,33 @@
       API.bootMark && API.bootMark('home-featured');
       if (featured.length) fillHero(v, featured[0]);
       else { const h = $('#hero', v); if (h) h.remove(); }
+      Billboard.init($('#hero', v), featured);
+      /* The chart arrives after the first paint and takes the billboard only
+         while it is still on the title the fallback chose: a billboard that has
+         already rotated, or a hero the viewer has opened, is left alone. */
+      chartsP.then((charts) => {
+        if (!window.HeroPick) return;
+        /* A pick made before the catalogue is in memory is not a fact: it would
+           report "nothing on the charts is in your library" while the library
+           is still loading. The next render, with the catalogue in hand, makes
+           the real decision. */
+        if (!full) return;
+        const key = catalogueKey() + '|' + ((charts && charts.fetchedAt) || 0);
+        let res;
+        if (chartCache.key === key) res = chartCache.res;
+        else { res = HeroPick.choose(charts, App.data.vod, App.data.series); chartCache = { key, res }; }
+        reportHero(res);
+        if (!res || !res.ok || !res.item) return;
+        const hero = $('#hero', v);
+        if (!hero || !hero.isConnected) return;
+        if (Billboard.idx !== 0) return;
+        if (hero.dataset.heroId && featured[0] && hero.dataset.heroId !== String(featured[0].id)) return;
+        chartHero = { id: String(res.item.id), vote: res.chart.vote_average, rank: res.chart.rank, title: res.chart.title, score: res.score };
+        featured = [res.item].concat(featured.filter((x) => String(x.id) !== String(res.item.id)));
+        Billboard.items = featured;
+        Billboard.idx = 0;
+        fillHero(v, res.item);
+      });
     };
 
     API.bootMark && API.bootMark('home-t0');
@@ -268,7 +301,6 @@
     bindEpgFor(v);
     API.bootMark && API.bootMark('home-epg');
     fillHeroNow();
-    Billboard.init($('#hero', v), featured);
   }
   function greeting() {
     const h = new Date().getHours();
@@ -306,6 +338,11 @@
      render: it runs once per catalogue and is reused, which also stops the
      billboard reshuffling under the viewer. */
   let featuredCache = { key: '', list: [] };
+  /* The chart pick, and the title it put on the billboard. The hero has to be
+     able to say which of the two paths chose the title on it, because the
+     picture cannot: the chart title and the panel title are the same object. */
+  let chartHero = null;
+  let chartCache = { key: '', res: null };
   function catalogueKey() {
     const vod = App.data.vod || [], series = App.data.series || [];
     const sig = (l) => l.length ? [l.length, l[0] && l[0].id, l[l.length - 1] && l[l.length - 1].id].join(':') : '0';
@@ -330,6 +367,15 @@
     if (!out.length) { const s0 = Dedupe.dedupe((series || []).filter(isFeatureWorthy))[0]; if (s0) out.push(s0); }
     /* Nothing cleared the bar: feature nothing rather than something weak. */
     return Dedupe.dedupe(out);
+  }
+  /* One line per home render saying which path chose the title on the hero, so
+     the answer is in the app's log rather than inferred from the picture. */
+  function reportHero(res) {
+    try {
+      const line = HeroPick.describe(res);
+      if (window.API && API.heroReport) API.heroReport(line);
+      else if (window.console) console.log(line);
+    } catch (e) {}
   }
   function pickFeatured(vod, series) {
     const pool = (vod || []).filter(m => m.art);
@@ -488,6 +534,12 @@
     const durTxt = fmtRuntime(duration); if (durTxt) meta.push(`<span>${esc(durTxt)}</span>`);
     if (genres) meta.push(`<span>${esc(String(genres).split(',')[0])}</span>`);
     meta.push('<span class="chip">HD</span>');
+    /* The chart's own rating, when the chart is what put this title here. The
+       row's number belongs to the provider and the IMDb chip arrives later, so
+       this is the one figure that says "this is the film TMDB ranks here". */
+    if (chartHero && chartHero.id === String(item.id) && chartHero.vote) {
+      meta.push(`<span class="hero-score tmdb-hero">TMDB ${Number(chartHero.vote).toFixed(1)}</span>`);
+    }
     if (imdbNow != null) meta.push(`<span class="hero-score imdb-hero">IMDb ${imdbNow.toFixed(1)}</span>`);
     /* The approved block is a label with a rule running to the copy column's
        right edge, then the meta row, its own hairline, the description and the
@@ -507,6 +559,22 @@
     drawLogo($('.hero-body h1', v), item, 'hero');
     const hero = v.querySelector('.hero');
     if (hero && window.markDir) window.markDir(hero);
+    /* Which path chose this title, on the element itself. A repaint re-decides
+       it, so a billboard that has rotated away from the chart title stops
+       claiming the chart chose it. */
+    if (hero) {
+      const onChart = !!(chartHero && chartHero.id === String(item.id));
+      hero.dataset.heroSource = onChart ? 'chart' : 'featured';
+      if (onChart) {
+        hero.dataset.heroChart = String(chartHero.title || '');
+        hero.dataset.heroChartRank = String(chartHero.rank == null ? '' : chartHero.rank);
+        hero.dataset.heroScore = String(chartHero.score == null ? '' : chartHero.score);
+      } else {
+        delete hero.dataset.heroChart;
+        delete hero.dataset.heroChartRank;
+        delete hero.dataset.heroScore;
+      }
+    }
     /* The facts rail under the copy: only what is true for this title. The
        director comes from the per-title detail call, the runtime from the row,
        and the score from the same IMDb read the meta row uses. Audio and

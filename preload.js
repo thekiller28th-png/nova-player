@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld('nova', {
   trailerVideo: (req) => ipcRenderer.invoke('trailer:video', req),
   trailerYoutube: (item) => ipcRenderer.invoke('trailer:youtube', item),
   popularGet: () => ipcRenderer.invoke('popular:get'),
+  heroCharts: () => ipcRenderer.invoke('hero:charts'),
+  heroReport: (line) => ipcRenderer.invoke('hero:report', line),
   tmdbBackdrop: (item) => ipcRenderer.invoke('tmdb:backdrop', item),
   tmdbLogo: (item) => ipcRenderer.invoke('tmdb:logo', item),
   related: (item) => ipcRenderer.invoke('tmdb:related', item),

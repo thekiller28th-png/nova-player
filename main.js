@@ -152,6 +152,7 @@ imdb.__setDeps({
 
 const popular = require('./lib/popular');
 const relatedTitles = require('./lib/related');
+const chartsSvc = require('./lib/charts');
 
 /* Test rigs and the launch-time measurement run against a throwaway profile so
    a "second launch" can be measured without touching the real one. */
@@ -877,6 +878,30 @@ ipcMain.handle('popular:get', async () => {
 });
 ipcMain.handle('popular:refresh', async () => {
   try { return popularSvc ? await popularSvc.refresh(true) : null; } catch (e) { return null; }
+});
+/* The billboard's chart: TMDB's top-rated films and series, ranked, with each
+   entry's own vote count kept so the renderer can decide how far to trust it.
+   The lookup against his catalogue happens in the renderer, where the catalogue
+   already sits and where the row that comes out is the panel's own object. This
+   only answers the chart question, and says why when it cannot. */
+ipcMain.handle('hero:charts', async () => {
+  const key = tmdbKey();
+  if (!key) { console.log('[hero] charts unavailable reason=no-key'); return { ok: false, reason: 'no-key', entries: [] }; }
+  try {
+    const r = await chartsSvc.charts({ key, language: localeLanguage() });
+    console.log('[hero] charts ' + (r.ok ? 'entries=' + r.entries.length : 'unavailable reason=' + r.reason));
+    return r;
+  } catch (e) {
+    console.log('[hero] charts unavailable reason=' + ((e && e.message) || 'error'));
+    return { ok: false, reason: 'unreachable', entries: [] };
+  }
+});
+/* Which path put the title on the billboard is decided in the renderer, because
+   the catalogue is there. This is how that decision reaches the app's own log,
+   so nobody has to infer it from the picture. */
+ipcMain.handle('hero:report', (_e, line) => {
+  console.log('[hero] ' + String(line == null ? '' : line).slice(0, 400));
+  return true;
 });
 /* One call for the sheet. Always answers with something playable: the chain
    ends at the film's own thirty seconds, so there is no "no trailer" branch
