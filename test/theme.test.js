@@ -113,7 +113,7 @@ check('the player draws its copy in light ink',
 
 /* the sheet's last row keeps air under it, so its next arrow can be reached */
 check('the sheet last row keeps room under it',
-  /body\.nocturne #detail \.more-row\{margin-bottom:56px\}/.test(noct));
+  /body\.nocturne #detail \.more-row\{margin-bottom:120px\}/.test(noct));
 
 /* the three controls that were drawing their own chrome wear the sheet's */
 const btns = css['buttons-nocturne.css'] || '';

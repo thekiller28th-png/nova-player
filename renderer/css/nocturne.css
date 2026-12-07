@@ -178,5 +178,6 @@ body.nocturne .player .pl-tip{color:#14161A}
 
 /* The sheet's last row sat flush on the bottom edge of the window, which cut
    the row's next arrow in half and made it impossible to press. The row keeps
-   its own air under it now, on top of the wrapper's own bottom padding. */
-body.nocturne #detail .more-row{margin-bottom:56px}
+   its own air under it now, on top of the wrapper's own bottom padding: 120px,
+   so the arrow's whole box sits clear of the window edge with room to spare. */
+body.nocturne #detail .more-row{margin-bottom:120px}
