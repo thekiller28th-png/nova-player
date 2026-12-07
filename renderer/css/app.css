@@ -1,7 +1,7 @@
 *{box-sizing:border-box;margin:0;padding:0}
 :root{
   --bg:#06070a; --panel:#0f1116; --panel2:#15181e; --line:rgba(255,255,255,.075);
-  --text:#eef0f3; --muted:#969ca5; --dim:#6b717a; --accent:#e0ad63; --accent-ink:#120d05;
+  --text:#eef0f3; --muted:#969ca5; --dim:#6b717a; --accent:#e0ad63; --accent-ink:#14161A;
   --poster-w:172px; --poster-h:258px; --rail:88px; --gap:16px; --radius:8px;
   --font:'Inter',-apple-system,'Segoe UI',system-ui,sans-serif;
   --display:'Inter',-apple-system,'Segoe UI',system-ui,sans-serif;
@@ -76,7 +76,7 @@ button{background:none;border:0;cursor:pointer}
 .hero-sun{position:absolute;width:300px;height:300px;border-radius:50%;right:17%;top:7%;background:radial-gradient(circle,rgba(230,186,124,.55),rgba(230,186,124,.12) 46%,transparent 68%);filter:blur(3px);opacity:.55}
 .hero-land{position:absolute;left:0;right:0;bottom:0;height:31%;background:linear-gradient(to bottom,rgba(9,13,19,.92),#05060a);clip-path:polygon(0 100%,0 48%,8% 43%,17% 51%,27% 41%,38% 49%,49% 38%,61% 47%,72% 36%,84% 45%,93% 39%,100% 45%,100% 100%);filter:blur(.4px)}
 .hero-grain{position:absolute;inset:0;opacity:.28;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/><feColorMatrix type='saturate' values='0'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='0.5'/></svg>")}
-.hero-scrim{position:absolute;inset:0;background:linear-gradient(to top,#07080b 2%,rgba(7,8,11,.5) 30%,transparent 66%),linear-gradient(94deg,#07080b 8%,rgba(7,8,11,.72) 40%,rgba(7,8,11,.1) 78%)}
+.hero-scrim{position:absolute;inset:0;background:linear-gradient(to top,#07080b 2%,rgba(20,22,26,.5) 30%,transparent 66%),linear-gradient(94deg,#07080b 8%,rgba(20,22,26,.72) 40%,rgba(20,22,26,.1) 78%)}
 .hero-body{position:relative;z-index:2;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:11px;padding:38px 46px}
 /* Arabic featured title: the whole text column moves to the right edge and
    reads right to left as one block, so the title sits with its buttons instead
@@ -89,7 +89,7 @@ button{background:none;border:0;cursor:pointer}
 .hero h1{font-size:clamp(30px,4.4vw,52px);line-height:1.04;font-weight:600;letter-spacing:-.038em;max-width:70%;text-shadow:0 3px 34px rgba(0,0,0,.55)}
 .meta{display:flex;align-items:center;gap:9px;font-size:11.5px;color:#a2a8b1;flex-wrap:wrap}
 .meta i{width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.6;display:block}
-.chip{padding:2px 6px;font-size:9.5px;letter-spacing:.07em;background:rgba(255,255,255,.09);border-radius:3px;color:rgba(210,166,43,.86)}
+.chip{padding:2px 6px;font-size:9.5px;letter-spacing:.07em;background:rgba(255,255,255,.09);border-radius:3px;color:rgba(233,238,245,.86)}
 .syn{font-size:12.5px;line-height:1.6;max-width:520px;color:#969ca5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .cta{display:flex;align-items:center;gap:10px;margin-top:8px}
 
@@ -100,9 +100,9 @@ button{background:none;border:0;cursor:pointer}
 /* gold: a fine top inner highlight, a soft cast shadow, no flat fill */
 .btn-primary{color:var(--accent-ink);font-weight:600;
   background:linear-gradient(180deg,#f0cd94 0%,#e2b273 46%,#cf9a58 100%);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(120,78,28,.28),0 8px 20px -10px rgba(226,178,115,.65),0 1px 2px rgba(0,0,0,.35)}
-.btn-primary:hover{filter:brightness(1.045);box-shadow:inset 0 1px 0 rgba(255,255,255,.62),inset 0 -1px 0 rgba(120,78,28,.3),0 10px 24px -10px rgba(226,178,115,.8),0 1px 2px rgba(0,0,0,.35)}
-.btn-primary:active{box-shadow:inset 0 2px 5px rgba(120,78,28,.35),inset 0 1px 0 rgba(255,255,255,.35),0 2px 6px -4px rgba(0,0,0,.5)}
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(90,98,110,.28),0 8px 20px -10px rgba(200,212,228,.65),0 1px 2px rgba(0,0,0,.35)}
+.btn-primary:hover{filter:brightness(1.045);box-shadow:inset 0 1px 0 rgba(255,255,255,.62),inset 0 -1px 0 rgba(90,98,110,.3),0 10px 24px -10px rgba(200,212,228,.8),0 1px 2px rgba(0,0,0,.35)}
+.btn-primary:active{box-shadow:inset 0 2px 5px rgba(90,98,110,.35),inset 0 1px 0 rgba(255,255,255,.35),0 2px 6px -4px rgba(0,0,0,.5)}
 /* ghost: glass, a hairline edge and a soft inner light, never a flat panel */
 .btn-ghost{color:#e9ecf0;background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.14);
   backdrop-filter:blur(10px) saturate(1.1);
@@ -232,8 +232,8 @@ button{background:none;border:0;cursor:pointer}
    Never flat black. */
 .detail-bg.is-poster img{filter:blur(34px) saturate(1.15) brightness(.8);transform:scale(1.25);opacity:.5}
 .detail-bg::after{content:'';position:absolute;inset:0;background:
-  linear-gradient(to top,var(--bg) 0%,rgba(6,7,10,.92) 18%,rgba(6,7,10,.55) 55%,rgba(6,7,10,.2) 100%),
-  linear-gradient(to right,rgba(6,7,10,.85) 0%,rgba(6,7,10,.25) 55%,rgba(6,7,10,.05) 100%)}
+  linear-gradient(to top,var(--bg) 0%,rgba(20,22,26,.92) 18%,rgba(20,22,26,.55) 55%,rgba(20,22,26,.2) 100%),
+  linear-gradient(to right,rgba(20,22,26,.85) 0%,rgba(20,22,26,.25) 55%,rgba(20,22,26,.05) 100%)}
 .detail-close{position:fixed;top:18px;right:22px;z-index:3;width:36px;height:36px;border-radius:50%;background:rgba(0,0,0,.55);display:grid;place-items:center;backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.14)}
 .detail-close svg{width:14px;height:14px;stroke:#fff;fill:none;stroke-width:1.6}
 .detail-inner{position:relative;padding:200px 46px 64px;max-width:1200px}
@@ -312,7 +312,7 @@ button{background:none;border:0;cursor:pointer}
 .pl-vol-range::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:rgba(255,255,255,.26)}
 .pl-vol-range::-webkit-slider-thumb{-webkit-appearance:none;width:11px;height:11px;margin-top:-4px;border-radius:50%;
   background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.45)}
-.pl-vol-range:focus::-webkit-slider-thumb{box-shadow:0 0 0 3px rgba(226,178,115,.5)}
+.pl-vol-range:focus::-webkit-slider-thumb{box-shadow:0 0 0 3px rgba(200,212,228,.5)}
 .pl-controls .spacer{flex:1}
 .pl-btn{width:34px;height:34px;display:grid;place-items:center;border-radius:6px;color:#e6e9ed}
 .pl-btn:hover{background:rgba(255,255,255,.12)}
@@ -520,7 +520,7 @@ button{background:none;border:0;cursor:pointer}
   background:none;border:0;padding:0;cursor:pointer;color:inherit;text-align:center}
 .cast-face{position:relative;width:72px;height:72px;border-radius:50%;overflow:hidden;display:grid;place-items:center;
   background:linear-gradient(140deg,#232c38,#12171e);border:1px solid rgba(255,255,255,.08);transition:border-color .12s,transform .12s}
-.cast-card:hover .cast-face{border-color:rgba(226,178,115,.55);transform:translateY(-2px)}
+.cast-card:hover .cast-face{border-color:rgba(200,212,228,.55);transform:translateY(-2px)}
 .cast-face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
 .cast-initials{font-family:'Playfair Display',serif;font-size:22px;color:rgba(255,255,255,.55);letter-spacing:.04em}
 .cast-card b{font-size:11px;font-weight:500;line-height:1.25;color:rgba(255,255,255,.92);max-width:84px}
@@ -543,8 +543,8 @@ button{background:none;border:0;cursor:pointer}
    over the last half of the band, plus a soft blur under it so the pixel edge
    of the image never reads as a seam. */
 .detail-hero::after{content:'';position:absolute;inset:0;pointer-events:none;
-  background:linear-gradient(to bottom,rgba(6,7,10,.34) 0%,rgba(6,7,10,.10) 22%,rgba(6,7,10,.22) 46%,rgba(6,7,10,.55) 64%,rgba(6,7,10,.84) 80%,rgba(6,7,10,.96) 92%,var(--bg) 100%),
-             linear-gradient(to right,rgba(6,7,10,.88) 0%,rgba(6,7,10,.46) 36%,rgba(6,7,10,0) 64%)}
+  background:linear-gradient(to bottom,rgba(20,22,26,.34) 0%,rgba(20,22,26,.10) 22%,rgba(20,22,26,.22) 46%,rgba(20,22,26,.55) 64%,rgba(20,22,26,.84) 80%,rgba(20,22,26,.96) 92%,var(--bg) 100%),
+             linear-gradient(to right,rgba(20,22,26,.88) 0%,rgba(20,22,26,.46) 36%,rgba(20,22,26,0) 64%)}
 .detail-hero-fade{position:absolute;left:0;right:0;bottom:0;height:56%;z-index:1;pointer-events:none;
   backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
   -webkit-mask-image:linear-gradient(to bottom,transparent 0%,rgba(0,0,0,.55) 55%,#000 100%);
@@ -677,46 +677,46 @@ button{background:none;border:0;cursor:pointer}
    left, so the film keeps playing behind it and the transport stays reachable.
    Gold hairlines and the same cream type as the rest of the player. */
 .pl-picker{position:absolute;left:24px;bottom:104px;width:min(430px,44vw);max-height:min(60vh,540px);
-  display:flex;flex-direction:column;background:rgba(12,9,6,.95);border:1px solid rgba(233,206,126,.22);
+  display:flex;flex-direction:column;background:rgba(12,9,6,.95);border:1px solid rgba(226,234,244,.22);
   border-radius:12px;box-shadow:0 28px 70px rgba(0,0,0,.6);overflow:hidden;z-index:7;-webkit-app-region:no-drag}
 .pl-picker[hidden]{display:none}
 /* The one action in the picker that leaves the app says so before it happens. */
-.pk-confirm{display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid rgba(233,206,126,.18);
-  background:rgba(233,206,126,.06)}
-.pk-confirm-t{flex:1;font-size:11px;line-height:1.4;color:rgba(210,166,43,.86)}
+.pk-confirm{display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid rgba(226,234,244,.18);
+  background:rgba(226,234,244,.06)}
+.pk-confirm-t{flex:1;font-size:11px;line-height:1.4;color:rgba(233,238,245,.86)}
 .pk-confirm .btn{padding:5px 10px;font-size:11px;white-space:nowrap}
-.pk-top{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid rgba(233,206,126,.14)}
-.pk-title{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#E9CE7E}
-.pk-toggle{margin-left:auto;padding:5px 10px;border:1px solid rgba(233,206,126,.3);border-radius:999px;
-  background:none;color:rgba(210,166,43,1);font-size:11px;letter-spacing:.06em;cursor:pointer}
-.pk-toggle:hover,.pk-toggle.on{background:rgba(233,206,126,.14);border-color:rgba(233,206,126,.5)}
+.pk-top{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid rgba(226,234,244,.14)}
+.pk-title{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#E2EAF4}
+.pk-toggle{margin-left:auto;padding:5px 10px;border:1px solid rgba(226,234,244,.3);border-radius:999px;
+  background:none;color:rgba(233,238,245,1);font-size:11px;letter-spacing:.06em;cursor:pointer}
+.pk-toggle:hover,.pk-toggle.on{background:rgba(226,234,244,.14);border-color:rgba(226,234,244,.5)}
 .pk-x{width:26px;height:26px;display:grid;place-items:center;background:none;border:0;border-radius:6px;
-  color:rgba(210,166,43,.86);cursor:pointer}
+  color:rgba(233,238,245,.86);cursor:pointer}
 .pk-x:hover{background:rgba(255,255,255,.09);color:#FBF2DC}
 .pk-x svg{width:14px;height:14px;stroke:currentColor;fill:none}
 .pk-body{overflow-y:auto;padding:4px 0 10px}
 .pk-group{padding:4px 0}
 .pk-head{display:flex;align-items:baseline;justify-content:space-between;padding:7px 14px 3px;
-  color:rgba(210,166,43,.74);font-size:10px;letter-spacing:.12em;text-transform:uppercase}
-.pk-head b{font-weight:600;color:rgba(210,166,43,.86)}
+  color:rgba(233,238,245,.74);font-size:10px;letter-spacing:.12em;text-transform:uppercase}
+.pk-head b{font-weight:600;color:rgba(233,238,245,.86)}
 .pk-row{display:flex;align-items:center;gap:10px;width:100%;padding:8px 14px;background:none;border:0;
-  text-align:left;color:rgba(210,166,43,1);cursor:pointer}
-.pk-row:hover{background:rgba(233,206,126,.1)}
-.pk-row:focus-visible{outline:2px solid rgba(226,162,90,.7);outline-offset:-2px}
-.pk-k{flex:0 0 64px;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:rgba(233,206,126,.8)}
+  text-align:left;color:rgba(233,238,245,1);cursor:pointer}
+.pk-row:hover{background:rgba(226,234,244,.1)}
+.pk-row:focus-visible{outline:2px solid rgba(200,212,228,.7);outline-offset:-2px}
+.pk-k{flex:0 0 64px;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:rgba(226,234,244,.8)}
 .pk-n{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
-.pk-d{flex:0 0 auto;font-variant-numeric:tabular-nums;color:rgba(210,166,43,.74);font-size:11px}
-.pk-state{padding:9px 14px;color:rgba(210,166,43,.74);font-size:12px}
-.pk-state.looking{color:rgba(233,206,126,.6)}
+.pk-d{flex:0 0 auto;font-variant-numeric:tabular-nums;color:rgba(233,238,245,.74);font-size:11px}
+.pk-state{padding:9px 14px;color:rgba(233,238,245,.74);font-size:12px}
+.pk-state.looking{color:rgba(226,234,244,.6)}
 /* A partial or failed list says so under the rows it does have, with the two
    ways forward: read it again, or take it to the browser. */
-.pk-foot{display:flex;align-items:center;gap:8px;padding:9px 14px 11px;border-top:1px solid rgba(233,206,126,.14)}
+.pk-foot{display:flex;align-items:center;gap:8px;padding:9px 14px 11px;border-top:1px solid rgba(226,234,244,.14)}
 .pk-foot .pk-state{flex:1;padding:0}
-.pk-again{padding:5px 10px;border:1px solid rgba(233,206,126,.3);border-radius:999px;
-  background:none;color:rgba(210,166,43,1);font-size:11px;letter-spacing:.06em;cursor:pointer;white-space:nowrap}
-.pk-again:hover{background:rgba(233,206,126,.14);border-color:rgba(233,206,126,.5)}
-.pk-note{padding:4px 14px 6px;color:rgba(210,166,43,.74);font-size:11px}
+.pk-again{padding:5px 10px;border:1px solid rgba(226,234,244,.3);border-radius:999px;
+  background:none;color:rgba(233,238,245,1);font-size:11px;letter-spacing:.06em;cursor:pointer;white-space:nowrap}
+.pk-again:hover{background:rgba(226,234,244,.14);border-color:rgba(226,234,244,.5)}
+.pk-note{padding:4px 14px 6px;color:rgba(233,238,245,.74);font-size:11px}
 /* the browser offer, only while the film's own clip is what played */
-.pl-real{padding:7px 12px;border:1px solid rgba(233,206,126,.34);border-radius:999px;background:rgba(10,7,4,.55);
-  color:#E9CE7E;font-size:12px;letter-spacing:.02em;cursor:pointer;-webkit-app-region:no-drag}
-.pl-real:hover{background:rgba(233,206,126,.16);border-color:rgba(233,206,126,.55)}
+.pl-real{padding:7px 12px;border:1px solid rgba(226,234,244,.34);border-radius:999px;background:rgba(10,7,4,.55);
+  color:#E2EAF4;font-size:12px;letter-spacing:.02em;cursor:pointer;-webkit-app-region:no-drag}
+.pl-real:hover{background:rgba(226,234,244,.16);border-color:rgba(226,234,244,.55)}

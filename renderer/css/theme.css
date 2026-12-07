@@ -15,19 +15,29 @@
 @font-face{font-family:'Noto Naskh Arabic';src:url('../assets/fonts/NotoNaskhArabic-normal-400-700-arabic.woff2') format('woff2');font-weight:400 700;font-style:normal;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+0870-0891,U+0897-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+204F,U+2E41,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC}
 
 :root{
-  --bg:#06070a; --panel:#0f1116; --panel2:#15181e; --line:rgba(255,255,255,.075);
+  --bg:#14161A; --panel:#1A1D22; --panel2:#202329; --line:rgba(212,222,234,.13);
   /* Item 10: every text colour is the accent gold itself. Hierarchy is size,
      weight and opacity, not a paler gold: there is no second gold. The three
      steps below are the whole scale, and each one is measured against the
      ground: 1.0 = 8.78:1, .86 = 6.6:1, .74 = 5.1:1. Nothing readable sits
      below .74. Artwork, video and the red LIVE pill are not text and keep
      their own colours. */
-  --text:#D2A62B; --muted:rgba(210,166,43,.86); --dim:rgba(210,166,43,.74);
-  --accent:#D2A62B; --accent-ink:#120d05;
-  --poster-w:172px; --poster-h:258px; --rail:88px; --gap:16px; --radius:8px;
+  --text:#E9EEF5; --muted:rgba(233,238,245,.86); --dim:rgba(233,238,245,.74);
+  --accent:#E9EEF5; --accent-ink:#14161A;
+  --poster-w:150px; --poster-h:225px; --rail:88px; --gap:16px; --radius:9px;
   --font:'Inter',-apple-system,'Segoe UI',system-ui,sans-serif;
   --display:'Playfair Display',Georgia,serif;
   --brand-font:'Inter',-apple-system,'Segoe UI',system-ui,sans-serif;
+  /* NOCTURNE scheme 1 (platinum on charcoal) glass tokens, from the theme
+     package's tokens.json. The contrast ladder above is the scheme's own:
+     computed from this ground and this ink with WCAG relative luminance,
+     1.0 = 15.6:1, .86 = 11.5:1, .74 = 8.9:1. The old 8.78/6.6/5.1 numbers
+     belonged to the gold ground. */
+  --ground:#14161A; --ground-rgb:20,22,26; --ink-rgb:233,238,245;
+  --sheen:236,241,248; --line-rgb:212,222,234; --glint:226,234,244;
+  --hair:rgba(212,222,234,.13); --hair2:rgba(212,222,234,.26);
+  --glass:rgba(20,22,26,.52); --glass-d:rgba(20,22,26,.66);
+  --g1:rgba(233,238,245,.92); --g2:rgba(233,238,245,.86); --g3:rgba(233,238,245,.74);
 }
 .brand-word,.connect-card .wordmark,.boot-mark{font-family:var(--brand-font);letter-spacing:.42em}
 .brand-word{letter-spacing:.16em;font-size:13px}
@@ -51,12 +61,12 @@
 .live-bill{position:relative;height:360px;margin:4px 0 26px;border-radius:12px;overflow:hidden;background:#0b0e13}
 .lb-art{position:absolute;inset:0}
 .lb-art img{width:100%;height:100%;object-fit:cover;opacity:.5;filter:blur(2px) saturate(1.05)}
-.lb-fade{position:absolute;inset:0;background:linear-gradient(to top,#07080b 2%,rgba(7,8,11,.7) 42%,rgba(7,8,11,.25) 100%),linear-gradient(94deg,#07080b 6%,rgba(7,8,11,.6) 44%,transparent 80%)}
+.lb-fade{position:absolute;inset:0;background:linear-gradient(to top,#07080b 2%,rgba(20,22,26,.7) 42%,rgba(20,22,26,.25) 100%),linear-gradient(94deg,#07080b 6%,rgba(20,22,26,.6) 44%,transparent 80%)}
 .lb-body{position:relative;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;padding:30px 40px}
 .lb-live{display:flex;align-items:center;gap:7px;font-size:10px;letter-spacing:.2em;color:#ff7b85;font-weight:600}
 .lb-live i{width:6px;height:6px;border-radius:50%;background:#ff4d5a;animation:pulse 1.6s infinite}
 .lb-body h1{font-family:var(--display);font-size:46px;line-height:1.02;font-weight:600;letter-spacing:-.02em;max-width:70%}
-.lb-meta{display:flex;align-items:center;gap:10px;font-size:12px;color:rgba(210,166,43,.86)}
+.lb-meta{display:flex;align-items:center;gap:10px;font-size:12px;color:rgba(233,238,245,.86)}
 .lb-meta i{width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.6}
 .lb-bar{width:340px;height:3px;background:rgba(255,255,255,.2);border-radius:2px;margin:2px 0 6px}
 .lb-bar i{display:block;height:100%;background:var(--accent);border-radius:2px}
@@ -75,9 +85,9 @@
 
 /* home billboard + rails */
 .hero-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.95}
-.hero .hero-scrim{background:linear-gradient(to top,#07080b 1%,rgba(7,8,11,.55) 34%,transparent 72%),linear-gradient(96deg,#07080b 4%,rgba(7,8,11,.72) 38%,rgba(7,8,11,.12) 82%)}
+.hero .hero-scrim{background:linear-gradient(to top,#07080b 1%,rgba(20,22,26,.55) 34%,transparent 72%),linear-gradient(96deg,#07080b 4%,rgba(20,22,26,.72) 38%,rgba(20,22,26,.12) 82%)}
 .hero-body{justify-content:flex-end;padding:34px 44px}
-.hero-score{color:#D2A62B;font-weight:600}
+.hero-score{color:#E9EEF5;font-weight:600}
 .cw-tile{width:250px;flex:0 0 auto;cursor:pointer}
 .cw-art{position:relative;height:140px;border-radius:7px;overflow:hidden;background:linear-gradient(158deg,#1a2230,#0b0e14);border:1px solid rgba(255,255,255,.07)}
 .cw-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}

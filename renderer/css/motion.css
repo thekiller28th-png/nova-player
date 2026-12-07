@@ -21,9 +21,9 @@
 /* ---------- 06 top bar on scroll: 60 -> 48, blur 0 -> 14, 240ms inout ---------- */
 .topbar{transition:height 240ms var(--m-inout), background 240ms var(--m-inout),
   backdrop-filter 240ms var(--m-inout), -webkit-backdrop-filter 240ms var(--m-inout), border-color 240ms var(--m-inout)}
-body.bar-scrolled .topbar{height:48px;background:linear-gradient(180deg,rgba(11,8,4,.72),rgba(11,8,4,.72));
+body.bar-scrolled .topbar{height:48px;background:linear-gradient(180deg,rgba(20,22,26,.72),rgba(20,22,26,.72));
   backdrop-filter:blur(var(--bar-blur)) saturate(1.15);-webkit-backdrop-filter:blur(var(--bar-blur)) saturate(1.15);
-  border-bottom-color:rgba(255,226,170,.16)}
+  border-bottom-color:rgba(212,222,234,.16)}
 body.bar-scrolled .topbar .nav-item{padding:16px 0 14px}
 body.bar-scrolled .topbar .nav-item.on::after{bottom:10px}
 

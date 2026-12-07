@@ -25,7 +25,7 @@
 .t10 .topbar .wctl .ctl.icon{
   position:relative;flex:0 0 auto;width:36px;height:36px;padding:0;margin:0;border-radius:0;
   display:inline-flex;align-items:center;justify-content:center;
-  color:rgba(210,166,43,1);cursor:pointer;
+  color:rgba(233,238,245,1);cursor:pointer;
   transition:color 130ms cubic-bezier(.22,.61,.36,1)}
 .t10 .topbar .wctl .ctl.icon:not(.pri){background:none;background-image:none;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 .t10 .topbar .wctl .ctl::before{content:none}   /* app.css's -3px hit overlay would overlap the 4px gaps now that the boxes are the real targets */
@@ -50,11 +50,11 @@
   left:9.51px;top:17px;width:16.97px;height:2px}
 .t10 .topbar .wctl .ctl.close .ct::before{transform:rotate(45deg)}
 .t10 .topbar .wctl .ctl.close .ct::after{transform:rotate(-45deg)}
-.t10 .topbar .wctl .ctl.icon:not(.pri):hover,.t10 .topbar .wctl .ctl.icon:not(.pri).st-h{color:#E2A25A}
+.t10 .topbar .wctl .ctl.icon:not(.pri):hover,.t10 .topbar .wctl .ctl.icon:not(.pri).st-h{color:#C8D4E4}
 .t10 .topbar .wctl .ctl.icon.close:not(.pri):hover,.t10 .topbar .wctl .ctl.icon.close:not(.pri).st-h{color:#E06A55}
-.t10 .topbar .wctl .ctl.icon:not(.pri):active,.t10 .topbar .wctl .ctl.icon:not(.pri).st-a{color:#C99354}
+.t10 .topbar .wctl .ctl.icon:not(.pri):active,.t10 .topbar .wctl .ctl.icon:not(.pri).st-a{color:#B9C2CE}
 .t10 .topbar .wctl .ctl.icon.close:not(.pri):active,.t10 .topbar .wctl .ctl.icon.close:not(.pri).st-a{color:#B94E3C}
-.t10 .topbar .wctl .ctl.icon:focus-visible{outline:2px solid rgba(226,162,90,.75);outline-offset:-6px}
+.t10 .topbar .wctl .ctl.icon:focus-visible{outline:2px solid rgba(200,212,228,.75);outline-offset:-6px}
 /* the board's clearance at the big size: 34 clear of the avatar. That 34 is the
    bar's 16px gap plus this 18px, and it survives the flush-right change below
    untouched. Do not "tidy" it into .topbar gap or padding: that would move the

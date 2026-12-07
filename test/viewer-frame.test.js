@@ -42,10 +42,10 @@ check('the frame still clips anything that would spill', /\.viewer\{[^}]*overflo
 /* the viewer is the only place these buttons live, so the rule cannot drift */
 check('the viewer markup still owns exactly two .vicons buttons',
   (views.match(/<span class="vicons">/g) || []).length === 1);
-check('narrow windows shorten the channel rows instead of cramping the name',
-  /@media \(max-width:1000px\)\{\s*\.ch-row\{height:calc\(52px \* var\(--k\)\)\}/.test(css));
-check('the row keeps a tile that still fits its 52px row',
-  /\.ch-row \.tile\{width:calc\(34px \* var\(--k\)\)/.test(css));
+check('narrow windows tighten the row instead of cramping the name',
+  /@media \(max-width:1000px\)\{[\s\S]{0,400}\.ch-row\{gap:calc\(10px \* var\(--k\)\)/.test(css));
+check('every row shares one height, so the pitch equals the row',
+  /\.ch-row\{[\s\S]{0,400}height:calc\(58px \* var\(--k\)\)/.test(css));
 
 for (const c of checks) {
   if (!c.pass) console.log('FAIL  ' + c.name + (c.detail !== undefined ? '  [' + c.detail + ']' : ''));

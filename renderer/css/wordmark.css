@@ -17,7 +17,7 @@
   letter-spacing:.18em;
   /* the mark is text like everything else: it follows the one gold token
      rather than carrying its own cream, which outranked .v15 .brand */
-  color:var(--p-ink,#D2A62B);
+  color:var(--p-ink,#E9EEF5);
   white-space:nowrap;
   flex:0 0 auto;
 }
