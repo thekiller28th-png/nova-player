@@ -80,6 +80,17 @@
 .ch-row.on .tile{border-color:rgba(226,162,90,.42)}
 
 /* ---------- the viewer pane ---------- */
+/* The overlay's own icons had no size, so the two 24px glyphs in .vicons made
+   the transport row taller than the frame and hung 7px below its bottom edge
+   at 900, 1024 and 1280 (measured: two <rect> boxes at y 222-238 against a
+   viewer bottom of 213). They are sized here, and the frame keeps a floor so
+   the title, scrubber and controls never press against the bottom. */
+.viewer{min-height:calc(176px * var(--k))}
+.viewer .vplay svg{width:calc(11px * var(--k));height:calc(11px * var(--k));display:block}
+.viewer .vicons button svg{width:calc(12px * var(--k));height:calc(12px * var(--k));display:block}
+.viewer .expand svg{width:calc(9px * var(--k));height:calc(9px * var(--k));display:block}
+.viewer .vctl{min-height:calc(22px * var(--k))}
+
 .view-pane{min-width:0;display:flex;flex-direction:column;gap:calc(12px * var(--k))}
 .viewer{position:relative;aspect-ratio:16/9;border-radius:calc(9px * var(--k));overflow:hidden;
   border:1px solid rgba(255,226,170,.16);box-shadow:0 18px 44px rgba(0,0,0,.55);background:#0B0804}
@@ -120,3 +131,11 @@
   background:none;color:#D2A62B;font:inherit;font-size:calc(7.6px * var(--k));letter-spacing:.20em;text-transform:uppercase;cursor:pointer;
   display:flex;align-items:center;justify-content:center;gap:8px}
 .viewer-expand:hover{background:rgba(255,232,186,.06)}
+
+/* Narrow windows: the list is what he scrolls, so the rows give up height
+   before the name gives up room. 58 -> 52 at 1000 and below still clears the
+   34px tile with room either side. */
+@media (max-width:1000px){
+  .ch-row{height:calc(52px * var(--k))}
+  .ch-row .tile{width:calc(34px * var(--k));height:calc(34px * var(--k))}
+}
