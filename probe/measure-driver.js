@@ -642,8 +642,13 @@ const PROBE = `(() => {
         return b.width >= 40 && b.height >= 10 && b.top >= 0 && b.left >= 0 &&
                b.bottom <= window.innerHeight && b.right <= window.innerWidth;
       };
-      const caps = [...document.querySelectorAll('.poster-cap')].filter(onScreen);
-      if (!caps.length) return { ok: false, why: 'no caption is drawn on screen' };
+      /* Every card that draws a caption draws it the same way: a <b> title and
+         a <span> line under the art. The Top 10 cards use .t10-cap and the
+         Continue watching cards .cw-cap, so all three are read here rather than
+         the poster caption alone. */
+      const caps = [...document.querySelectorAll('.poster-cap, .t10-cap, .cw-cap')].filter(onScreen);
+      const cards = document.querySelectorAll('.poster, .t10-card, .cw-card').length;
+      if (!caps.length) return { ok: false, why: 'no caption is fully inside the viewport', cards: cards, drawn: document.querySelectorAll('.poster-cap, .t10-cap, .cw-cap').length };
       let best = null, bestLen = -1;
       for (const c of caps) {
         const b = c.querySelector('b');

@@ -1796,7 +1796,14 @@ function Caption-Check([string]$label, [int]$w, [int]$hgt) {
       return $r
     }
     $c = $st.caption
-    if (-not ($c -and $c.ok)) { $r.detail = ('no card caption on the home screen at {0}x{1}' -f $w, $hgt); return $r }
+    if (-not ($c -and $c.ok)) {
+      $why = $(if ($c) { [string]$c.why } else { 'the page gave no answer' })
+      $drawn = 0; $cards = 0
+      try { $drawn = [int]$c.drawn } catch { $drawn = 0 }
+      try { $cards = [int]$c.cards } catch { $cards = 0 }
+      $r.detail = ('at {0}x{1}: {2} - the home screen holds {3} card(s) and draws {4} caption(s), but none of them is fully inside the {5}x{6} viewport, so no clamp could be judged' -f $w, $hgt, $why, $cards, $drawn, $w, $hgt)
+      return $r
+    }
     $r.measured = $true
     Shot ('caption_' + $label)
     $r.detail = ('at {0}x{1}: the longest title on screen is "{2}" ({3} chars) in a {4}x{5} caption; title {6} line(s) {7} px, cut {8}, ellipsis {9}, clamp "{10}"; meta {11} line(s) {12} px "{13}", overflows {14}; chip "{15}"' -f $w, $hgt, $c.title, ([string]$c.title).Length, $c.capW, $c.capH, $c.titleLines, $c.titleH, $c.titleCut, $c.titleEllipsis, $c.titleClamp, $c.metaLines, $c.metaH, $c.metaText, $c.metaOverflow, $c.chip)
