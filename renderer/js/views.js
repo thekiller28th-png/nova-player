@@ -978,9 +978,15 @@
     if (!filtered.length) { host.innerHTML = emptyState('Nothing here yet', 'Pick another category, or your provider has none in this one.'); return; }
     /* one column of full-width rows: the windowed list only draws the rows on
        screen, so a provider with ten thousand channels costs the same as eight */
+    /* One number, two consumers: the windowed list's slot height and the row's
+       own height, handed to the CSS as a custom property. They were two
+       numbers before (58 from here, 52 from a media query) and the slot won,
+       so every row sat in a taller slot than it filled. */
+    const rowH = Math.round((window.innerWidth <= 1000 ? 46 : 58) * paneK());
+    host.style.setProperty('--ch-row-h', rowH + 'px');
     host._vg = Virtual.grid(host, filtered, {
       card: (c) => chRow(c, filtered.indexOf(c) + 1, hasEpg),
-      minW: 1e6, gapX: 0, gapY: 0, fixedH: Math.round(58 * paneK()), ratio: 0, capH: 0
+      minW: 1e6, gapX: 0, gapY: 0, fixedH: rowH, ratio: 0, capH: 0
     });
     let win = {};
     if (hasEpg) { try { win = (await API.shortEpg(filtered.slice(0, 60).map((c) => c.id))) || {}; } catch (e) { win = {}; } }

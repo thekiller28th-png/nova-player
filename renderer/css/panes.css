@@ -132,10 +132,14 @@
   display:flex;align-items:center;justify-content:center;gap:8px}
 .viewer-expand:hover{background:rgba(255,232,186,.06)}
 
-/* Narrow windows: the list is what he scrolls, so the rows give up height
-   before the name gives up room. 58 -> 52 at 1000 and below still clears the
-   34px tile with room either side. */
+/* The row's height is the same number the windowed list positions it with,
+   handed in by views.js as --ch-row-h. The fallback is only for the first
+   paint before the list is built. */
+.ch-row{height:var(--ch-row-h,calc(58px * var(--k)))}
+/* Narrow windows: the rows give up height before the name gives up room, so
+   more of the list is on screen without the text getting smaller. 46 still
+   clears the 32px tile and its two lines. */
 @media (max-width:1000px){
-  .ch-row{height:calc(52px * var(--k))}
-  .ch-row .tile{width:calc(34px * var(--k));height:calc(34px * var(--k))}
+  .ch-row .tile{width:calc(32px * var(--k));height:calc(32px * var(--k))}
+  .ch-row{gap:calc(10px * var(--k))}
 }

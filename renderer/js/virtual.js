@@ -15,9 +15,14 @@
 
   function grid(host, items, opts) {
     const o = opts || {};
-    const gapX = o.gapX || 16;
-    const gapY = o.gapY || 22;
-    const minW = o.minW || 150;
+    /* `|| default` turned an explicit 0 into the default, so the Live TV list
+       asked for gapY 0 and got 22: its rows were laid out on an 80px pitch
+       while each row was 58 tall, which is why the channel list looked sparse
+       with a 22px empty band between every row. A nullish check keeps a
+       deliberate zero. */
+    const gapX = o.gapX == null ? 16 : o.gapX;
+    const gapY = o.gapY == null ? 22 : o.gapY;
+    const minW = o.minW == null ? 150 : o.minW;
     const ratio = o.ratio == null ? 1.5 : o.ratio;   // 2:3 poster
     const capH = o.capH == null ? 46 : o.capH;       // caption under a poster
     const fixedH = o.fixedH || 0;                    // channel cards: known height
