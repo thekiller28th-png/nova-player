@@ -119,8 +119,11 @@ const server = http.createServer((req, res) => {
       }
       case 'get_series_info': {
         const s = SERIES.find((x) => String(x.series_id) === String(q.get('series_id'))) || SERIES[0];
+        /* One episode of the first series is a real mkv, so the app's own
+           converter has something to remux: a panel that never offers a
+           container other than mp4 cannot exercise the fallback at all. */
         const episodes = { '1': [1, 2, 3].map((n) => ({ id: s.series_id + '1' + n, episode_num: n, title: 'Episode ' + n,
-          container_extension: 'mp4', custom_sid: '', added: String(now() - 86400), season: 1,
+          container_extension: (String(s.series_id) === '5000' && n === 3) ? 'mkv' : 'mp4', custom_sid: '', added: String(now() - 86400), season: 1,
           info: { plot: 'Episode ' + n, duration: '00:48:00', rating: 7.5, movie_image: '' }, direct_source: '' })) };
         return json(res, { seasons: [{ season_number: 1, name: 'Season 1' }], info: s, episodes });
       }
@@ -134,6 +137,8 @@ const server = http.createServer((req, res) => {
   }
   if (p.startsWith('/art/')) return serveFile(req, res, path.join(MEDIA, 'art', path.basename(p)), 'image/png');
   if (p.endsWith('.mp4')) return serveFile(req, res, path.join(MEDIA, 'movie.mp4'), 'video/mp4');
+  /* the one mkv the workflow generates, served under whatever id asks for it */
+  if (p.endsWith('.mkv')) return serveFile(req, res, path.join(MEDIA, '32013.mkv'), 'video/x-matroska');
   if (p === '/subs/en.srt') return serveFile(req, res, path.join(MEDIA, 'en.srt'), 'text/plain');
   res.writeHead(404); res.end('not found');
 });

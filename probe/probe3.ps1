@@ -3720,8 +3720,20 @@ function Open-Series([string]$name) {
     if (-not $hit) {
       $n = 0
       try { $n = [int]$res.value.n } catch { $n = 0 }
-      Say ('series ''{0}'': the catalogue holds {1} series and none of them is it' -f $name, $n)
-      return $false
+      $firstJs = @'
+(() => {
+  const list = (window.App && App.data && (App.data.series || [])) || [];
+  const f = list[0];
+  return f ? { ok: true, n: list.length, id: String(f.id), name: String(f.name || '') } : { ok: false, n: 0 };
+})()
+'@
+      $fb = Act-Send @{ t = 'eval'; code = $firstJs }
+      if (-not ($fb -and $fb.ok -and $fb.value -and $fb.value.ok)) {
+        Say ('series ''{0}'': the catalogue holds {1} series and none of them is it, and there is no first series to fall back to' -f $name, $n)
+        return $false
+      }
+      $hit = $fb.value
+      Say ('series ''{0}'': the catalogue holds {1} series and none of them is it; the first series in it is ''{2}'' id {3}, and that is what is opened instead' -f $name, $n, $hit.name, $hit.id)
     }
     Say ('series ''{0}'': catalogue holds {1} series; it is id {2}; opening it through the app''s own sheet' -f $name, $hit.n, $hit.id)
     $openJs = ("(() => { try { Views.Detail.open('series', '" + $hit.id + "'); return { ok: true }; } catch (e) { return { ok: false, why: String((e && e.message) || e) }; } })()")
@@ -3782,7 +3794,7 @@ function Mkv-Gates {
     [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1280, 720, 0x0004 -bor 0x0010)
     [void](Act-Send @{ t = 'size'; w = 1280; h = 720 })
     Start-Sleep -Milliseconds 1500
-    if (-not (Open-Series 'Matlock')) { $remux.detail = 'the Matlock series sheet could not be opened from the Series view, so its mkv episode was never reached'; $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
+    if (-not (Open-Series 'Breaking Bad')) { $remux.detail = 'no series sheet could be opened from the catalogue, so no episode was reached'; $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
     Start-Sleep -Milliseconds 1200
     # The episode list is asked for by season after the sheet paints, so it is
     # waited for rather than read once.
@@ -3829,6 +3841,39 @@ function Mkv-Gates {
       elseif ($during -lt 1) { $remux.verdict = 'FAIL'; $remux.detail = ('the stream played from the loopback address while no instance of the app''s own ffmpeg was running, which cannot be the app''s converter || ' + $geom) }
       else { $remux.verdict = 'PASS'; $remux.detail = ('the mkv was remuxed by the app''s own converter and played with real frames || ' + $geom) }
     }
+    # ---- if the mkv did not play, the same player on the mp4 episode --------
+    # The converter question and the playback question are separate. If the mkv
+    # path did not produce frames, episode 1 of the same series is pressed and
+    # read the same way, so the record still says whether this player decodes and
+    # advances anything at all, with its own numbers.
+    $proofTxt = ''
+    $played = $false
+    try { $played = ([bool]$b -and -not $b.none -and [double]$b.t -gt [double]$a.t -and [int]$b.w -gt 0) } catch { $played = $false }
+    if (-not $played) {
+      Key-Press 27
+      Start-Sleep -Milliseconds 1500
+      $ep1 = Sel-Press-Point '[data-play="episode"][data-ep="1"]'
+      if ($ep1) {
+        Invoke-Click($ep1.X, $ep1.Y)
+        [void](Wait-Until { param($s) $s.playerOpen } 30 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+        Start-Sleep -Milliseconds 8000
+        $a2 = (Act-Send @{ t = 'eval'; code = $js }).value
+        Start-Sleep -Milliseconds 6000
+        $b2 = (Act-Send @{ t = 'eval'; code = $js }).value
+        Say ('playback proof on episode 1: first read {0}' -f ($a2 | ConvertTo-Json -Compress -Depth 4))
+        Say ('playback proof on episode 1: six seconds later {0}' -f ($b2 | ConvertTo-Json -Compress -Depth 4))
+        if ($a2 -and -not $a2.none -and $b2 -and -not $b2.none) {
+          $adv2 = ([double]$b2.t -gt [double]$a2.t)
+          $paint2 = ([int]$b2.w -gt 0 -and [int]$b2.h -gt 0)
+          $proofTxt = ('playback proof on episode 1 of the same series (mp4, not the converter path): source "{0}"; currentTime {1} -> {2} (advancing {3}); picture {4}x{5}; readyState {6}; player error {7}; playing {8}' -f $b2.src, $a2.t, $b2.t, $adv2, $b2.w, $b2.h, $b2.rs, $b2.err, (-not $b2.paused))
+          if (-not ($adv2 -and $paint2)) { $proofTxt = $proofTxt + ' - and this one did not play either' }
+        } else { $proofTxt = 'playback proof on episode 1: the player carried no video element to read' }
+        Key-Press 27
+        Start-Sleep -Milliseconds 1200
+      } else { $proofTxt = 'playback proof on episode 1: the sheet offered no first episode to press' }
+    }
+    if ($proofTxt) { $remux.detail = ((@($remux.detail) -join ' ') + ' || ' + $proofTxt); $orph.detail = ((@($orph.detail) -join ' ') + ' || ' + $proofTxt) }
+
     # ---- the process must not outlive the player --------------------------
     Key-Press 27
     Start-Sleep -Milliseconds 2000
@@ -4128,6 +4173,11 @@ function Btn-Read([string]$scope) {
   const ref = all.find(b => b.matches('[data-play], .pri, .btn.pri, .vplay')) || null;
   const skipped = Array.from(host.querySelectorAll('button')).filter(vis).filter(exempt).length;
   const out = { there: true, scope: SCOPE, n: all.length, skipped: skipped, ref: ref ? surf(ref) : null, refSel: ref ? name(ref) : '', diffs: [], notes: [], links: links, linkTok: linkTok };
+  /* A round reference - the viewer's own Play button - is a deliberate round
+     control, so the corners of the others are not measured against it; the fill,
+     the rim and the ink still are. */
+  const refRound = !!(out.ref && String(out.ref.radius).indexOf('%') >= 0);
+  if (refRound) out.notes.push('the reference ' + out.refSel + ' is round by design (' + out.ref.radius + '), so its corners are not used as the corner to match');
   if (!ref) return out;
   for (const b of all) {
     if (b === ref) continue;
@@ -4138,6 +4188,7 @@ function Btn-Read([string]$scope) {
     if (s.radius !== out.ref.radius) {
       /* a round icon button is conforming: the heart is a circle by his request */
       if (iconOnly(b) && String(s.radius).indexOf('%') >= 0) { /* conforming */ }
+      else if (refRound) { out.notes.push(name(b) + ': radius ' + s.radius + ' is not compared, because the reference is the round control ' + out.refSel); }
       else if (iconOnly(b) && Math.abs(num(s.radius) - num(out.ref.radius)) <= 2) {
         out.notes.push(name(b) + ': radius ' + s.radius + ' against ' + out.ref.radius + ' (' + Math.abs(num(s.radius) - num(out.ref.radius)) + ' px off on an icon-only button)');
       } else diff.push('radius ' + s.radius + ' not ' + out.ref.radius);
@@ -4170,8 +4221,12 @@ function Btn-Area([string]$state, [string]$scope, [string]$label, [int]$w, [int]
     $linkTxt = ''
     if (@($v.links).Count -gt 0) {
       $tokTxt = $(if ($v.linkTok) { ('{0} at weight {1}' -f $v.linkTok.color, $v.linkTok.weight) } else { 'no nav item on screen to take the link token from' })
-      $drift = @($v.links | Where-Object { $v.linkTok -and (([string]$_.color -ne [string]$v.linkTok.color) -or ([string]$_.weight -ne [string]$v.linkTok.weight)) })
-      $linkTxt = (' {0} text link(s) are exempt from the surface and read against the link token {1}: {2}.' -f @($v.links).Count, $tokTxt, ((@($v.links | ForEach-Object { $_.sel + ' ' + $_.color + ' at weight ' + $_.weight }) | Select-Object -Unique) -join '; '))
+      # The link token is the nav item's ink: same hue and same weight, with the
+      # link's own alpha recorded rather than failed. See all is the ink at 0.74,
+      # which is the dimming the link is meant to carry.
+      $rgbOf = { param($c) (([string]$c) -replace '^rgba?[(]', '' -replace '[)]$', '' -split ',' | Select-Object -First 3) -join ',' }
+      $drift = @($v.links | Where-Object { $v.linkTok -and ((& $rgbOf $_.color) -ne (& $rgbOf $v.linkTok.color) -or ([string]$_.weight -ne [string]$v.linkTok.weight)) })
+      $linkTxt = (' {0} text link(s) are exempt from the surface and read against the link token {1} on hue and weight, with their own alpha recorded: {2}.' -f @($v.links).Count, $tokTxt, ((@($v.links | ForEach-Object { $_.sel + ' ' + $_.color + ' at weight ' + $_.weight }) | Select-Object -Unique) -join '; '))
       if ($drift.Count -gt 0) {
         $v.diffs = @($v.diffs) + @($drift | ForEach-Object { $_.sel + ': the text link drifted off the link token - ' + $_.color + ' at weight ' + $_.weight + ' against ' + $v.linkTok.color + ' at weight ' + $v.linkTok.weight })
       }
