@@ -4516,7 +4516,11 @@ function Bar-All {
   $detail = ('{0} of {1} page-and-size readings passed; ' -f $passes, $rows.Count)
   if ($fails.Count -gt 0) { $detail = $detail + (($fails | ForEach-Object { $_.detail }) -join ' || ') + ' || ' }
   $detail = $detail + (($rows | Where-Object { $_.verdict -eq 'PASS' } | Select-Object -First 4 | ForEach-Object { $_.detail }) -join ' || ')
-  $named = @($rows | Where-Object { $_.verdict -eq 'PASS' -and $_.detail -match '^(sheet|favs|settings) at ' })
+  # The player's rows are printed too, because they carry the reading that
+  # settles the title question: where #player .pl-title lands with the pointer
+  # over the picture and the controls showing. A reading that only exists in a
+  # row the summary drops is a reading nobody can check.
+  $named = @($rows | Where-Object { $_.verdict -eq 'PASS' -and $_.detail -match '^(sheet|favs|settings|player) at ' })
   if ($named.Count -gt 0) { $detail = $detail + ' || ' + (($named | ForEach-Object { $_.detail }) -join ' || ') }
   return @{ verdict = $verdict; detail = $detail }
 }
