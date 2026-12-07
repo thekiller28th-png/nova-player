@@ -165,7 +165,7 @@ body{background:var(--p-ground);color:var(--p-ink)}
 /* The shortcut chip gives up its room before the placeholder does: below 1400
    the field is narrow enough that keeping the chip clipped "Search movies,
    series" to its first ten characters. */
-@media (max-width:1400px){ .topbar .searchbox kbd{display:none} }
+@media (max-width:1519px){ .topbar .searchbox kbd{display:none} }
 
 
 /* connection pill + avatar */

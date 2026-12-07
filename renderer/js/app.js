@@ -207,7 +207,14 @@
      padding. The word is the same one the field does at every size, just short. */
   function fitSearch() {
     const i = $('#search-input');
-    if (i) i.placeholder = window.innerWidth < 1120 ? 'Search' : 'Search movies, series';
+    /* Three lengths, not two. Between 1120 and 1520 the field is 187px wide
+       with the Ctrl K chip in it, and "Search movies, series" was cut off at
+       "Search movies, s" (seen at 1440x900). The chip goes at 1520 and the
+       word shortens there, so the placeholder is never a truncated word. */
+    if (i) {
+      const w = window.innerWidth;
+      i.placeholder = w < 1120 ? 'Search' : (w < 1520 ? 'Search titles' : 'Search movies, series');
+    }
   }
   window.addEventListener('resize', fitSearch);
 
