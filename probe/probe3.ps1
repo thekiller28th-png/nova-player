@@ -4125,8 +4125,30 @@ function Mkv-Gates {
         Say ('converter fixture: pressing episode 2, which the mock serves as .avi')
         Invoke-Click($ep2.X, $ep2.Y)
         [void](Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
-        Start-Sleep -Milliseconds 12000
-        $cDuring = @(Ff-Bundled $ffPath).Count
+        # A -c copy of a thirty-second file is over in about two seconds, so one
+        # sample twelve seconds in measures nothing at all. The process list is
+        # polled from the press onwards and the highest count seen is the
+        # evidence, with when it was first and last seen, so a converter that
+        # ran and finished cannot be reported as one that never ran.
+        $cMax = 0
+        $cHits = 0
+        $cFirstMs = -1
+        $cLastMs = -1
+        $poll0 = [DateTimeOffset]::UtcNow
+        for ($k = 0; $k -lt 60; $k++) {
+          $n = @(Ff-Bundled $ffPath).Count
+          if ($n -gt $cMax) { $cMax = $n }
+          if ($n -gt 0) {
+            $cHits++
+            $el = [int]([DateTimeOffset]::UtcNow - $poll0).TotalMilliseconds
+            if ($cFirstMs -lt 0) { $cFirstMs = $el }
+            $cLastMs = $el
+          }
+          if ($cMax -gt 0 -and $k -ge 18) { break }
+          Start-Sleep -Milliseconds 400
+        }
+        $cDuring = $cMax
+        Say ('converter fixture: ffmpeg polled {0} time(s), highest count {1}, first seen {2} ms, last seen {3} ms after the press' -f ($k + 1), $cMax, $cFirstMs, $cLastMs)
         $ca = (Act-Send @{ t = 'eval'; code = $js }).value
         Start-Sleep -Milliseconds 6000
         $cb = (Act-Send @{ t = 'eval'; code = $js }).value
@@ -4141,7 +4163,7 @@ function Mkv-Gates {
           $cVia = ([string]$cb.src -match '/remux/')
           $cAdv = ([double]$cb.t -gt [double]$ca.t)
           $cPaint = ([int]$cb.w -gt 0 -and [int]$cb.h -gt 0)
-          $cGeom = ('fixture .avi; video source "{0}"; currentTime {1} -> {2} (advancing {3}); picture {4}x{5}; paused {6}; readyState {7}; player error {8}; the app''s own ffmpeg running during it: {9}' -f $cb.src, $ca.t, $cb.t, $cAdv, $cb.w, $cb.h, $cb.paused, $cb.rs, $cb.err, $cDuring)
+          $cGeom = ('fixture .avi; video source "{0}"; currentTime {1} -> {2} (advancing {3}); picture {4}x{5}; paused {6}; readyState {7}; player error {8}; the app''s own ffmpeg seen {9} time(s) in {10} poll(s), highest count {11}, first at {12} ms and last at {13} ms after the press' -f $cb.src, $ca.t, $cb.t, $cAdv, $cb.w, $cb.h, $cb.paused, $cb.rs, $cb.err, $cHits, ($k + 1), $cMax, $cFirstMs, $cLastMs)
           if ($cb.diag) { $cGeom = $cGeom + (' || the app''s own record: status {0}, type "{1}", bytes {2}, engine "{3}", code "{4}", converter "{5}"{6}' -f $cb.diag.status, $cb.diag.type, $cb.diag.bytes, $cb.diag.engine, $cb.diag.code, $cb.diag.remux, $(if ($cb.diag.bin) { ' using ' + $cb.diag.bin } else { '' })) }
           if (-not $cVia) { $conv.verdict = 'FAIL'; $conv.detail = ('the .avi fixture never came back from the app''s loopback converter, so whatever played was not the converter || ' + $cGeom) }
           elseif ($cDuring -lt 1) { $conv.verdict = 'FAIL'; $conv.detail = ('the stream came from the loopback address while no instance of the app''s own ffmpeg was running, which cannot be the app''s converter || ' + $cGeom) }
@@ -4159,11 +4181,16 @@ function Mkv-Gates {
     $st = Get-State
     if ($st.playerOpen) { [void](Ensure-Home) }
     Start-Sleep -Milliseconds 5000
+    $afterClose = @(Ff-Bundled $ffPath).Count
+    Start-Sleep -Milliseconds 5000
     $after = @(Ff-Bundled $ffPath).Count
-    Say ('converter: {0} instance(s) of the app''s own ffmpeg five seconds after the player closed' -f $after)
-    $orph = @{ verdict = 'NOT MEASURED'; detail = ('before the mkv: {0} instance(s); during playback: {1}; five seconds after the player closed: {2}' -f $before, $during, $after) }
-    if ($during -lt 1) { $orph.detail = ('no instance of the app''s own ffmpeg was seen while the mkv played, so there was nothing to orphan; ' + $orph.detail) }
-    elseif ($after -gt 0) { $orph.verdict = 'FAIL'; $orph.detail = ('the converter outlived the player; ' + $orph.detail) }
+    Say ('converter: {0} instance(s) of the app''s own ffmpeg just after the player closed, {1} five seconds later' -f $afterClose, $after)
+    # The attempt that ran the converter is the one that can leave a process
+    # behind, so the orphan check hangs on that one. The mkv count stays in the
+    # record as context: on this build it is zero because nothing needed it.
+    $orph = @{ verdict = 'NOT MEASURED'; detail = ('before any playback: {0} instance(s); during the mkv: {1}; during the .avi conversion: highest {2} over {3} poll(s); just after the player closed: {4}; five seconds later: {5}' -f $before, $during, $cDuring, ($k + 1), $afterClose, $after) }
+    if ($cDuring -lt 1) { $orph.detail = ('no instance of the app''s own ffmpeg was seen at any point in the polled conversion attempt, so there was nothing to orphan; ' + $orph.detail) }
+    elseif ($after -gt 0 -or $afterClose -gt 0) { $orph.verdict = 'FAIL'; $orph.detail = ('the converter outlived the player; ' + $orph.detail) }
     else { $orph.verdict = 'PASS' }
   } catch {
     if ($remux.verdict -eq 'NOT MEASURED') { $remux.detail = ('the mkv check threw: ' + $_.Exception.Message) }
@@ -4329,6 +4356,20 @@ function Bar-Read {
   const bcs = getComputedStyle(bar);
   const b = bar.getBoundingClientRect();
   const out = [];
+  /* Whether anything along the chain from the element up to the page makes it
+     invisible, and whether its box is on screen at all. The player's title is
+     the case this exists for: it is fixed inside a strip that is at opacity 0
+     while the controls are idle, so its box sits off the top of the page and
+     nothing of it is painted - which is not the bar covering text. */
+  const shown = (e) => {
+    for (let p = e; p && p !== document.documentElement; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.01) return 'an ancestor is not painted (' + String(p.tagName).toLowerCase() + (p.id ? '#' + p.id : '') + ')';
+    }
+    return '';
+  };
+  const onScreen = (r) => (r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth);
+  const hidden = [];
   for (const e of document.querySelectorAll('body *')) {
     if (e === bar || bar.contains(e)) continue;
     const cs = getComputedStyle(e);
@@ -4340,7 +4381,10 @@ function Bar-Read {
     if (r.width < 2 || r.height < 2) continue;
     const ix = Math.min(r.right, b.right) - Math.max(r.left, b.left);
     const iy = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top);
-    if (ix > 2 && iy > 2 && out.length < 8) {
+    if (ix > 2 && iy > 2 && (out.length + hidden.length) < 10) {
+      const why = shown(e);
+      if (why) { hidden.push({ el: (String(e.tagName).toLowerCase() + (e.id ? '#' + e.id : '')), txt: txt.slice(0, 30), why: why, ix: Math.round(ix), iy: Math.round(iy) }); continue; }
+      if (!onScreen(r)) { hidden.push({ el: (String(e.tagName).toLowerCase() + (e.id ? '#' + e.id : '')), txt: txt.slice(0, 30), why: 'its box is off the page (' + [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(',') + ')', ix: Math.round(ix), iy: Math.round(iy) }); continue; }
       let s = String(e.tagName).toLowerCase(); if (e.id) s += '#' + e.id; const cl = String(e.className || '').split(/\s+/).filter(Boolean).slice(0, 2); if (cl.length) s += '.' + cl.join('.');
       /* Two rectangles meeting is not the same fact as the bar hiding the
          text: what is painted on top at the middle of the intersection decides
@@ -4398,7 +4442,7 @@ function Bar-Read {
   return { there: true, bar: [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)], out: out, iw: innerWidth, ih: innerHeight,
            backdrop: String(bcs.backdropFilter || 'none'), bg: String(bcs.backgroundColor), scrollY: Math.round(window.scrollY || 0),
            title: title, titleHit: titleHit, titleIn: titleIn,
-           plTitle: plTitle, plTop: plTop,
+           plTitle: plTitle, plTop: plTop, hidden: hidden,
            htmlClass: String(document.documentElement.className || ''), bodyClass: String((document.body && document.body.className) || '') };
 })()
 '@
@@ -4433,7 +4477,26 @@ function Bar-AtState([string]$state, [int]$w, [int]$hgt) {
     if ($v.plTitle) { $plTxt = ('; #player .pl-title computes position "{0}", left {1}, bottom {2}, top {3}, box {4},{5} {6}x{7}' -f $v.plTitle.position, $v.plTitle.left, $v.plTitle.bottom, $v.plTitle.top, $v.plTitle.box[0], $v.plTitle.box[1], $v.plTitle.box[2], $v.plTitle.box[3]) }
     if ($v.plTop) { $plTxt = $plTxt + ('; #player .pl-top computes top {0}, position "{1}", opacity {2}, box {3},{4} {5}x{6}' -f $v.plTop.top, $v.plTop.position, $v.plTop.opacity, $v.plTop.box[0], $v.plTop.box[1], $v.plTop.box[2], $v.plTop.box[3]) }
     $plTxt = $plTxt + ('; documentElement class "{0}", body class "{1}"' -f $v.htmlClass, $v.bodyClass)
-    if ($state -eq 'player') { $geom = $geom + $plTxt }
+    if (@($v.hidden).Count -gt 0) {
+      $hideTxt = (($v.hidden | ForEach-Object { '{0} "{1}" met the bar by {2}x{3} px but was not counted: {4}' -f $_.el, $_.txt, $_.ix, $_.iy, $_.why }) -join '; ')
+      $plTxt = $plTxt + '; not counted, and why: ' + $hideTxt
+    }
+    if ($state -eq 'player') {
+      $geom = $geom + $plTxt
+      # The player's controls show on a pointer move, and the real question is
+      # where the title lands while they are showing: the idle reading has the
+      # strip at opacity 0, so it cannot answer it. The pointer goes over the
+      # picture and the same three values are read again.
+      try {
+        Invoke-MoveTo ([int]($w / 2)) ([int]($hgt / 2))
+        Start-Sleep -Milliseconds 1500
+        $v2 = (Bar-Read).value
+        if ($v2 -and $v2.plTitle) {
+          $top2 = $(if ($v2.plTop) { ('#player .pl-top opacity {0} at top {1}, ' -f $v2.plTop.opacity, $v2.plTop.top) } else { '' })
+          $geom = $geom + ('; with the pointer over the picture: ' + $top2 + ('#player .pl-title position "{0}", left {1}, bottom {2}, top {3}, box {4},{5} {6}x{7}' -f $v2.plTitle.position, $v2.plTitle.left, $v2.plTitle.bottom, $v2.plTitle.top, $v2.plTitle.box[0], $v2.plTitle.box[1], $v2.plTitle.box[2], $v2.plTitle.box[3]))
+        } else { $geom = $geom + '; with the pointer over the picture: the player''s title was not there to read' }
+      } catch { $geom = $geom + ('; the pointer-on reading threw: ' + $_.Exception.Message) }
+    }
     if (@($v.out).Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: {3} || {4}' -f $state, $w, $hgt, ((@($v.out)) -join '; '), ($geom + $plTxt)) }
     else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2}: no text under the bar; {3}' -f $state, $w, $hgt, $geom) }
   } catch { $r.detail = ('{0} at {1}x{2}: the bar read threw: {3}' -f $state, $w, $hgt, $_.Exception.Message) }
