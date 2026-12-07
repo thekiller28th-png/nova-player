@@ -2619,8 +2619,18 @@ try {
   }
   Gate-Line '3 trailer opens in his browser' $v3 $d3
 
-  $hc = Hover-Clip 'Inception'
-  Gate-Line '5 hover plays a clip where the embed failed' $hc.verdict $hc.detail
+  # Gate 5 measured the clip the poster hover panel played when the embed
+  # failed. This version removes that panel, so the gate is retired with the
+  # feature: it is not a pass, and it runs only if the panel is still there.
+  $phN = Act-Send @{ t = 'eval'; code = "document.querySelectorAll('.ph').length" }
+  $phCount = -1
+  if ($phN -and $phN.ok) { $phCount = [int]$phN.value }
+  if ($phCount -eq 0) {
+    Gate-Line '5 hover plays a clip where the embed failed' 'NOT MEASURED' 'this build carries no poster hover panel (0 .ph elements in the page), so the clip this gate measured has no surface left to play on; the gate is retired with the feature and this is not a pass'
+  } else {
+    $hc = Hover-Clip 'Inception'
+    Gate-Line '5 hover plays a clip where the embed failed' $hc.verdict $hc.detail
+  }
 
   $gSeries = Trailer-Gate 'series' 'Breaking Bad' 1
   # Gate 4 asks whether the second title still reaches a good outcome after the
@@ -3023,15 +3033,319 @@ function Cache-Across-Launch {
   return $r
 }
 
+
+# ---- windowed layout ------------------------------------------------------
+# No windowed state of this app has ever been measured: the one "maximised"
+# reading on record came from an environment with no window manager, so it was
+# never a reading at all. Each size below is set on the window and on the page,
+# and the page is then read for the four faults a windowed build shows: content
+# past the right edge, a label cut off (and cut inside a word), panes on top of
+# each other, and a pane or row that collapses to nothing. The mid-word test is
+# a heuristic and says so in its own wording: it estimates the character the
+# clip falls on from clientWidth/scrollWidth and flags the label when the
+# characters either side of that point are both letters or digits.
+function Win-Read {
+  $js = @'
+(() => {
+  const box = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+  const nm = (e) => { let s = String(e.tagName).toLowerCase(); if (e.id) s += '#' + e.id; const c = String(e.className || '').split(/\s+/).filter(Boolean).slice(0, 2); if (c.length) s += '.' + c.join('.'); return s; };
+  const scroller = (e) => { for (let p = e.parentElement; p; p = p.parentElement) { const ox = getComputedStyle(p).overflowX; if (ox === 'auto' || ox === 'scroll') return true; } return false; };
+  const wordish = (c) => /[A-Za-z0-9]/.test(c);
+  const o = { iw: innerWidth, ih: innerHeight, dpr: devicePixelRatio, docW: document.documentElement.scrollWidth, bodyW: document.body.scrollWidth, past: [], hard: [], mid: [], flat: [], overlap: [], panes: {}, rows: 0 };
+  const els = Array.from(document.querySelectorAll('body *'));
+  for (const e of els) {
+    const t = String(e.tagName).toLowerCase();
+    if (t === 'svg' || t === 'path' || t === 'script' || t === 'style' || t === 'br') continue;
+    const cs = getComputedStyle(e);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    if ((r.right > innerWidth + 1 || r.left < -1) && !scroller(e) && o.past.length < 8) o.past.push(nm(e) + ' at ' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
+    const txt = Array.from(e.childNodes).filter(n => n.nodeType === 3).map(n => String(n.textContent || '').trim()).join(' ').trim();
+    if (!txt) continue;
+    if (e.clientWidth < 1 || !(e.scrollWidth > e.clientWidth + 1)) continue;
+    const label = e.matches('button, a, h1, h2, h3, h4, h5, span, b, small, strong, label, [class*=label], [class*=title], [class*=name], [class*=pill], [class*=btn], [class*=cap]');
+    if (cs.textOverflow !== 'ellipsis') {
+      if (o.hard.length < 8) o.hard.push(nm(e) + ' "' + txt.slice(0, 36) + '" clipped to ' + e.clientWidth + ' of ' + e.scrollWidth + ' px with no ellipsis');
+    } else if (label) {
+      const k = Math.max(1, Math.min(txt.length - 1, Math.round(txt.length * e.clientWidth / Math.max(1, e.scrollWidth))));
+      const a = txt.charAt(k - 1), b = txt.charAt(k);
+      if (wordish(a) && wordish(b) && o.mid.length < 8) o.mid.push(nm(e) + ' "' + txt.slice(0, 36) + '" cut inside "' + a + b + '"');
+    }
+  }
+  const pick = (sel) => { const e = document.querySelector(sel); if (!e) return null; const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden') return null; return box(e); };
+  o.panes.nav = pick('#nav'); o.panes.views = pick('#views'); o.panes.search = pick('#searchbox');
+  const av = Array.from(document.querySelectorAll('#views > *')).find(e => { const cs = getComputedStyle(e); return cs.display !== 'none' && cs.visibility !== 'hidden'; });
+  if (av) o.panes.view = box(av);
+  for (const k in o.panes) { const b = o.panes[k]; if (b && (b[2] < 4 || b[3] < 4)) o.flat.push(k + ' pane is ' + b[2] + 'x' + b[3]); }
+  const rows = Array.from(document.querySelectorAll('#views .row')).filter(e => { const cs = getComputedStyle(e); return cs.display !== 'none' && e.children.length > 0; });
+  o.rows = rows.length;
+  for (const e of rows) { const b = e.getBoundingClientRect(); if (b.height < 4 && o.flat.length < 10) o.flat.push('row ' + nm(e) + ' is ' + Math.round(b.width) + 'x' + Math.round(b.height)); }
+  if (o.panes.nav && o.panes.views) {
+    const a = o.panes.nav, b = o.panes.views;
+    const ix = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]);
+    const iy = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]);
+    if (ix > 1 && iy > 1) o.overlap.push('the nav and the views share ' + ix + 'x' + iy + ' px');
+  }
+  return o;
+})()
+'@
+  return (Act-Send @{ t = 'eval'; code = $js })
+}
+
+# The sheet and the player as the page has them right now, for the resize
+# transitions: a resize that leaves the page at the new width and a pane still
+# drawn at the old one is the fault being looked for.
+function Frame-Read {
+  $js = @'
+(() => {
+  const box = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+  const o = { iw: innerWidth, ih: innerHeight, docW: document.documentElement.scrollWidth, sheet: null, close: null, video: null, vt: -1, vw: 0, vh: 0, paused: null };
+  const d = document.querySelector('#detail');
+  if (d && getComputedStyle(d).display !== 'none') o.sheet = box(d);
+  const c = document.querySelector('#detail [data-close-detail]');
+  if (c && getComputedStyle(c).display !== 'none') o.close = box(c);
+  const v = document.querySelector('#pl-video');
+  if (v) { o.video = box(v); o.vt = Math.round(v.currentTime * 100) / 100; o.vw = v.videoWidth || 0; o.vh = v.videoHeight || 0; o.paused = v.paused; }
+  return o;
+})()
+'@
+  return (Act-Send @{ t = 'eval'; code = $js })
+}
+
+function Win-AtSize([int]$w, [int]$hgt) {
+  $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
+    $sz = Act-Send @{ t = 'size'; w = $w; h = $hgt }
+    if (-not ($sz -and $sz.ok -and $sz.value)) { $r.detail = ('at {0}x{1}: the page would not take that size, so nothing was measured there' -f $w, $hgt); return $r }
+    Start-Sleep -Milliseconds 2000
+    $ev = Win-Read
+    if (-not ($ev -and $ev.ok -and $ev.value)) { $r.detail = ('at {0}x{1}: the page gave no answer to the layout read' -f $w, $hgt); return $r }
+    $o = $ev.value
+    $r.measured = $true
+    $faults = @()
+    if ([int]$o.docW -gt ([int]$o.iw + 1)) { $faults += ('the page scrolls sideways: {0} px of content in a {1} px viewport' -f $o.docW, $o.iw) }
+    if (@($o.past).Count -gt 0) { $faults += ('{0} element(s) past the edge: {1}' -f @($o.past).Count, (@($o.past) -join '; ')) }
+    if (@($o.hard).Count -gt 0) { $faults += ('{0} label(s) cut off with no ellipsis: {1}' -f @($o.hard).Count, (@($o.hard) -join '; ')) }
+    if (@($o.mid).Count -gt 0) { $faults += ('{0} label(s) truncated inside a word: {1}' -f @($o.mid).Count, (@($o.mid) -join '; ')) }
+    if (@($o.flat).Count -gt 0) { $faults += ('{0} pane(s) or row(s) collapsed to nothing: {1}' -f @($o.flat).Count, (@($o.flat) -join '; ')) }
+    if (@($o.overlap).Count -gt 0) { $faults += ('panes overlap: {0}' -f (@($o.overlap) -join '; ')) }
+    $geom = ('window {0}; page {1}x{2} at dpr {3}; {4} row(s) on screen' -f (RectStr (Get-WinRect)), $o.iw, $o.ih, $o.dpr, $o.rows)
+    Say ('windowed {0}x{1}: {2}' -f $w, $hgt, $geom)
+    if ($faults.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('at {0}x{1}: {2} || {3}' -f $w, $hgt, ($faults -join ' || '), $geom) }
+    else { $r.verdict = 'PASS'; $r.detail = ('at {0}x{1}: nothing past the edge, no label cut or cut inside a word, no pane collapsed, no overlap; {2}' -f $w, $hgt, $geom) }
+    Shot ('win_' + $w + 'x' + $hgt)
+  } catch {
+    $r.detail = ('at {0}x{1}: the windowed read threw: {2}' -f $w, $hgt, $_.Exception.Message)
+  }
+  return $r
+}
+
+function Window-AllSizes {
+  if (-not (Home-OnScreen)) { return @{ verdict = 'NOT MEASURED'; detail = 'the home screen could not be brought on screen, so no window size was measured' } }
+  $rows = @()
+  foreach ($s in @(@(1000, 600), @(1024, 640), @(1280, 720), @(1366, 768), @(1440, 900), @(1920, 1080))) {
+    $rows += (Win-AtSize ([int]$s[0]) ([int]$s[1]))
+  }
+  $verdict = 'NOT MEASURED'
+  if (@($rows | Where-Object { $_.verdict -eq 'FAIL' }).Count -gt 0) { $verdict = 'FAIL' }
+  elseif (@($rows | Where-Object { $_.verdict -eq 'PASS' }).Count -eq $rows.Count) { $verdict = 'PASS' }
+  return @{ verdict = $verdict; detail = ((@($rows | ForEach-Object { $_.detail })) -join ' || ') }
+}
+
+# The transition, not just the endpoints: the window is resized while a detail
+# sheet is open and again while Live TV is playing, and each step asks whether
+# the thing on screen moved with the page or stayed at the old width.
+function Resize-Transitions {
+  $parts = @()
+  $anyFail = $false
+  $sheetOk = $false
+  $liveOk = $false
+  try {
+    if (-not (Home-OnScreen)) {
+      $parts += 'sheet open while the window resized: the home screen could not be brought on screen, so this was not measured'
+    } else {
+      [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1000, 600, 0x0004 -bor 0x0010)
+      [void](Act-Send @{ t = 'size'; w = 1000; h = 600 })
+      Start-Sleep -Milliseconds 1500
+      if (-not (Open-Detail 'Inception' -NoPin)) {
+        $parts += 'sheet open while the window resized: the sheet did not open at 1000x600, so the resize under it was not measured'
+      } else {
+        Start-Sleep -Milliseconds 900
+        $prev = (Frame-Read).value
+        $lines = @()
+        $bad = @()
+        if (-not $prev -or -not $prev.sheet) {
+          $parts += 'sheet open while the window resized: the sheet reported itself open but the page gave no sheet rect'
+        } else {
+          foreach ($m in @(@(1440, 900), @(1280, 720), @(1920, 1080))) {
+            [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, [int]$m[0], [int]$m[1], 0x0004 -bor 0x0010)
+            [void](Act-Send @{ t = 'size'; w = [int]$m[0]; h = [int]$m[1] })
+            Start-Sleep -Milliseconds 1700
+            $b = (Frame-Read).value
+            if (-not $b) { $bad += ('at {0}x{1}: the page gave no answer after the resize' -f $m[0], $m[1]); break }
+            $dW = [int]$b.iw - [int]$prev.iw
+            $sW = 0
+            if ($b.sheet -and $prev.sheet) { $sW = [int]$b.sheet[2] - [int]$prev.sheet[2] }
+            $follows = 'no sheet on screen'
+            if ($b.sheet -and $prev.sheet) { $follows = ('sheet {0} -> {1} px as the page went {2} -> {3}' -f $prev.sheet[2], $b.sheet[2], $prev.iw, $b.iw) }
+            $insidePage = $true
+            if ($b.sheet) { $insidePage = ([int]$b.sheet[0] -ge -1) -and (([int]$b.sheet[0] + [int]$b.sheet[2]) -le ([int]$b.iw + 1)) }
+            $closeIn = $true
+            if ($b.close) { $closeIn = ([int]$b.close[0] -ge -1) -and (([int]$b.close[0] + [int]$b.close[2]) -le ([int]$b.iw + 1)) -and ([int]$b.close[1] -ge -1) -and (([int]$b.close[1] + [int]$b.close[3]) -le ([int]$b.ih + 1)) }
+            $overflow = ([int]$b.docW -gt ([int]$b.iw + 1))
+            if (-not $b.sheet) { $bad += ('at {0}x{1}: the sheet was gone after the resize' -f $m[0], $m[1]) }
+            if ($dW -ne 0 -and [math]::Abs($dW) -gt 60 -and [math]::Abs($sW) -lt 4) { $bad += ('at {0}x{1}: the page changed width by {2} px and the sheet stayed at {3} px' -f $m[0], $m[1], $dW, $(if ($b.sheet) { $b.sheet[2] } else { 0 })) }
+            if (-not $insidePage) { $bad += ('at {0}x{1}: the sheet runs past the page ({2})' -f $m[0], $m[1], $follows) }
+            if (-not $closeIn) { $bad += ('at {0}x{1}: the sheet close control is outside the page after the resize' -f $m[0], $m[1]) }
+            if ($overflow) { $bad += ('at {0}x{1}: the page scrolls sideways after the resize' -f $m[0], $m[1]) }
+            $lines += ('{0}x{1}: page {2}x{3}, {4}; sheet inside the page {5}; close control inside {6}; sideways overflow {7}' -f $m[0], $m[1], $b.iw, $b.ih, $follows, $insidePage, $closeIn, $overflow)
+            $prev = $b
+          }
+          Shot 'resize_sheet_1920'
+          if ($bad.Count -gt 0) { $anyFail = $true; $parts += ('sheet open while the window resized: ' + ($bad -join ' || ') + ' || ' + ($lines -join ' || ')) }
+          elseif ($lines.Count -eq 3) { $sheetOk = $true; $parts += ('sheet open while the window resized: ' + ($lines -join ' || ')) }
+          else { $parts += ('sheet open while the window resized: the sequence did not complete, so it was not measured || ' + ($lines -join ' || ')) }
+        }
+        [void](Close-Sheet)
+      }
+    }
+  } catch { $parts += ('sheet open while the window resized: the check threw: ' + $_.Exception.Message) }
+
+  try {
+    [void](Ensure-Home)
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1000, 600, 0x0004 -bor 0x0010)
+    [void](Act-Send @{ t = 'size'; w = 1000; h = 600 })
+    Start-Sleep -Milliseconds 1200
+    [void](Act-Send @{ t = 'eval'; code = "Nova.setView('live')" })
+    Start-Sleep -Milliseconds 3500
+    $card = Sel-Press-Point '.chan-card'
+    if (-not $card) {
+      $parts += 'live tv playing while the window resized: no channel card could be pressed, so this was not measured'
+    } else {
+      Invoke-Click($card.X, $card.Y)
+      [void](Wait-Until { param($s) $s.playerOpen } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+      Start-Sleep -Milliseconds 3200
+      $prev = (Frame-Read).value
+      if (-not $prev -or -not $prev.video) {
+        $parts += 'live tv playing while the window resized: the player came up but the page carried no video element, so this was not measured'
+      } elseif ([double]$prev.vt -le 0) {
+        $parts += ('live tv playing while the window resized: the player was open and the video had not advanced (currentTime {0}, videoWidth {1}), so there was no playback to resize under' -f $prev.vt, $prev.vw)
+      } else {
+        $lines = @()
+        $bad = @()
+        foreach ($m in @(@(1440, 900), @(1280, 720))) {
+          [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, [int]$m[0], [int]$m[1], 0x0004 -bor 0x0010)
+          [void](Act-Send @{ t = 'size'; w = [int]$m[0]; h = [int]$m[1] })
+          Start-Sleep -Milliseconds 2200
+          $b = (Frame-Read).value
+          if (-not $b -or -not $b.video) { $bad += ('at {0}x{1}: the player or its video element was gone after the resize' -f $m[0], $m[1]); break }
+          $fits = ([math]::Abs([int]$b.video[2] - [int]$b.iw) -le 4)
+          $advancing = ([double]$b.vt -gt [double]$prev.vt)
+          if (-not $fits) { $bad += ('at {0}x{1}: the page is {2} px wide and the video is still {3} px wide at {4},{5}' -f $m[0], $m[1], $b.iw, $b.video[2], $b.video[0], $b.video[1]) }
+          if (-not $advancing) { $bad += ('at {0}x{1}: the video did not advance after the resize (currentTime {2} was {3})' -f $m[0], $m[1], $b.vt, $prev.vt) }
+          $lines += ('{0}x{1}: page {2}x{3}, video {4} at {5},{6} fits the page {7}; currentTime {8} -> {9} advancing {10}' -f $m[0], $m[1], $b.iw, $b.ih, $b.video[2], $b.video[0], $b.video[1], $fits, $prev.vt, $b.vt, $advancing)
+          $prev = $b
+        }
+        Shot 'resize_live_1280'
+        if ($bad.Count -gt 0) { $anyFail = $true; $parts += ('live tv playing while the window resized: ' + ($bad -join ' || ') + ' || ' + ($lines -join ' || ')) }
+        elseif ($lines.Count -eq 2) { $liveOk = $true; $parts += ('live tv playing while the window resized: ' + ($lines -join ' || ')) }
+        else { $parts += ('live tv playing while the window resized: the sequence did not complete, so it was not measured || ' + ($lines -join ' || ')) }
+      }
+    }
+  } catch { $parts += ('live tv playing while the window resized: the check threw: ' + $_.Exception.Message) }
+  try { [void](Ensure-Home) } catch { }
+
+  $verdict = 'NOT MEASURED'
+  if ($anyFail) { $verdict = 'FAIL' }
+  elseif ($sheetOk -and $liveOk) { $verdict = 'PASS' }
+  return @{ verdict = $verdict; detail = ($parts -join ' || ') }
+}
+
+# The hover panel is removed in this build, so the gate that measured it now
+# measures its absence: rest the pointer on a poster and nothing may open.
+function Hover-Panel-Gone {
+  $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    if (-not (Home-OnScreen)) { $r.detail = 'the home screen could not be brought on screen, so nothing was hovered'; return $r }
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1280, 720, 0x0004 -bor 0x0010)
+    [void](Act-Send @{ t = 'size'; w = 1280; h = 720 })
+    Start-Sleep -Milliseconds 1800
+    $p = Sel-Point '#view-home .poster'
+    if (-not $p) { $r.detail = 'no poster on the home screen could be brought into the viewport, so nothing was hovered'; return $r }
+    $cnt = Act-Send @{ t = 'eval'; code = "document.querySelectorAll('.ph').length" }
+    $inDom = -1
+    if ($cnt -and $cnt.ok) { $inDom = [int]$cnt.value }
+    Invoke-MoveTo($p.X, $p.Y)
+    Start-Sleep -Milliseconds 2200
+    $st = Get-State
+    $r.measured = $true
+    $up = $false
+    try { $up = [bool]$st.hoverPanel.on } catch { $up = $false }
+    $geom = ('the page carries {0} .ph element(s); after 2.2 s with the pointer on a poster the state says the hover panel is {1}' -f $inDom, $(if ($up) { 'up' } else { 'not up' }))
+    Say ('hover panel: ' + $geom)
+    if ($inDom -gt 0 -or $up) { $r.verdict = 'FAIL'; $r.detail = ('this build still has a poster hover panel, and this version was to remove it entirely || ' + $geom) }
+    else { $r.verdict = 'PASS'; $r.detail = ('no poster hover panel anywhere: ' + $geom) }
+    Shot 'hover_gone_1280'
+  } catch { $r.detail = ('the hover panel check threw: ' + $_.Exception.Message) }
+  return $r
+}
+
+# A poster click with no panel in the way must open that title's sheet.
+function Poster-AtSize([int]$w, [int]$hgt, [string]$title) {
+  $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    if (-not (Home-OnScreen)) { $r.detail = ('at {0}x{1}: the home screen could not be brought on screen' -f $w, $hgt); return $r }
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
+    [void](Act-Send @{ t = 'size'; w = $w; h = $hgt })
+    Start-Sleep -Milliseconds 1800
+    $p = Sel-Press-Point '#view-home .poster'
+    if (-not $p) { $r.detail = ('at {0}x{1}: no poster on the home screen could be brought into the viewport, so no click could be made' -f $w, $hgt); return $r }
+    Invoke-MoveTo($p.X, $p.Y)
+    Start-Sleep -Milliseconds 1200
+    Invoke-Click($p.X, $p.Y)
+    [void](Wait-Until { param($s) $s.detailOpen } 20 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+    Start-Sleep -Milliseconds 1300
+    $st = Get-State
+    $r.measured = $true
+    $t = [string]$st.detailTitle
+    $r.detail = ('at {0}x{1}: a click on the poster at {2},{3} left the sheet open {4} with title "{5}" (player open {6})' -f $w, $hgt, $p.X, $p.Y, $st.detailOpen, $t, $st.playerOpen)
+    if (-not $st.detailOpen) { $r.verdict = 'FAIL'; $r.detail = ('at {0}x{1}: the poster click opened no sheet; ' -f $w, $hgt) + $r.detail }
+    elseif ($t -eq '') { $r.verdict = 'FAIL'; $r.detail = ('at {0}x{1}: the sheet opened with no title in it; ' -f $w, $hgt) + $r.detail }
+    else { $r.verdict = 'PASS' }
+    Say ('poster click ' + $r.detail)
+    Shot ('poster_click_' + $w + 'x' + $hgt)
+    [void](Close-Sheet)
+  } catch { $r.detail = ('at {0}x{1}: the poster click check threw: {2}' -f $w, $hgt, $_.Exception.Message) }
+  return $r
+}
+
+function Poster-AllSizes {
+  $rows = @()
+  foreach ($s in @(@(1000, 600), @(1920, 1080))) { $rows += (Poster-AtSize ([int]$s[0]) ([int]$s[1]) 'Inception') }
+  $verdict = 'NOT MEASURED'
+  if (@($rows | Where-Object { $_.verdict -eq 'FAIL' }).Count -gt 0) { $verdict = 'FAIL' }
+  elseif (@($rows | Where-Object { $_.verdict -eq 'PASS' }).Count -eq $rows.Count) { $verdict = 'PASS' }
+  return @{ verdict = $verdict; detail = ((@($rows | ForEach-Object { $_.detail })) -join ' || ') }
+}
+
   # ---- the cache across a launch: is a resolved title resolved again? --------
   $cac = Cache-Across-Launch
   Gate-Line '13 a resolved title is not read again on the next launch' $cac.verdict $cac.detail
   # ---- the hover panel at three sizes, the aspect pill at three sizes, and
   # whether a YouTube trailer plays inside the installed app -------------------
-  $pnl = Panel-AllSizes
-  Gate-Line '15 the hover panel holds at 1920, 1280 and 1000' $pnl.verdict $pnl.detail
+  $hg = Hover-Panel-Gone
+  Gate-Line '15 the poster hover panel is gone from the build' $hg.verdict $hg.detail
   $pil = Pill-AllSizes
   Gate-Line '16 the aspect pill holds at 1920, 1280 and 1000' $pil.verdict $pil.detail
+  # ---- windowed layout, and the resize while something is open -------------
+  $win = Window-AllSizes
+  Gate-Line '17 the window holds at six sizes, 1000 to 1920' $win.verdict $win.detail
+  $tr = Resize-Transitions
+  Gate-Line '18 a resize under an open sheet and under Live TV leaves nothing stuck' $tr.verdict $tr.detail
+  $pc = Poster-AllSizes
+  Gate-Line '19 a poster click opens its sheet at 1000 and 1920' $pc.verdict $pc.detail
   $yt = Yt-Selftest
   Gate-Line '14 a YouTube trailer plays inside the installed app' $yt.verdict $yt.detail
   [void](Set-PinnedSize 'after the size gates')
