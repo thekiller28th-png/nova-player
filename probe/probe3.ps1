@@ -4201,6 +4201,277 @@ function Mkv-Gates {
 }
 
 
+# ---- getting out of a sheet, and what its controls do -----------------------
+# He opened a film and could not get back out, and the buttons in the sheet did
+# nothing. Neither was ever pressed by a gate: 19 opened a sheet, 6 closed a
+# player, and nothing pressed the sheet's own back control or any of its
+# buttons. Both are asked here with real input, because a control that only
+# answers a synthetic click is a control that does not work for him.
+
+function Sheet-FirstId([string]$list) {
+  $js = ("(() => { const D = (window.App && App.data) || {}; const l = D." + $list + " || []; const r = l[0]; return r ? String(r.id) : ''; })()")
+  $r = Act-Send @{ t = 'eval'; code = $js }
+  if ($r -and $r.ok -and $r.value) { return [string]$r.value }
+  return ''
+}
+
+function Sheet-Open-ById([string]$kind, [string]$id) {
+  $js = ("(() => { try { Views.Detail.open('" + $kind + "', '" + $id + "'); return { ok: true }; } catch (e) { return { ok: false, why: String((e && e.message) || e) }; } })()")
+  $r = Act-Send @{ t = 'eval'; code = $js }
+  if (-not ($r -and $r.ok -and $r.value.ok)) {
+    return ('the app could not open the {0} sheet: {1}' -f $kind, $(if ($r -and $r.value -and $r.value.why) { [string]$r.value.why } else { 'no answer' }))
+  }
+  for ($i = 0; $i -lt 24; $i++) {
+    Start-Sleep -Milliseconds 400
+    $st = Get-State
+    if ($st -and $st.detailOpen) { return '' }
+  }
+  return ('the {0} sheet never came on screen' -f $kind)
+}
+
+function Sheet-Back-Gate {
+  $r = @{ verdict = 'NOT MEASURED'; detail = '' }
+  $rows = @()
+  try {
+    foreach ($pair in @(@('movies', 'movie'), @('series', 'series'))) {
+      $list = [string]$pair[0]
+      $kind = [string]$pair[1]
+      if (-not (Force-Home)) { $rows += @{ ok = $false; why = ('the home screen could not be brought on screen, so the {0} sheet was never opened' -f $kind) }; continue }
+      Start-Sleep -Milliseconds 900
+      $id = Sheet-FirstId $list
+      if (-not $id) { $rows += @{ ok = $false; why = ('the catalogue held no {0} to open' -f $list) }; continue }
+      $why = Sheet-Open-ById $kind $id
+      if ($why) { $rows += @{ ok = $false; why = $why }; continue }
+      Start-Sleep -Milliseconds 1000
+      $bp = Sel-Press-Point '[data-back-detail]'
+      if (-not $bp) {
+        $rows += @{ ok = $false; why = ('the {0} sheet carried no back control a press could reach' -f $kind) }
+        [void](Close-Sheet)
+        continue
+      }
+      Invoke-Click($bp.X, $bp.Y)
+      Start-Sleep -Milliseconds 1800
+      $st = Get-State
+      $closed = ($st -and -not $st.detailOpen)
+      $view = $(if ($st) { [string]$st.view } else { '' })
+      $homeOn = Home-OnScreen
+      $rows += @{ ok = ($closed -and $view -eq 'home' -and $homeOn); why = ('{0} sheet: pressed its back control at {1},{2}; sheet closed {3}; the view is "{4}"; the home screen is on screen {5}' -f $kind, $bp.X, $bp.Y, $closed, $view, $homeOn) }
+      if (-not $closed) { [void](Close-Sheet) }
+    }
+    $bad = @($rows | Where-Object { -not $_.ok })
+    $detail = (($rows | ForEach-Object { $_.why }) -join ' || ')
+    if ($rows.Count -eq 0) { $r.detail = 'no sheet could be opened, so nothing was pressed' }
+    elseif ($bad.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = $detail }
+    else { $r.verdict = 'PASS'; $r.detail = $detail }
+  } catch { $r.detail = ('the sheet back check threw: ' + $_.Exception.Message) }
+  return $r
+}
+
+function Sheet-Control-Gate {
+  $r = @{ verdict = 'NOT MEASURED'; detail = '' }
+  $rows = @()
+  $favJs = @'
+(() => {
+  const ID = '__ID__';
+  const D = (window.App && App.data) || {};
+  const row = (D.movies || []).find(x => String(x.id) === ID) || { kind: 'movie', id: ID };
+  let fav = null;
+  try { fav = !!App.isFav(row); } catch (e) { fav = null; }
+  const b = document.querySelector('[data-fav="movie"]');
+  const lbl = b ? String((b.querySelector('.lbl') || b).textContent || '').trim() : '';
+  return { fav: fav, label: lbl, there: !!b };
+})()
+'@
+  try {
+    $mid = Sheet-FirstId 'movies'
+    if (-not $mid) { $r.detail = 'the catalogue held no film to open, so no sheet control could be pressed' }
+    else {
+      # Play
+      $why = ''
+      if (-not (Force-Home)) { $why = 'the home screen could not be brought on screen' }
+      if (-not $why) { Start-Sleep -Milliseconds 900; $why = (Sheet-Open-ById 'movie' $mid) }
+      if ($why) { $rows += @{ ok = $false; why = ('Play: ' + $why) } }
+      else {
+        Start-Sleep -Milliseconds 800
+        $pp = Sel-Press-Point '[data-play="movie"]'
+        if (-not $pp) { $rows += @{ ok = $false; why = 'Play: the sheet carried no play control a press could reach' } }
+        else {
+          Invoke-Click($pp.X, $pp.Y)
+          $up = Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+          $st = Get-State
+          $opened = ($st -and $st.playerOpen)
+          $rows += @{ ok = $opened; why = ('Play: pressed at {0},{1}; the player opened {2} after {3} ms' -f $pp.X, $pp.Y, $opened, $(if ($up) { [int]$up.ms } else { -1 })) }
+          if ($opened) { Key-Press 27; Start-Sleep -Milliseconds 1500 }
+        }
+        [void](Close-Sheet)
+      }
+      # Trailer: the app may play it in its own player or say it cannot play here
+      $why = ''
+      if (-not (Force-Home)) { $why = 'the home screen could not be brought on screen' }
+      if (-not $why) { Start-Sleep -Milliseconds 900; $why = (Sheet-Open-ById 'movie' $mid) }
+      if ($why) { $rows += @{ ok = $false; why = ('Trailer: ' + $why) } }
+      else {
+        Start-Sleep -Milliseconds 800
+        $tp = Sel-Press-Point '[data-trailer="movie"]'
+        if (-not $tp) { $rows += @{ ok = $false; why = 'Trailer: the sheet carried no trailer control a press could reach' } }
+        else {
+          Invoke-Click($tp.X, $tp.Y)
+          Start-Sleep -Milliseconds 9000
+          $tj = @'
+(() => {
+  const P = (window.App && App.player) || null;
+  const st = (window.App && App.state) || null;
+  const modal = document.querySelector('.trailer-modal');
+  const mv = modal ? !modal.classList.contains('hidden') && getComputedStyle(modal).display !== 'none' : false;
+  const txt = modal ? String(modal.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+  return { source: P ? String(P.source || '') : '', playerOpen: P ? !!P.open : false, modal: mv, modalText: txt };
+})()
+'@
+          $tv = (Act-Send @{ t = 'eval'; code = $tj }).value
+          $playedTrailer = ($tv -and ($tv.playerOpen -or $tv.modal))
+          $rows += @{ ok = [bool]$playedTrailer; why = ('Trailer: pressed at {0},{1}; the app''s own player opened {2} with source "{3}", and a trailer panel is on screen {4}{5}' -f $tp.X, $tp.Y, $(if ($tv) { $tv.playerOpen } else { $false }), $(if ($tv) { $tv.source } else { '' }), $(if ($tv) { $tv.modal } else { $false }), $(if ($tv -and $tv.modalText) { ', reading "' + [string]$tv.modalText + '"' } else { '' })) }
+          if ($tv -and $tv.playerOpen) { Key-Press 27; Start-Sleep -Milliseconds 1200 }
+          [void](Close-Sheet)
+        }
+      }
+      # My list: the control must change the stored state and say so on itself
+      $why = ''
+      if (-not (Force-Home)) { $why = 'the home screen could not be brought on screen' }
+      if (-not $why) { Start-Sleep -Milliseconds 900; $why = (Sheet-Open-ById 'movie' $mid) }
+      if ($why) { $rows += @{ ok = $false; why = ('My list: ' + $why) } }
+      else {
+        Start-Sleep -Milliseconds 900
+        $jsF = $favJs.Replace('__ID__', $mid)
+        $before = (Act-Send @{ t = 'eval'; code = $jsF }).value
+        $fp = Sel-Press-Point '[data-fav="movie"]'
+        if (-not $fp) { $rows += @{ ok = $false; why = 'My list: the sheet carried no list control a press could reach' } }
+        else {
+          Invoke-Click($fp.X, $fp.Y)
+          Start-Sleep -Milliseconds 1200
+          $after = (Act-Send @{ t = 'eval', code = $jsF }).value
+          $flipped = ($before -and $after -and $before.fav -ne $after.fav)
+          $rows += @{ ok = [bool]$flipped; why = ('My list: pressed at {0},{1}; the app''s own record went from {2} ("{3}") to {4} ("{5}")' -f $fp.X, $fp.Y, $(if ($before) { $before.fav } else { 'unknown' }), $(if ($before) { $before.label } else { '' }), $(if ($after) { $after.fav } else { 'unknown' }), $(if ($after) { $after.label } else { '' })) }
+          if ($flipped) { $fp2 = Sel-Press-Point '[data-fav="movie"]'; if ($fp2) { Invoke-Click($fp2.X, $fp2.Y); Start-Sleep -Milliseconds 900 } }
+        }
+        [void](Close-Sheet)
+      }
+      # A season row on a series sheet: the picker must open and offer seasons
+      $sid = Sheet-FirstId 'series'
+      $why = ''
+      if (-not $sid) { $why = 'the catalogue held no series' }
+      if (-not $why) { if (-not (Force-Home)) { $why = 'the home screen could not be brought on screen' } }
+      if (-not $why) { Start-Sleep -Milliseconds 900; $why = (Sheet-Open-ById 'series' $sid) }
+      if ($why) { $rows += @{ ok = $false; why = ('Season row: ' + $why) } }
+      else {
+        Start-Sleep -Milliseconds 1200
+        $sp = Sel-Press-Point '[data-dd-season]'
+        if (-not $sp) { $rows += @{ ok = $false; why = 'Season row: the series sheet carried no season control a press could reach' } }
+        else {
+          Invoke-Click($sp.X, $sp.Y)
+          Start-Sleep -Milliseconds 1200
+          $sj = @'
+(() => {
+  const m = document.querySelector('.dd-menu, .dd-list, [role="listbox"]');
+  const vis = m ? (getComputedStyle(m).display !== 'none' && getComputedStyle(m).visibility !== 'hidden' && Number(getComputedStyle(m).opacity) > 0.01) : false;
+  const items = m ? Array.from(m.querySelectorAll('[role="option"], li, button')).filter(e => String(e.textContent || '').trim()).map(e => String(e.textContent || '').trim().slice(0, 24)).slice(0, 6) : [];
+  return { there: !!m, open: vis, items: items };
+})()
+'@
+          $sv = (Act-Send @{ t = 'eval'; code = $sj }).value
+          $okSeason = ($sv -and $sv.there -and $sv.open -and @($sv.items).Count -gt 0)
+          $rows += @{ ok = [bool]$okSeason; why = ('Season row: pressed at {0},{1}; a season picker is on screen {2} and offers {3} option(s){4}' -f $sp.X, $sp.Y, $(if ($sv) { $sv.open } else { $false }), $(if ($sv) { @($sv.items).Count } else { 0 }), $(if ($sv -and @($sv.items).Count -gt 0) { ': ' + (@($sv.items) -join ', ') } else { '' })) }
+        }
+        [void](Close-Sheet)
+      }
+      $bad = @($rows | Where-Object { -not $_.ok })
+      $detail = (($rows | ForEach-Object { $_.why }) -join ' || ')
+      if ($bad.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = $detail }
+      elseif ($rows.Count -gt 0) { $r.verdict = 'PASS'; $r.detail = $detail }
+    }
+  } catch { $r.detail = ('the sheet control check threw: ' + $_.Exception.Message) }
+  return $r
+}
+
+# ---- the billboard with art that is missing, empty or refused ---------------
+# A real panel serves titles with no wide art at all, and some whose art path
+# answers 404. The billboard has to keep drawing art and text in that case; an
+# empty frame is the defect. The three cases are painted through the app's own
+# Billboard, with a catalogue title TMDB cannot resolve, so nothing upstream can
+# quietly rescue the frame and hide the fault.
+function Billboard-Art-Gate {
+  $r = @{ verdict = 'NOT MEASURED'; detail = '' }
+  $rows = @()
+  $paintJs = @'
+(() => {
+  const MODE = '__MODE__';
+  const D = (window.App && App.data) || {};
+  const rows = D.movies || [];
+  if (!rows.length) return { ok: false, why: 'the catalogue held no film to paint the billboard with' };
+  /* The last row is a filler title: TMDB resolves nothing for it, so the frame
+     can only be filled by what the provider's own fields give the app. */
+  const row = rows[rows.length - 1];
+  const item = { kind: 'movie', id: String(row.id), name: String(row.name || ''), art: String(row.art || ''), backdrop: String(row.backdrop || ''), genre: String(row.genre || ''), duration: String(row.duration || ''), released: String(row.released || '') };
+  if (MODE === 'absent') delete item.backdrop;
+  else if (MODE === 'empty') item.backdrop = '';
+  else if (MODE === '404') item.backdrop = 'http://127.0.0.1:8100/art/__no_such_art__.png';
+  try { Nova.setView('home'); } catch (e) {}
+  const hero = document.querySelector('#view-home .hero') || document.querySelector('.hero');
+  if (!hero) return { ok: false, why: 'the home screen carries no billboard to paint' };
+  try { if (!window.__heroItems) window.__heroItems = (Billboard.items || []).slice(); Billboard.items = [item]; Billboard.idx = -1; Billboard.next(); } catch (e) { return { ok: false, why: 'the app could not paint the billboard: ' + String((e && e.message) || e) }; }
+  return { ok: true, id: String(row.id), name: String(row.name || '') };
+})()
+'@
+  $readJs = @'
+(() => {
+  const h = document.querySelector('#view-home .hero') || document.querySelector('.hero');
+  if (!h) return { none: true };
+  const art = h.querySelector('.hero-art');
+  const imgs = art ? Array.from(art.querySelectorAll('img')) : [];
+  const dec = imgs.filter(i => i.complete && i.naturalWidth > 0).map(i => ({ src: String(i.currentSrc || i.src || '').slice(-48), w: i.naturalWidth, h: i.naturalHeight, box: [Math.round(i.getBoundingClientRect().width), Math.round(i.getBoundingClientRect().height)] }));
+  const cs = art ? getComputedStyle(art) : null;
+  const t = h.querySelector('h1, .hero-title, .hero-name');
+  return { none: false, heroH: Math.round(h.getBoundingClientRect().height), imgs: imgs.length, decoded: dec,
+    bg: cs ? String(cs.backgroundImage || 'none').slice(0, 80) : 'none',
+    title: t ? String(t.textContent || '').trim().slice(0, 60) : '' };
+})()
+'@
+  try {
+    foreach ($mode in @('absent', 'empty', '404')) {
+      if (-not (Force-Home)) { $rows += @{ ok = $false; why = ('{0}: the home screen could not be brought on screen' -f $mode) }; continue }
+      Start-Sleep -Milliseconds 900
+      $pj = $paintJs.Replace('__MODE__', $mode)
+      $pv = (Act-Send @{ t = 'eval'; code = $pj }).value
+      if (-not ($pv -and $pv.ok)) {
+        $rows += @{ ok = $false; why = ('{0}: {1}' -f $mode, $(if ($pv) { $pv.why } else { 'the page gave no answer' })) }
+        continue
+      }
+      Start-Sleep -Milliseconds 3000
+      $hv = (Act-Send @{ t = 'eval'; code = $readJs }).value
+      if (-not $hv -or $hv.none) { $rows += @{ ok = $false; why = ('{0}: there was no billboard to read afterwards' -f $mode) }; continue }
+      $decN = @($hv.decoded).Count
+      $biggest = 0
+      foreach ($d in @($hv.decoded)) { if ([int]$d.box[0] -gt $biggest) { $biggest = [int]$d.box[0] } }
+      $titleOk = ([string]$hv.title).Length -gt 0
+      $artOk = ($decN -gt 0 -and $biggest -ge 200)
+      $frameOk = ([int]$hv.heroH -ge 150)
+      $ok = ($titleOk -and $artOk -and $frameOk)
+      $rows += @{ ok = $ok; why = ('backdrop {0} on "{1}": the billboard is {2} px tall; {3} image(s) in the art frame, {4} decoded, the widest {5} px; art frame background {6}; the title reads "{7}"' -f $mode, [string]$pv.name, $hv.heroH, $hv.imgs, $decN, $biggest, $hv.bg, [string]$hv.title) }
+    }
+    $bad = @($rows | Where-Object { -not $_.ok })
+    $detail = (($rows | ForEach-Object { $_.why }) -join ' || ')
+    if ($rows.Count -eq 0) { $r.detail = 'the billboard could not be painted at all' }
+    elseif ($bad.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = $detail }
+    else { $r.verdict = 'PASS'; $r.detail = $detail }
+  } catch { $r.detail = ('the billboard art check threw: ' + $_.Exception.Message) }
+  # The billboard is put back to the titles the app had, so a gate that painted
+  # a fixture does not leave the frame showing one. Reloading the page would do
+  # it too, and would also throw away the probe's own bridge into the app.
+  try { [void](Act-Send @{ t = 'eval'; code = "(() => { try { if (window.__heroItems && window.__heroItems.length && window.Billboard) { Billboard.items = window.__heroItems; Billboard.idx = -1; Billboard.next(); } } catch (e) {} return 1; })()" }) } catch { }
+  Start-Sleep -Milliseconds 2000
+  return $r
+}
+
+
 # ---- the Live TV list's row pitch -----------------------------------------
 # The list asks for gapY 0: its rows are meant to sit flush, one slot per row.
 # A defaulted gap put every row on an 80 px pitch inside 58 px slots, so the
@@ -4755,6 +5026,12 @@ function Fill-All {
   Gate-Line '27 every button carries the Play button''s surface' $bt.verdict $bt.detail
   $fl = Fill-All
   Gate-Line '28 the channel logo tiles and the nav items do not take the button fill' $fl.verdict $fl.detail
+  $sb = Sheet-Back-Gate
+  Gate-Line '30 the sheet''s back control closes it and lands on the home screen' $sb.verdict $sb.detail
+  $sc = Sheet-Control-Gate
+  Gate-Line '31 every control in the sheet produces its effect' $sc.verdict $sc.detail
+  $ba = Billboard-Art-Gate
+  Gate-Line '32 the billboard still draws art and text when the backdrop is absent, empty or 404' $ba.verdict $ba.detail
   $yt = Yt-Selftest
   Gate-Line '14 a YouTube trailer plays inside the installed app' $yt.verdict $yt.detail
   [void](Set-PinnedSize 'after the size gates')
