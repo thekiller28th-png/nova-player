@@ -3892,7 +3892,7 @@ function Hero-AtSize([int]$w, [int]$hgt) {
       $ox = [math]::Min([int]$hb[0] + [int]$hb[2], [int]$shb[0] + [int]$shb[2]) - [math]::Max([int]$hb[0], [int]$shb[0])
       if ($oy -gt 2 -and $ox -gt 2) { $bad += ('the billboard overlaps the first shelf below it by {0}x{1} px' -f $ox, $oy) }
     }
-    $geom = ('billboard {0},{1} {2}x{3}; copy {4}; facts rail {5},{6} {7}x{8} reading "{9}"; synopsis {10}; first shelf {11}' -f $hb[0], $hb[1], $hb[2], $hb[3], $(if ($bb) { ('ends at y={0}' -f ([int]$bb[1] + [int]$bb[3])) } else { 'absent' }), $rb[0], $rb[1], $rb[2], $rb[3], [string]$v.railText, $(if ($sb) { ('{0},{1} {2}x{3}' -f $sb[0], $sb[1], $sb[2], $sb[3]) } else { 'absent' }), $(if ($shb) { ('starts at y={0}' -f $shb[1]) } else { 'absent' })
+    $geom = ('billboard {0},{1} {2}x{3}; copy {4}; facts rail {5},{6} {7}x{8} reading "{9}"; synopsis {10}; first shelf {11}' -f $hb[0], $hb[1], $hb[2], $hb[3], $(if ($bb) { ('ends at y={0}' -f ([int]$bb[1] + [int]$bb[3])) } else { 'absent' }), $rb[0], $rb[1], $rb[2], $rb[3], [string]$v.railText, $(if ($sb) { ('{0},{1} {2}x{3}' -f $sb[0], $sb[1], $sb[2], $sb[3]) } else { 'absent' }), $(if ($shb) { ('starts at y={0}' -f $shb[1]) } else { 'absent' }))
     Say ('billboard at {0}x{1}: {2}' -f $w, $hgt, $geom)
     if ($bad.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('at {0}x{1}: {2} || {3}' -f $w, $hgt, ($bad -join ' || '), $geom) }
     else { $r.verdict = 'PASS'; $r.detail = ('at {0}x{1}: the rail sits inside the billboard under the copy, clear of the synopsis and the shelf; {2}' -f $w, $hgt, $geom) }
@@ -4051,6 +4051,71 @@ function Btn-All {
   return @{ verdict = $verdict; detail = (('{0} of {1} area readings passed; ' -f $passes, $rows.Count) + ((@($rows | ForEach-Object { $_.detail })) -join ' || ')) }
 }
 
+
+# ---- what must NOT take the button surface --------------------------------
+# One surface for every action button is the instruction. It is not an
+# instruction for the artwork: the channel logo tile in each Live TV row is a
+# picture, and the top bar's nav items are navigation. Both are read here against
+# the Live TV viewer's own Play button, and both must come back different, with
+# their computed fill printed so the difference is a fact and not an opinion.
+function Fill-Read {
+  $js = @'
+(() => {
+  const bg = (e) => { const cs = getComputedStyle(e); return cs.backgroundColor + ' | ' + cs.backgroundImage.slice(0, 60); };
+  const vis = (e) => { const cs = getComputedStyle(e); const r = e.getBoundingClientRect(); return cs.display !== 'none' && r.width >= 2 && r.height >= 2; };
+  const ref = document.querySelector('#view-live .viewer .vplay, #view-live .vplay, .pbtns .pl-btn, #detail [data-play]');
+  const tiles = Array.from(document.querySelectorAll('#view-live .ch-row .tile')).filter(vis).slice(0, 4).map(bg);
+  const navs = Array.from(document.querySelectorAll('#nav .nav-item')).filter(vis).slice(0, 6).map(bg);
+  const rows = document.querySelectorAll('#view-live .ch-row').length;
+  return { ref: ref ? bg(ref) : '', tiles: tiles, navs: navs, rows: rows, iw: innerWidth, ih: innerHeight };
+})()
+'@
+  return (Act-Send @{ t = 'eval'; code = $js })
+}
+
+function Fill-AtSize([int]$w, [int]$hgt) {
+  $r = @{ verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    if (-not (WinCtl-Goto 'live')) { $r.detail = ('at {0}x{1}: the Live TV view could not be brought on screen' -f $w, $hgt); return $r }
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
+    [void](Act-Send @{ t = 'size'; w = $w; h = $hgt })
+    Start-Sleep -Milliseconds 2000
+    $ev = Fill-Read
+    if (-not ($ev -and $ev.ok -and $ev.value)) { $r.detail = ('at {0}x{1}: the page gave no answer when the fills were read' -f $w, $hgt); return $r }
+    $v = $ev.value
+    if ([string]$v.ref -eq '') { $r.detail = ('at {0}x{1}: no action button on screen to take the button fill from' -f $w, $hgt); return $r }
+    if (@($v.tiles).Count -eq 0) { $r.detail = ('at {0}x{1}: no channel row with a logo tile was drawn ({2} rows), so the tile was not measured' -f $w, $hgt, $v.rows); return $r }
+    $refFill = ([string]$v.ref -split ' \| ')[0]
+    $bad = @()
+    $tileTxt = @()
+    foreach ($t in @($v.tiles)) {
+      $f = ([string]$t -split ' \| ')[0]
+      $tileTxt += $f
+      if ($f -eq $refFill) { $bad += ('a channel logo tile carries the button fill {0}' -f $f) }
+    }
+    $navTxt = @()
+    foreach ($n in @($v.navs)) {
+      $f = ([string]$n -split ' \| ')[0]
+      $navTxt += $f
+      if ($f -eq $refFill) { $bad += ('a top bar nav item carries the button fill {0}' -f $f) }
+    }
+    $geom = ('button fill {0}; channel logo tile fill(s) {1}; nav item fill(s) {2}; {3} channel row(s)' -f $refFill, (($tileTxt | Select-Object -Unique) -join ' / '), (($navTxt | Select-Object -Unique) -join ' / '), $v.rows)
+    Say ('fills at {0}x{1}: {2}' -f $w, $hgt, $geom)
+    if ($bad.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('at {0}x{1}: {2} || {3}' -f $w, $hgt, ($bad -join ' || '), $geom) }
+    else { $r.verdict = 'PASS'; $r.detail = ('at {0}x{1}: neither the channel logo tiles nor the nav items take the button fill; {2}' -f $w, $hgt, $geom) }
+  } catch { $r.detail = ('at {0}x{1}: the fill read threw: {2}' -f $w, $hgt, $_.Exception.Message) }
+  return $r
+}
+
+function Fill-All {
+  $rows = @()
+  foreach ($s in @(@(1280, 720), @(1000, 600))) { $rows += (Fill-AtSize ([int]$s[0]) ([int]$s[1])) }
+  $verdict = 'NOT MEASURED'
+  if (@($rows | Where-Object { $_.verdict -eq 'FAIL' }).Count -gt 0) { $verdict = 'FAIL' }
+  elseif (@($rows | Where-Object { $_.verdict -eq 'PASS' }).Count -eq $rows.Count) { $verdict = 'PASS' }
+  return @{ verdict = $verdict; detail = ((@($rows | ForEach-Object { $_.detail })) -join ' || ') }
+}
+
   # ---- the cache across a launch: is a resolved title resolved again? --------
   $cac = Cache-Across-Launch
   Gate-Line '13 a resolved title is not read again on the next launch' $cac.verdict $cac.detail
@@ -4082,6 +4147,8 @@ function Btn-All {
   Gate-Line '26 the floating top bar covers no text on any page' $bp.verdict $bp.detail
   $bt = Btn-All
   Gate-Line '27 every button carries the Play button''s surface' $bt.verdict $bt.detail
+  $fl = Fill-All
+  Gate-Line '28 the channel logo tiles and the nav items do not take the button fill' $fl.verdict $fl.detail
   $yt = Yt-Selftest
   Gate-Line '14 a YouTube trailer plays inside the installed app' $yt.verdict $yt.detail
   [void](Set-PinnedSize 'after the size gates')
