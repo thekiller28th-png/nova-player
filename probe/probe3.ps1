@@ -3810,10 +3810,15 @@ function Pitch-Read {
   const uniq = Array.from(new Set(d)).sort((a, b) => a - b);
   let overlap = 0;
   for (let i = 1; i < seen.length; i++) { if (seen[i].t < seen[i - 1].b - 1) overlap++; }
-  const list = document.querySelector('#live-ch');
-  const hr = list ? list.getBoundingClientRect() : null;
+  let port = document.querySelector('#live-ch');
+  while (port && port !== document.body) {
+    const pcs = getComputedStyle(port);
+    if ((pcs.overflowY === 'auto' || pcs.overflowY === 'scroll') && port.clientHeight > 0) break;
+    port = port.parentElement;
+  }
+  const hr = port ? port.getBoundingClientRect() : null;
   let whole = 0;
-  if (hr) { for (const s of seen) { if (s.t >= hr.top - 1 && s.b <= hr.bottom + 1) whole++; } }
+  if (hr) { const top = Math.max(hr.top, 0), bot = Math.min(hr.bottom, innerHeight); for (const s of seen) { if (s.t >= top - 1 && s.b <= bot + 1) whole++; } }
   return { n: seen.length, pitch: uniq, heights: Array.from(new Set(seen.map(s => s.h))).sort((a, b) => a - b), overlap: overlap, whole: whole, box: hr ? Math.round(hr.height) : 0, iw: innerWidth, ih: innerHeight };
 })()
 '@
@@ -3888,6 +3893,10 @@ function Hero-AtSize([int]$w, [int]$hgt) {
     [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
     [void](Act-Send @{ t = 'size'; w = $w; h = $hgt })
     Start-Sleep -Milliseconds 2500
+    # the billboard is read with the page at its top: a scrolled page puts it
+    # above the viewport and its boxes come back negative
+    [void](Act-Send @{ t = 'eval'; code = "(() => { try { window.scrollTo(0, 0); } catch (e) {} for (const e of document.querySelectorAll('*')) { if (e.scrollTop) e.scrollTop = 0; } return true; })()" })
+    Start-Sleep -Milliseconds 1200
     $ev = Hero-Read
     if (-not ($ev -and $ev.ok -and $ev.value)) { $r.detail = ('at {0}x{1}: the page gave no answer when the billboard was read' -f $w, $hgt); return $r }
     $v = $ev.value
@@ -4017,6 +4026,8 @@ function Bar-All {
   $detail = ('{0} of {1} page-and-size readings passed; ' -f $passes, $rows.Count)
   if ($fails.Count -gt 0) { $detail = $detail + (($fails | ForEach-Object { $_.detail }) -join ' || ') + ' || ' }
   $detail = $detail + (($rows | Where-Object { $_.verdict -eq 'PASS' } | Select-Object -First 4 | ForEach-Object { $_.detail }) -join ' || ')
+  $named = @($rows | Where-Object { $_.verdict -eq 'PASS' -and $_.detail -match '^(sheet|favs|settings) at ' })
+  if ($named.Count -gt 0) { $detail = $detail + ' || ' + (($named | ForEach-Object { $_.detail }) -join ' || ') }
   return @{ verdict = $verdict; detail = $detail }
 }
 
@@ -4046,7 +4057,7 @@ function Btn-Read([string]$scope) {
   const iconOnly = (b) => !String(b.innerText || '').replace(/\s+/g, '');
   const num = (v) => parseFloat(v) || 0;
   const all = Array.from(host.querySelectorAll('button')).filter(vis).filter(b => !exempt(b));
-  const ref = all.find(b => b.matches('[data-play], .pri, .btn.pri')) || null;
+  const ref = all.find(b => b.matches('[data-play], .pri, .btn.pri, .vplay')) || null;
   const skipped = Array.from(host.querySelectorAll('button')).filter(vis).filter(exempt).length;
   const out = { there: true, scope: SCOPE, n: all.length, skipped: skipped, ref: ref ? surf(ref) : null, refSel: ref ? name(ref) : '', diffs: [], notes: [] };
   if (!ref) return out;
@@ -4099,10 +4110,10 @@ function Btn-All {
   $rows += (Btn-Area 'home' '#view-home' 'home buttons' 1280 720)
   $rows += (Btn-Area 'home' '#view-home' 'home buttons' 1000 600)
   $rows += (Btn-Area 'sheet' '#detail' 'sheet buttons' 1280 720)
-  $rows += (Btn-Area 'player' '.pl' 'player bar buttons' 1280 720)
-  $rows += (Btn-Area 'player' '.pl' 'player bar buttons' 1000 600)
-  $rows += (Btn-Area 'live' '#view-live' 'live tv buttons' 1280 720)
-  $rows += (Btn-Area 'live' '#view-live' 'live tv buttons' 1000 600)
+  $rows += (Btn-Area 'player' '#player' 'player bar buttons' 1280 720)
+  $rows += (Btn-Area 'player' '#player' 'player bar buttons' 1000 600)
+  $rows += (Btn-Area 'live' '#view-live .viewer' 'live tv viewer buttons' 1280 720)
+  $rows += (Btn-Area 'live' '#view-live .viewer' 'live tv viewer buttons' 1000 600)
   $verdict = 'NOT MEASURED'
   if (@($rows | Where-Object { $_.verdict -eq 'FAIL' }).Count -gt 0) { $verdict = 'FAIL' }
   elseif (@($rows | Where-Object { $_.verdict -eq 'PASS' }).Count -eq $rows.Count) { $verdict = 'PASS' }
