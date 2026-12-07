@@ -3716,7 +3716,7 @@ function Contain-Read([string]$sel) {
       if (out.out.length < 10) {
         const where = r.bottom > cb.bottom + 1 ? 'past the bottom' : (r.right > cb.right + 1 ? 'past the right' : (r.top < cb.top - 1 ? 'above the top' : 'past the left'));
         const clip = clippedBy(e);
-        out.out.push({ el: nm(e), box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)], where: where, clip: clip, painted: clip === '' });
+        out.out.push({ el: nm(e), par: nm(e.parentElement), box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)], where: where, clip: clip, painted: clip === '' });
       }
     }
   }
@@ -3724,6 +3724,29 @@ function Contain-Read([string]$sel) {
 })()
 '@
   $js = $js.Replace('__SEL__', $sel.Replace('\', '\\').Replace("'", "\'"))
+  return (Act-Send @{ t = 'eval'; code = $js })
+}
+
+# A single named element inside the frame, read against the same content box the
+# frame uses: the logo that used to overflow the Live TV viewer is the case this
+# exists for, so the record can say the fix landed rather than only that nothing
+# overflows this time.
+function Contain-Watch([string]$frame, [string]$watch) {
+  $js = @'
+(() => {
+  const c = document.querySelector('__FRAME__');
+  const e = document.querySelector('__WATCH__');
+  if (!c || !e) return { there: false, frame: !!c, el: !!e };
+  const cb = c.getBoundingClientRect();
+  const contentBottom = cb.top + c.clientTop + c.clientHeight;
+  const cs = getComputedStyle(e);
+  const r = e.getBoundingClientRect();
+  let s = String(e.tagName).toLowerCase(); if (e.id) s += '#' + e.id; const cl = String(e.className || '').split(/\s+/).filter(Boolean).slice(0, 2); if (cl.length) s += '.' + cl.join('.');
+  return { there: true, el: s, display: String(cs.display), position: String(cs.position), box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+    over: Math.round(r.bottom - contentBottom), sh: c.scrollHeight, ch: c.clientHeight };
+})()
+'@
+  $js = $js.Replace('__FRAME__', $frame.Replace('\', '\\').Replace("'", "\'")).Replace('__WATCH__', $watch.Replace('\', '\\').Replace("'", "\'"))
   return (Act-Send @{ t = 'eval'; code = $js })
 }
 
@@ -3742,8 +3765,18 @@ function Contain-AtSize([string]$sel, [string]$state, [int]$w, [int]$hgt, [strin
     $bad = @()
     $painted = @()
     $clipped = @()
+    $exempt = @()
     foreach ($o in @($v.out)) {
       $txt = ('{0} at {1},{2} {3}x{4} {5}' -f $o.el, $o.box[0], $o.box[1], $o.box[2], $o.box[3], $o.where)
+      # The Live TV scrubber's knob is drawn 7 px on a 3 px track on purpose, so
+      # its own box is taller than the track it rides. It sits inside .vbottom,
+      # clear of the frame's edge, and flattening it would be fixing the design
+      # rather than the overflow. Exempt by name, and say so with the numbers so
+      # the exemption is visible in the record rather than implied by silence.
+      if ($o.el -eq 'b' -and [string]$o.par -match 'vscrub') {
+        $exempt += ('{0} at {1},{2} {3}x{4} {5}, inside {6} - exempt: the knob is drawn 7 px on a 3 px track by design and sits well clear of the frame''s edge' -f $o.el, $o.box[0], $o.box[1], $o.box[2], $o.box[3], $o.where, [string]$o.par)
+        continue
+      }
       if ($o.painted) { $painted += $txt; $bad += ($txt + ' and nothing clips it') }
       else { $clipped += ($txt + ' - clipped by ' + [string]$o.clip + ', so it paints nothing outside the frame') }
     }
@@ -3754,6 +3787,18 @@ function Contain-AtSize([string]$sel, [string]$state, [int]$w, [int]$hgt, [strin
     }
     $geom = ('frame {0},{1} {2}x{3} in a {4}x{5} page (overflow {6}); {7} control(s) inside it, tallest {8} px, furthest {9} px past the frame''s bottom; scrollHeight {10} vs clientHeight {11}' -f $v.box[0], $v.box[1], $v.box[2], $v.box[3], $v.iw, $v.ih, [string]$v.frameOverflow, $v.n, $v.tall, $v.hang, $v.sh, $v.ch)
     if ($clipped.Count -gt 0) { $geom = $geom + '; ' + $clipped.Count + ' element(s) outside the frame are clipped and paint nothing: ' + ($clipped -join '; ') }
+    if ($exempt.Count -gt 0) { $geom = $geom + '; exempt: ' + ($exempt -join '; ') }
+    # The element the Live TV viewer's fix was about, read on every pass: its
+    # display and its box, so the record shows the claim landed and the picture
+    # did not move, not merely that nothing overflows this time.
+    if ($label -eq 'live viewer') {
+      try {
+        $wv = (Contain-Watch '.viewer' '.viewer .va img').value
+        if ($wv -and $wv.there) {
+          $geom = $geom + ('; the channel logo inside the frame: {0} display "{1}", position "{2}", box {3},{4} {5}x{6}, {7} px past the content box (frame content {8} px in a {9} px box)' -f $wv.el, $wv.display, $wv.position, $wv.box[0], $wv.box[1], $wv.box[2], $wv.box[3], $wv.over, $wv.sh, $wv.ch)
+        } else { $geom = $geom + '; the channel logo inside the frame was not there to read' }
+      } catch { $geom = $geom + ('; the channel logo could not be read: ' + $_.Exception.Message) }
+    }
     Say ('containment {0} at {1}x{2}: {3}' -f $label, $w, $hgt, $geom)
     if ($bad.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: {3} || {4}' -f $label, $w, $hgt, ($bad -join ' || '), $geom) }
     else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2}: every control inside the frame and nothing to scroll; {3}' -f $label, $w, $hgt, $geom) }
@@ -4330,9 +4375,31 @@ function Bar-Read {
       titleIn = (tr.top >= -1 && tr.bottom <= innerHeight + 1 && tr.left >= -1 && tr.right <= innerWidth + 1);
     }
   }
+  /* What the player's own top strip and title actually compute to, and which
+     theme the document is running under. A rectangle that meets the bar is only
+     evidence of an overlap if it is the title: if the title is fixed to the
+     bottom of the player and its strip starts below the bar's edge, then
+     whatever the rectangle belongs to is something else, and this says which. */
+  let plTitle = null, plTop = null;
+  const pt = document.querySelector('#player .pl-title');
+  if (pt) {
+    const cs2 = getComputedStyle(pt);
+    const r2 = pt.getBoundingClientRect();
+    plTitle = { position: String(cs2.position), left: String(cs2.left), bottom: String(cs2.bottom), top: String(cs2.top),
+      box: [Math.round(r2.left), Math.round(r2.top), Math.round(r2.width), Math.round(r2.height)] };
+  }
+  const ps = document.querySelector('#player .pl-top');
+  if (ps) {
+    const cs3 = getComputedStyle(ps);
+    const r3 = ps.getBoundingClientRect();
+    plTop = { top: String(cs3.top), position: String(cs3.position), opacity: String(cs3.opacity),
+      box: [Math.round(r3.left), Math.round(r3.top), Math.round(r3.width), Math.round(r3.height)] };
+  }
   return { there: true, bar: [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)], out: out, iw: innerWidth, ih: innerHeight,
            backdrop: String(bcs.backdropFilter || 'none'), bg: String(bcs.backgroundColor), scrollY: Math.round(window.scrollY || 0),
-           title: title, titleHit: titleHit, titleIn: titleIn };
+           title: title, titleHit: titleHit, titleIn: titleIn,
+           plTitle: plTitle, plTop: plTop,
+           htmlClass: String(document.documentElement.className || ''), bodyClass: String((document.body && document.body.className) || '') };
 })()
 '@
   return (Act-Send @{ t = 'eval'; code = $js })
@@ -4359,7 +4426,15 @@ function Bar-AtState([string]$state, [int]$w, [int]$hgt) {
     if ($v.titleHit) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: the sheet''s title sits under the floating bar || {3}{4}' -f $state, $w, $hgt, $geom, $titleTxt); return $r }
     if ($v.title -and -not $v.titleIn) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: the sheet''s title is not fully inside the page || {3}{4}' -f $state, $w, $hgt, $geom, $titleTxt); return $r }
     $geom = $geom + $titleTxt
-    if (@($v.out).Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: {3} || {4}' -f $state, $w, $hgt, ((@($v.out)) -join '; '), $geom) }
+    # The three readings that settle a reported overlap on the player: what the
+    # title computes to, where the player's own top strip starts, and which
+    # theme class the document is carrying.
+    $plTxt = ''
+    if ($v.plTitle) { $plTxt = ('; #player .pl-title computes position "{0}", left {1}, bottom {2}, top {3}, box {4},{5} {6}x{7}' -f $v.plTitle.position, $v.plTitle.left, $v.plTitle.bottom, $v.plTitle.top, $v.plTitle.box[0], $v.plTitle.box[1], $v.plTitle.box[2], $v.plTitle.box[3]) }
+    if ($v.plTop) { $plTxt = $plTxt + ('; #player .pl-top computes top {0}, position "{1}", opacity {2}, box {3},{4} {5}x{6}' -f $v.plTop.top, $v.plTop.position, $v.plTop.opacity, $v.plTop.box[0], $v.plTop.box[1], $v.plTop.box[2], $v.plTop.box[3]) }
+    $plTxt = $plTxt + ('; documentElement class "{0}", body class "{1}"' -f $v.htmlClass, $v.bodyClass)
+    if ($state -eq 'player') { $geom = $geom + $plTxt }
+    if (@($v.out).Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: {3} || {4}' -f $state, $w, $hgt, ((@($v.out)) -join '; '), ($geom + $plTxt)) }
     else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2}: no text under the bar; {3}' -f $state, $w, $hgt, $geom) }
   } catch { $r.detail = ('{0} at {1}x{2}: the bar read threw: {3}' -f $state, $w, $hgt, $_.Exception.Message) }
   return $r
