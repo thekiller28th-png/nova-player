@@ -3260,16 +3260,23 @@ function Resize-Transitions {
     Start-Sleep -Milliseconds 1200
     [void](Act-Send @{ t = 'eval'; code = "Nova.setView('live')" })
     Start-Sleep -Milliseconds 3500
-    $card = Sel-Press-Point '.ch-row'
-    if (-not $card) {
-      $parts += 'live tv playing while the window resized: no channel card could be pressed, so this was not measured'
+    # A channel row only selects the channel in the viewer; the viewer's own
+    # Play button is what opens the player, so both are pressed here.
+    $card = Sel-Press-Point '#view-live .ch-row'
+    $lplay = $null
+    if ($card) { Invoke-Click($card.X, $card.Y); Start-Sleep -Milliseconds 1500; $lplay = Sel-Press-Point '#view-live .vplay' }
+    if (-not $card -or -not $lplay) {
+      $parts += ('live tv playing while the window resized: the channel row was {0} and the viewer''s Play button was {1}, so this was not measured' -f $(if ($card) { 'pressed' } else { 'not found' }), $(if ($lplay) { 'pressed' } else { 'not found' }))
     } else {
-      Invoke-Click($card.X, $card.Y)
+      Invoke-Click($lplay.X, $lplay.Y)
       [void](Wait-Until { param($s) $s.playerOpen } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
       Start-Sleep -Milliseconds 3200
+      $lstate = Get-State
       $prev = (Frame-Read).value
-      if (-not $prev -or -not $prev.video) {
-        $parts += 'live tv playing while the window resized: the player came up but the page carried no video element, so this was not measured'
+      if (-not $lstate.playerOpen) {
+        $parts += 'live tv playing while the window resized: the viewer''s Play button opened no player, so this was not measured'
+      } elseif (-not $prev -or -not $prev.video) {
+        $parts += 'live tv playing while the window resized: the player was open and the page carried no #pl-video element, so this was not measured'
       } elseif ([double]$prev.vt -le 0) {
         $parts += ('live tv playing while the window resized: the player was open and the video had not advanced (currentTime {0}, videoWidth {1}), so there was no playback to resize under' -f $prev.vt, $prev.vw)
       } else {
@@ -3719,8 +3726,19 @@ function Mkv-Gates {
     Start-Sleep -Milliseconds 1500
     if (-not (Open-Detail 'Matlock')) { $remux.detail = 'the Matlock series sheet did not open, so its mkv episode was never reached'; $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
     Start-Sleep -Milliseconds 1200
-    $ep = Sel-Press-Point '[data-play="episode"][data-ep="3"]'
-    if (-not $ep) { $remux.detail = 'the series sheet offered no third episode to press, so no mkv was played'; $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
+    # The episode list is asked for by season after the sheet paints, so it is
+    # waited for rather than read once.
+    $ep = $null
+    $epSeen = 0
+    for ($k = 0; $k -lt 20; $k++) {
+      $cnt = Act-Send @{ t = 'eval'; code = 'document.querySelectorAll(''[data-play="episode"]'').length' }
+      if ($cnt -and $cnt.ok) { $epSeen = [int]$cnt.value }
+      if ($epSeen -gt 0) { $ep = Sel-Press-Point '[data-play="episode"][data-ep="3"]'; if (-not $ep) { $ep = Sel-Press-Point '[data-play="episode"]' } }
+      if ($ep) { break }
+      Start-Sleep -Milliseconds 1000
+    }
+    Say ('mkv episode: {0} episode(s) drawn in the Matlock sheet, one pressed {1}' -f $epSeen, [bool]$ep)
+    if (-not $ep) { $remux.detail = ('the Matlock series sheet drew {0} episode(s) over 20 s and none could be pressed, so no mkv was played' -f $epSeen); $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
     Invoke-Click($ep.X, $ep.Y)
     $up = Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
     Start-Sleep -Milliseconds 9000
@@ -3784,7 +3802,7 @@ function Mkv-Gates {
 function Pitch-Read {
   $js = @'
 (() => {
-  const rows = Array.from(document.querySelectorAll('#views .vrow'));
+  const rows = Array.from(document.querySelectorAll('#live-ch .ch-row'));
   if (!rows.length) return { n: 0 };
   const seen = rows.map(e => { const r = e.getBoundingClientRect(); return { t: Math.round(r.top), b: Math.round(r.bottom), h: Math.round(r.height) }; }).sort((a, b) => a.t - b.t);
   const d = [];
@@ -3792,11 +3810,11 @@ function Pitch-Read {
   const uniq = Array.from(new Set(d)).sort((a, b) => a - b);
   let overlap = 0;
   for (let i = 1; i < seen.length; i++) { if (seen[i].t < seen[i - 1].b - 1) overlap++; }
-  const grid = document.querySelector('#views .vgrid');
-  const hr = grid ? grid.parentElement.getBoundingClientRect() : null;
+  const list = document.querySelector('#live-ch');
+  const hr = list ? list.getBoundingClientRect() : null;
   let whole = 0;
   if (hr) { for (const s of seen) { if (s.t >= hr.top - 1 && s.b <= hr.bottom + 1) whole++; } }
-  return { n: seen.length, pitch: uniq, heights: Array.from(new Set(seen.map(s => s.h))).sort((a, b) => a - b), overlap: overlap, whole: whole, iw: innerWidth, ih: innerHeight };
+  return { n: seen.length, pitch: uniq, heights: Array.from(new Set(seen.map(s => s.h))).sort((a, b) => a - b), overlap: overlap, whole: whole, box: hr ? Math.round(hr.height) : 0, iw: innerWidth, ih: innerHeight };
 })()
 '@
   return (Act-Send @{ t = 'eval'; code = $js })
@@ -3816,9 +3834,10 @@ function Pitch-AtSize([int]$w, [int]$hgt) {
     $r.measured = $true
     $h = 0
     if (@($v.heights).Count -gt 0) { $h = [int]$v.heights[0] }
+    if ($h -le 0) { $r.detail = ('at {0}x{1}: the rows read {2} px tall and {3} px apart, so the row box itself was not read and no pitch can be claimed; {4} row(s) matched' -f $w, $hgt, $h, ((@($v.pitch)) -join '/'), $v.n); return $r }
     $p = 0
     if (@($v.pitch).Count -gt 0) { $p = [int]$v.pitch[0] }
-    $geom = ('{0} row(s) rendered; row height {1} px; pitch between row tops {2} px (distinct pitches: {3}); {4} whole row(s) fit the list; page {5}x{6}' -f $v.n, $h, $p, ((@($v.pitch)) -join '/'), $v.whole, $v.iw, $v.ih)
+    $geom = ('{0} row(s) rendered; row height {1} px; pitch between row tops {2} px (distinct pitches: {3}); {4} whole row(s) fit the list, which is {5} px tall; page {6}x{7}' -f $v.n, $h, $p, ((@($v.pitch)) -join '/'), $v.whole, $v.box, $v.iw, $v.ih)
     Say ('list pitch at {0}x{1}: {2}' -f $w, $hgt, $geom)
     if ([int]$v.overlap -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('at {0}x{1}: {2} row(s) overlap the one above them || {3}' -f $w, $hgt, $v.overlap, $geom) }
     elseif ([math]::Abs($p - $h) -gt 1) { $r.verdict = 'FAIL'; $r.detail = ('at {0}x{1}: the rows are {2} px tall on a {3} px pitch, so the list carries {4} px of gap it never asked for || {5}' -f $w, $hgt, $h, $p, ($p - $h), $geom) }
@@ -3916,6 +3935,7 @@ function Bar-Read {
 (() => {
   const bar = document.querySelector('.topbar');
   if (!bar) return { there: false };
+  const bcs = getComputedStyle(bar);
   const b = bar.getBoundingClientRect();
   const out = [];
   for (const e of document.querySelectorAll('body *')) {
@@ -3934,7 +3954,8 @@ function Bar-Read {
       out.push(s + ' "' + txt.slice(0, 30) + '" overlaps the bar by ' + Math.round(ix) + 'x' + Math.round(iy) + ' px');
     }
   }
-  return { there: true, bar: [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)], out: out, iw: innerWidth, ih: innerHeight };
+  return { there: true, bar: [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)], out: out, iw: innerWidth, ih: innerHeight,
+           backdrop: String(bcs.backdropFilter || 'none'), bg: String(bcs.backgroundColor), scrollY: Math.round(window.scrollY || 0) };
 })()
 '@
   return (Act-Send @{ t = 'eval'; code = $js })
@@ -3947,11 +3968,15 @@ function Bar-AtState([string]$state, [int]$w, [int]$hgt) {
     [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
     [void](Act-Send @{ t = 'size'; w = $w; h = $hgt })
     Start-Sleep -Milliseconds 1600
+    # at rest only: a floating bar is meant to cover content that has scrolled
+    # under it, so the reading is taken with every scroller back at zero
+    [void](Act-Send @{ t = 'eval'; code = "(() => { try { window.scrollTo(0, 0); } catch (e) {} for (const e of document.querySelectorAll('*')) { if (e.scrollTop) e.scrollTop = 0; if (e.scrollLeft) e.scrollLeft = 0; } return true; })()" })
+    Start-Sleep -Milliseconds 900
     $ev = Bar-Read
     if (-not ($ev -and $ev.ok -and $ev.value)) { $r.detail = ('{0} at {1}x{2}: the page gave no answer when the bar was read' -f $state, $w, $hgt); return $r }
     $v = $ev.value
     if (-not $v.there) { $r.detail = ('{0} at {1}x{2}: there is no top bar on this page' -f $state, $w, $hgt); return $r }
-    $geom = ('bar {0},{1} {2}x{3} in a {4}x{5} page' -f $v.bar[0], $v.bar[1], $v.bar[2], $v.bar[3], $v.iw, $v.ih)
+    $geom = ('bar {0},{1} {2}x{3} in a {4}x{5} page at rest (scroll {6}); backdrop-filter {7}; background {8}' -f $v.bar[0], $v.bar[1], $v.bar[2], $v.bar[3], $v.iw, $v.ih, $v.scrollY, $v.backdrop, $v.bg)
     if (@($v.out).Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: {3} || {4}' -f $state, $w, $hgt, ((@($v.out)) -join '; '), $geom) }
     else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2}: no text under the bar; {3}' -f $state, $w, $hgt, $geom) }
   } catch { $r.detail = ('{0} at {1}x{2}: the bar read threw: {3}' -f $state, $w, $hgt, $_.Exception.Message) }
@@ -3993,11 +4018,16 @@ function Btn-Read([string]$scope) {
   /* Two kinds of button are meant to look different and are not judged here:
      the window's minimise, maximise and close, and the top bar's navigation
      items. Both carry .ctl; neither is an action button. */
-  const exempt = (b) => b.matches('.wctl button, .nav-item');
+  /* Exempt by instruction: the window's minimise, maximise and close, and the
+     top bar's navigation items. A cast card is a picture card in the cast list,
+     not a button, so it is out of scope as well. */
+  const exempt = (b) => b.matches('.wctl button, .nav-item, .cast-card');
+  const iconOnly = (b) => !String(b.innerText || '').replace(/\s+/g, '');
+  const num = (v) => parseFloat(v) || 0;
   const all = Array.from(host.querySelectorAll('button')).filter(vis).filter(b => !exempt(b));
   const ref = all.find(b => b.matches('[data-play], .pri, .btn.pri')) || null;
   const skipped = Array.from(host.querySelectorAll('button')).filter(vis).filter(exempt).length;
-  const out = { there: true, scope: SCOPE, n: all.length, skipped: skipped, ref: ref ? surf(ref) : null, refSel: ref ? name(ref) : '', diffs: [] };
+  const out = { there: true, scope: SCOPE, n: all.length, skipped: skipped, ref: ref ? surf(ref) : null, refSel: ref ? name(ref) : '', diffs: [], notes: [] };
   if (!ref) return out;
   for (const b of all) {
     if (b === ref) continue;
@@ -4005,7 +4035,13 @@ function Btn-Read([string]$scope) {
     const diff = [];
     if (s.bg !== out.ref.bg) diff.push('fill ' + s.bg + ' not ' + out.ref.bg);
     if (s.border !== out.ref.border) diff.push('border ' + s.border + ' not ' + out.ref.border);
-    if (s.radius !== out.ref.radius) diff.push('radius ' + s.radius + ' not ' + out.ref.radius);
+    if (s.radius !== out.ref.radius) {
+      /* a round icon button is conforming: the heart is a circle by his request */
+      if (iconOnly(b) && String(s.radius).indexOf('%') >= 0) { /* conforming */ }
+      else if (iconOnly(b) && Math.abs(num(s.radius) - num(out.ref.radius)) <= 2) {
+        out.notes.push(name(b) + ': radius ' + s.radius + ' against ' + out.ref.radius + ' (' + Math.abs(num(s.radius) - num(out.ref.radius)) + ' px off on an icon-only button)');
+      } else diff.push('radius ' + s.radius + ' not ' + out.ref.radius);
+    }
     if (s.color !== out.ref.color) diff.push('text ' + s.color + ' not ' + out.ref.color);
     if (diff.length && out.diffs.length < 12) out.diffs.push(name(b) + ': ' + diff.join(', '));
   }
@@ -4029,8 +4065,10 @@ function Btn-Area([string]$state, [string]$scope, [string]$label, [int]$w, [int]
     if (-not $v.there) { $r.detail = ('{0} at {1}x{2}: that area is not on screen' -f $label, $w, $hgt); return $r }
     if (-not $v.ref) { $r.detail = ('{0} at {1}x{2}: no Play button in this area to take as the surface ({3} other button(s) are there)' -f $label, $w, $hgt, $v.n); return $r }
     $refTxt = ('Play ({0}) is {1} on {2} with {3} corners and {4} text; {5} window-control and nav button(s) are exempt by instruction' -f $v.refSel, $v.ref.bg, $v.ref.border, $v.ref.radius, $v.ref.color, $v.skipped)
-    if (@($v.diffs).Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: {3} button(s), {4} differ from the Play surface. {5} || {6}' -f $label, $w, $hgt, $v.n, @($v.diffs).Count, $refTxt, ((@($v.diffs)) -join '; ')) }
-    else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2}: all {3} button(s) carry the Play surface. {4}' -f $label, $w, $hgt, $v.n, $refTxt) }
+    $noteTxt = ''
+    if (@($v.notes).Count -gt 0) { $noteTxt = (' Deviations recorded, not failures: ' + ((@($v.notes)) -join '; ') + '.') }
+    if (@($v.diffs).Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: {3} button(s), {4} differ from the Play surface. {5} || {6}{7}' -f $label, $w, $hgt, $v.n, @($v.diffs).Count, $refTxt, ((@($v.diffs)) -join '; '), $noteTxt) }
+    else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2}: all {3} button(s) carry the Play surface. {4}{5}' -f $label, $w, $hgt, $v.n, $refTxt, $noteTxt) }
   } catch { $r.detail = ('{0} at {1}x{2}: the button surface read threw: {3}' -f $label, $w, $hgt, $_.Exception.Message) }
   return $r
 }

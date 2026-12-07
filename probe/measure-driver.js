@@ -311,7 +311,10 @@ const PROBE = `(() => {
        A 300x450 poster stretched over a 1900px hero is what "blurry" means, so
        the numbers are read here rather than judged from a screenshot alone. */
     heroTitle: (() => { const h = document.querySelector('#view-home .hero h1') || document.querySelector('.hero h1'); return h ? String(h.textContent || '').trim() : ''; })(),
-    detailTitle: (() => { const h = document.querySelector('#detail h1'); return h ? String(h.textContent || '').trim() : ''; })(),
+    /* The sheet draws its title as a logo: drawLogo replaces the h1's children
+       with an <img alt="name">, so textContent is empty on a sheet that plainly
+       shows its title. The alt is the name the app painted, so it is read here. */
+    detailTitle: (() => { const h = document.querySelector('#detail h1'); if (!h) return ''; const t = String(h.textContent || '').trim(); if (t) return t; const im = h.querySelector('img'); return im ? String(im.alt || '').trim() : ''; })(),
     detailCta: (() => { const c = document.querySelector('#detail .cta'); return c ? String(c.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 120) : ''; })(),
     hero: (() => {
       const h = document.querySelector('#view-home .hero') || document.querySelector('.hero');
