@@ -244,6 +244,25 @@ jobs:
           # it, so the only way this plays is through the loopback remux.
           ffmpeg -v error -y -f lavfi -i "testsrc2=size=1280x720:rate=25" -f lavfi -i "sine=frequency=330:sample_rate=48000" -t 30 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac probesrc\mock\media\32013.mkv
           "32013.mkv $((Get-Item probesrc\mock\media\32013.mkv).Length) bytes" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+          # What the two files actually are, and where the moov atom sits. A
+          # player that reports "the source would not load" on a valid file and
+          # on an undecodable one look identical from the page, so the file is
+          # described here rather than inferred later.
+          foreach ($m in @('movie.mp4', '32013.mkv')) {
+            $f = "probesrc\mock\media\$m"
+            "ffprobe $m (format, duration, size, streams):" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+            (& ffprobe -v error -show_entries 'format=format_name,duration,size:stream=codec_type,codec_name,profile,level,pix_fmt,width,height' -of 'default=noprint_wrappers=1' $f 2>&1) | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+            $atoms = @(& ffprobe -v trace -i $f 2>&1 | Select-String -Pattern "type:'(ftyp|moov|mdat)'" | Select-Object -First 4 | ForEach-Object { ($_.Line -replace '^.*type:', '').Trim() })
+            "atom order $m: $($atoms -join ' then ')" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+          }
+          # The policy the packaged page ships, verbatim, and whether the app
+          # adds a header of its own on top of it.
+          $csp = @(Select-String -Path 'probesrc\renderer\index.html' -Pattern 'Content-Security-Policy')
+          "policy line(s) in the shipped page: $($csp.Count)" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+          foreach ($c in $csp) { "  $($c.Line.Trim())" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt }
+          $hdr = @(Select-String -Path 'probesrc\main.js' -Pattern 'Content-Security-Policy|onHeadersReceived')
+          "policy header code in main.js: $($hdr.Count) line(s)" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+          foreach ($h in $hdr) { "  $($h.Line.Trim())" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt }
 
       - name: Verify the installed build with real input
         shell: pwsh

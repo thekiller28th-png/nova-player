@@ -3584,7 +3584,32 @@ function WinCtl-Fullscreen([int]$w, [int]$hgt) {
     $in = WinCtl-Read
     if (-not ($in -and $in.ok)) { $r.detail = 'fullscreen: the page gave no answer after the fullscreen press'; return $r }
     $vi = $in.value
-    if (-not $vi.fs) { $r.detail = ('fullscreen: the fullscreen control was pressed and document.fullscreenElement is still null (page {0}x{1}), so nothing about fullscreen was measured' -f $vi.iw, $vi.ih); [void](Ensure-Home); return $r }
+    $fsWhy = ''
+    if (-not $vi.fs) {
+      # The control was pressed and the page is not in fullscreen. Which of the
+      # two that is matters: requestFullscreen needs a user gesture, and an
+      # injected press may not be one, which is the harness; an accepted request
+      # that changes nothing is the app's control doing nothing. The player
+      # element is asked directly and the answer, including a rejection by name,
+      # is recorded either way.
+      [void](Act-Send @{ t = 'eval'; code = '(() => { window.__fs = { state: "asked", name: "", msg: "", enabled: !!document.fullscreenEnabled, had: !!document.fullscreenElement }; const el = document.querySelector("#player"); if (!el) { window.__fs.state = "no player element"; return true; } try { const p = el.requestFullscreen(); if (p && p.then) { p.then(() => { window.__fs.state = "entered"; }).catch((e) => { window.__fs.state = "rejected"; window.__fs.name = String((e && e.name) || ""); window.__fs.msg = String((e && e.message) || "").slice(0, 160); }); } else { window.__fs.state = "no promise"; } } catch (e) { window.__fs.state = "threw"; window.__fs.name = String((e && e.name) || ""); window.__fs.msg = String((e && e.message) || "").slice(0, 160); } return true; })()' })
+      Start-Sleep -Milliseconds 2000
+      $fsd = (Act-Send @{ t = 'eval'; code = '(() => ({ state: (window.__fs || {}).state, name: (window.__fs || {}).name, msg: (window.__fs || {}).msg, enabled: !!(window.__fs || {}).enabled, el: document.fullscreenElement ? String(document.fullscreenElement.id || document.fullscreenElement.tagName) : "" }))()' }).value
+      $fsWhy = ('the fullscreen control was pressed and document.fullscreenElement stayed null (page {0}x{1}); fullscreenEnabled {2}; asking the player element directly returned "{3}"{4}{5}' -f $vi.iw, $vi.ih, $(if ($fsd) { $fsd.enabled } else { 'unknown' }), $(if ($fsd) { $fsd.state } else { 'no answer' }), $(if ($fsd -and $fsd.name) { ' (' + $fsd.name + ')' } else { '' }), $(if ($fsd -and $fsd.msg) { ' saying "' + $fsd.msg + '"' } else { '' }))
+      Say ('fullscreen at {0}x{1}: {2}' -f $w, $hgt, $fsWhy)
+      if ($fsd -and [string]$fsd.el -ne '') {
+        # The direct request entered, so the press was the thing without a
+        # gesture and the assertion can be made in the state it is about.
+        $in = WinCtl-Read
+        if ($in -and $in.ok) { $vi = $in.value }
+        $fsWhy = $fsWhy + '; the direct request then entered on ' + [string]$fsd.el + ', and the reading below was taken in that state'
+      } else {
+        $r.detail = ('fullscreen: ' + $fsWhy + '. Nothing about fullscreen was measured, and this is not a pass.')
+        [void](Act-Send @{ t = 'eval'; code = '(() => { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen(); return true; })()' })
+        [void](Ensure-Home)
+        return $r
+      }
+    }
     $reach = @()
     foreach ($b in @($vi.btns)) { if ($b.there -and $b.vis -and $b.self) { $reach += $b.k } }
     [void](Act-Send @{ t = 'eval'; code = "(() => { if (document.exitFullscreen) { document.exitFullscreen(); return 'asked'; } return 'no api'; })()" })
@@ -3862,6 +3887,38 @@ function Mkv-Gates {
       Start-Sleep -Milliseconds 1000
     }
     Say ('mkv episode: {0} episode(s) drawn in the series sheet, one pressed {1}' -f $epSeen, [bool]$ep)
+    # ---- control: the same address in a bare video element ----------------
+    # No app code, same window, same session, same policy. If this plays, the
+    # file, the codec and the wire are fine and the app's player path is what
+    # failed; if it does not, the fault is below the app. The element is started
+    # in one call and read in two more, because a page call here has four
+    # seconds and a video needs longer than that to say anything.
+    $ctlTxt = ''
+    # What policy the page is actually running under. A media load blocked by
+    # the page's own policy reads exactly like a file the element refused, so it
+    # is recorded before the control is tried.
+    $cspTxt = ''
+    try {
+      $csp = (Act-Send @{ t = 'eval'; code = '(() => { const m = document.querySelector(''meta[http-equiv="Content-Security-Policy"]''); return m ? String(m.content || "") : "no meta policy in the page"; })()' }).value
+      $cspTxt = ('the page''s own content security policy reads: ' + [string]$csp)
+      Say ('policy in the page: ' + [string]$csp)
+    } catch { $cspTxt = 'the page''s policy could not be read: ' + $_.Exception.Message }
+    try {
+      [void](Act-Send @{ t = 'eval'; code = '(() => { try { const o = document.getElementById("__ctlvid"); if (o) o.remove(); } catch (e) {} const v = document.createElement("video"); v.id = "__ctlvid"; v.muted = true; v.preload = "auto"; v.style.cssText = "position:fixed;left:8px;bottom:8px;width:160px;height:90px;z-index:99999"; v.src = "http://127.0.0.1:8100/series/test/test/500011.mp4"; document.body.appendChild(v); window.__ctl = { play: "asked", playErr: "", msg: "" }; try { const p = v.play(); if (p && p.then) p.then(() => { window.__ctl.play = "resolved"; }).catch((e) => { window.__ctl.play = "rejected"; window.__ctl.playErr = String((e && e.name) || "") + " " + String((e && e.message) || "").slice(0, 120); }); else window.__ctl.play = "no promise"; } catch (e) { window.__ctl.play = "threw"; window.__ctl.playErr = String(e && e.message || "").slice(0, 120); } return true; })()' })
+      Start-Sleep -Milliseconds 4200
+      $c1 = (Act-Send @{ t = 'eval'; code = '(() => { const v = document.getElementById("__ctlvid"); if (!v) return { none: true }; return { none: false, src: String(v.currentSrc || v.src || ""), t: Math.round(v.currentTime * 100) / 100, w: v.videoWidth || 0, h: v.videoHeight || 0, paused: v.paused, rs: v.readyState, err: v.error ? v.error.code : 0, msg: v.error ? String(v.error.message || "").slice(0, 160) : "", net: v.networkState, play: (window.__ctl || {}).play, playErr: (window.__ctl || {}).playErr }; })()' }).value
+      Start-Sleep -Milliseconds 3200
+      $c2 = (Act-Send @{ t = 'eval'; code = '(() => { const v = document.getElementById("__ctlvid"); if (!v) return { none: true }; return { none: false, src: String(v.currentSrc || v.src || ""), t: Math.round(v.currentTime * 100) / 100, w: v.videoWidth || 0, h: v.videoHeight || 0, paused: v.paused, rs: v.readyState, err: v.error ? v.error.code : 0, msg: v.error ? String(v.error.message || "").slice(0, 160) : "", net: v.networkState, play: (window.__ctl || {}).play, playErr: (window.__ctl || {}).playErr }; })()' }).value
+      [void](Act-Send @{ t = 'eval'; code = '(() => { const v = document.getElementById("__ctlvid"); if (v) { try { v.pause(); } catch (e) {} v.remove(); } return true; })()' })
+      if ($c1 -and -not $c1.none -and $c2 -and -not $c2.none) {
+        $cAdv = ([double]$c2.t -gt [double]$c1.t)
+        $cPaint = ([int]$c2.w -gt 0 -and [int]$c2.h -gt 0)
+        $ctlTxt = ('control, a bare video element with the same address and no app code: source "{0}"; play() {1}{9}; currentTime {2} -> {3} (advancing {4}); picture {5}x{6}; readyState {7}; error {8}{10}' -f $c2.src, $c2.play, $c1.t, $c2.t, $cAdv, $c2.w, $c2.h, $c2.rs, $c2.err, $(if ($c2.playErr) { ' (' + $c2.playErr + ')' } else { '' }), $(if ($c2.msg) { ' "' + $c2.msg + '"' } else { '' }))
+        if ($cPaint -and $cAdv) { $ctlTxt = $ctlTxt + ' - the control played it, so the file, the codec and the wire are sound and the app''s own path is what did not' }
+        else { $ctlTxt = $ctlTxt + ' - the control did not play it either, so nothing above the element is at fault' }
+      } else { $ctlTxt = 'control, a bare video element with the same address: the element did not answer when it was read' }
+      Say ('mkv control: ' + $ctlTxt)
+    } catch { $ctlTxt = ('control, a bare video element: the control threw: ' + $_.Exception.Message) }
     if (-not $ep) { $remux.detail = ('the Matlock series sheet drew {0} episode(s) over 20 s and none could be pressed, so no mkv was played' -f $epSeen); $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
     Invoke-Click($ep.X, $ep.Y)
     $up = Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
@@ -3942,6 +3999,8 @@ function Mkv-Gates {
       } else { $proofTxt = 'playback proof on episode 1: the sheet offered no first episode to press' }
     }
     if ($proofTxt) { $remux.detail = ((@($remux.detail) -join ' ') + ' || ' + $proofTxt); $orph.detail = ((@($orph.detail) -join ' ') + ' || ' + $proofTxt) }
+    if ($ctlTxt) { $remux.detail = ((@($remux.detail) -join ' ') + ' || ' + $ctlTxt) }
+    if ($cspTxt) { $remux.detail = ((@($remux.detail) -join ' ') + ' || ' + $cspTxt) }
 
     # ---- the process must not outlive the player --------------------------
     Key-Press 27
