@@ -79,7 +79,7 @@ function seriesInfo(id) {
   for (let season = 1; season <= 2; season++) {
     episodes[String(season)] = [1, 2, 3].map(n => ({
       id: String(`${s.series_id}${season}${n}`), episode_num: n, title: `Episode ${n}`,
-      container_extension: (String(s.series_id) === '320' && n === 2) ? 'm3u8' : 'mp4',
+      container_extension: (String(s.series_id) === '320' && n === 2) ? 'm3u8' : (String(s.series_id) === '320' && n === 3) ? 'mkv' : 'mp4',
       custom_sid: '', added: String(now() - 86400 * 10),
       season,
       info: { plot: `Season ${season}, episode ${n} of ${s.name}.`, duration: '00:48:00', rating: 7.5, movie_image: '' },

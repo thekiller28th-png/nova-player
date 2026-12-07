@@ -3509,6 +3509,191 @@ function WinCtl-AllStates {
   return @{ verdict = $verdict; detail = ($head + ((@($rows | ForEach-Object { $_.detail })) -join ' || ')) }
 }
 
+
+# ---- containment: a control that leaves the box it belongs to ---------------
+# Gate 17 catches content that crosses the viewport edge. It does not catch a
+# control that overflows its own frame while the frame itself sits neatly inside
+# the page, which is what the Live TV viewer did at 900x600. So each fixed frame
+# is read as a box, every descendant with a real box is compared with it, and
+# the frame's own scrollHeight is compared with its clientHeight. A control past
+# the frame's bottom edge is the fault, whether or not the page looks fine.
+function Contain-Read([string]$sel) {
+  $js = @'
+(() => {
+  const SEL = '__SEL__';
+  let c = null;
+  if (SEL.indexOf('ROWOF:') === 0) { const p = document.querySelector(SEL.slice(6)); c = p ? p.parentElement : null; }
+  else { c = document.querySelector(SEL); }
+  if (!c) return { there: false, sel: SEL };
+  const nm = (e) => { let s = String(e.tagName).toLowerCase(); if (e.id) s += '#' + e.id; const cl = String(e.className || '').split(/\s+/).filter(Boolean).slice(0, 2); if (cl.length) s += '.' + cl.join('.'); return s; };
+  const cb = c.getBoundingClientRect();
+  const out = { there: true, sel: SEL, iw: innerWidth, ih: innerHeight,
+    box: [Math.round(cb.left), Math.round(cb.top), Math.round(cb.width), Math.round(cb.height)],
+    sh: c.scrollHeight, ch: c.clientHeight, out: [], n: 0 };
+  for (const e of c.querySelectorAll('*')) {
+    const cs = getComputedStyle(e);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.position === 'fixed') continue;
+    if (Number(cs.opacity) < 0.01) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    out.n++;
+    if (r.left < cb.left - 1 || r.top < cb.top - 1 || r.right > cb.right + 1 || r.bottom > cb.bottom + 1) {
+      if (out.out.length < 10) {
+        const where = r.bottom > cb.bottom + 1 ? 'past the bottom' : (r.right > cb.right + 1 ? 'past the right' : (r.top < cb.top - 1 ? 'above the top' : 'past the left'));
+        out.out.push(nm(e) + ' at ' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' ' + where + ' (frame ' + Math.round(cb.left) + ',' + Math.round(cb.top) + ' ' + Math.round(cb.width) + 'x' + Math.round(cb.height) + ')');
+      }
+    }
+  }
+  return out;
+})()
+'@
+  $js = $js.Replace('__SEL__', $sel.Replace('\', '\\').Replace("'", "\'"))
+  return (Act-Send @{ t = 'eval'; code = $js })
+}
+
+function Contain-AtSize([string]$sel, [string]$state, [int]$w, [int]$hgt, [string]$label) {
+  $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    if (-not (WinCtl-Goto $state)) { $r.detail = ('{0} at {1}x{2}: the app could not be brought to that state, so the frame was not read' -f $label, $w, $hgt); return $r }
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
+    [void](Act-Send @{ t = 'size'; w = $w; h = $hgt })
+    Start-Sleep -Milliseconds 1800
+    $ev = Contain-Read $sel
+    if (-not ($ev -and $ev.ok -and $ev.value)) { $r.detail = ('{0} at {1}x{2}: the page gave no answer when the frame was read' -f $label, $w, $hgt); return $r }
+    $v = $ev.value
+    if (-not $v.there) { $r.detail = ('{0} at {1}x{2}: the frame itself was not on screen, so nothing inside it could be measured' -f $label, $w, $hgt); return $r }
+    $r.measured = $true
+    $bad = @()
+    if (@($v.out).Count -gt 0) { $bad += ('{0} control(s) outside the frame: {1}' -f @($v.out).Count, (@($v.out) -join '; ')) }
+    if ([int]$v.sh -gt ([int]$v.ch + 1)) { $bad += ('the frame''s content is {0} px tall in a {1} px box, so it scrolls' -f $v.sh, $v.ch) }
+    $geom = ('frame {0},{1} {2}x{3} in a {4}x{5} page; {6} control(s) inside it; scrollHeight {7} vs clientHeight {8}' -f $v.box[0], $v.box[1], $v.box[2], $v.box[3], $v.iw, $v.ih, $v.n, $v.sh, $v.ch)
+    Say ('containment {0} at {1}x{2}: {3}' -f $label, $w, $hgt, $geom)
+    if ($bad.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: {3} || {4}' -f $label, $w, $hgt, ($bad -join ' || '), $geom) }
+    else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2}: every control inside the frame and nothing to scroll; {3}' -f $label, $w, $hgt, $geom) }
+    Shot ('contain_' + $label + '_' + $w + 'x' + $hgt)
+  } catch { $r.detail = ('{0} at {1}x{2}: the containment read threw: {3}' -f $label, $w, $hgt, $_.Exception.Message) }
+  return $r
+}
+
+function Contain-All {
+  $frames = @(
+    @{ sel = '.viewer'; state = 'live'; label = 'live viewer' },
+    @{ sel = '.pbtns'; state = 'player'; label = 'player bar' },
+    @{ sel = 'ROWOF:#detail [data-play]'; state = 'sheet'; label = 'sheet action row' }
+  )
+  $rows = @()
+  foreach ($f in $frames) {
+    foreach ($s in @(@(1000, 600), @(1024, 640), @(1280, 720), @(1366, 768), @(1920, 1080))) {
+      $rows += (Contain-AtSize ([string]$f.sel) ([string]$f.state) ([int]$s[0]) ([int]$s[1]) ([string]$f.label))
+    }
+  }
+  $verdict = 'NOT MEASURED'
+  if (@($rows | Where-Object { $_.verdict -eq 'FAIL' }).Count -gt 0) { $verdict = 'FAIL' }
+  elseif (@($rows | Where-Object { $_.verdict -eq 'PASS' }).Count -eq $rows.Count) { $verdict = 'PASS' }
+  $passes = @($rows | Where-Object { $_.verdict -eq 'PASS' }).Count
+  return @{ verdict = $verdict; detail = (('{0} of {1} frame-and-size readings passed; ' -f $passes, $rows.Count) + ((@($rows | ForEach-Object { $_.detail })) -join ' || ')) }
+}
+
+# ---- the bundled converter: does an mkv actually play, and does the process
+# go away when the player does? ---------------------------------------------
+# The two questions are asked in one playback because both need the same thing:
+# a real mkv going through the app's own ffmpeg. The process evidence is taken
+# by executable path, so a converter borrowed from the machine's PATH cannot
+# make this pass: only resources\ffmpeg\ffmpeg.exe inside the installed app
+# counts as the app's converter.
+function Ff-Bundled([string]$path) {
+  $found = @()
+  try {
+    $all = @(Get-CimInstance Win32_Process -Filter "Name='ffmpeg.exe'" -ErrorAction Stop)
+    foreach ($p in $all) {
+      $ep = ''
+      try { $ep = [string]$p.ExecutablePath } catch { $ep = '' }
+      if ($ep -and $ep -ieq $path) { $found += $p }
+    }
+  } catch { }
+  return $found
+}
+
+function Mkv-Gates {
+  $remux = @{ verdict = 'NOT MEASURED'; detail = '' }
+  $orph = @{ verdict = 'NOT MEASURED'; detail = '' }
+  $exePath = ''
+  try { $exePath = [string]$exe } catch { $exePath = '' }
+  if (-not $exePath) { try { $exePath = [string](Find-Exe) } catch { $exePath = '' } }
+  $ffPath = ''
+  if ($exePath) { $ffPath = Join-Path (Split-Path $exePath) 'resources\ffmpeg\ffmpeg.exe' }
+  $ffThere = $false
+  try { $ffThere = (Test-Path $ffPath) } catch { $ffThere = $false }
+  Say ('converter: the installed app is {0}; its own converter would be {1}, present {2}' -f $exePath, $ffPath, $ffThere)
+  if (-not $ffThere) {
+    $msg = ('the installed app carries no converter at {0}, so the mkv fallback cannot be exercised and any playback would be something else' -f $ffPath)
+    $remux.detail = $msg
+    $orph.detail = $msg
+    return @{ remux = $remux; orphan = $orph }
+  }
+  $before = @(Ff-Bundled $ffPath).Count
+  Say ('converter: {0} instance(s) of the app''s own ffmpeg before the mkv is played' -f $before)
+  try {
+    if (-not (Home-OnScreen)) { $remux.detail = 'the home screen could not be brought on screen, so the mkv was never played'; $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1280, 720, 0x0004 -bor 0x0010)
+    [void](Act-Send @{ t = 'size'; w = 1280; h = 720 })
+    Start-Sleep -Milliseconds 1500
+    if (-not (Open-Detail 'Matlock')) { $remux.detail = 'the Matlock series sheet did not open, so its mkv episode was never reached'; $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
+    Start-Sleep -Milliseconds 1200
+    $ep = Sel-Press-Point '[data-play="episode"][data-ep="3"]'
+    if (-not $ep) { $remux.detail = 'the series sheet offered no third episode to press, so no mkv was played'; $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
+    Invoke-Click($ep.X, $ep.Y)
+    $up = Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+    Start-Sleep -Milliseconds 9000
+    $during = @(Ff-Bundled $ffPath).Count
+    $js = @'
+(() => {
+  const v = document.querySelector('#pl-video');
+  if (!v) return { none: true };
+  return { none: false, src: String(v.currentSrc || v.src || ''), t: Math.round(v.currentTime * 100) / 100, w: v.videoWidth || 0, h: v.videoHeight || 0, paused: v.paused, rs: v.readyState, err: v.error ? v.error.code : 0 };
+})()
+'@
+    $a = (Act-Send @{ t = 'eval'; code = $js }).value
+    Start-Sleep -Milliseconds 6000
+    $b = (Act-Send @{ t = 'eval'; code = $js }).value
+    $diag = (Act-Send @{ t = 'eval'; code = "(() => { const d = document.querySelector('#detail [data-diag], .pl-diag, #pl-diag'); return d ? String(d.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 400) : ''; })()" }).value
+    Say ('mkv: player up {0}; during playback the app''s own ffmpeg instance(s): {1}' -f $up.ms, $during)
+    Say ('mkv: first read {0}' -f ($a | ConvertTo-Json -Compress -Depth 4))
+    Say ('mkv: six seconds later {0}' -f ($b | ConvertTo-Json -Compress -Depth 4))
+    if ($diag) { Say ('mkv: the player''s own diagnosis reads "' + [string]$diag + '"') }
+    if (-not $a -or $a.none -or -not $b -or $b.none) {
+      $remux.detail = 'the player came up but the page carried no video element, so nothing about the mkv playback could be read'
+    } else {
+      $viaRemux = ([string]$b.src -match '/remux/')
+      $adv = ([double]$b.t -gt [double]$a.t)
+      $painted = ([int]$b.w -gt 0 -and [int]$b.h -gt 0)
+      $geom = ('video source "{0}"; currentTime {1} -> {2} (advancing {3}); picture {4}x{5}; paused {6}; readyState {7}; player error {8}; the app''s own ffmpeg was running during playback: {9}' -f $b.src, $a.t, $b.t, $adv, $b.w, $b.h, $b.paused, $b.rs, $b.err, $during)
+      if (-not $viaRemux) { $remux.verdict = 'FAIL'; $remux.detail = ('the mkv played without going through the app''s loopback converter, so the fallback this build is for was not what played || ' + $geom) }
+      elseif (-not $painted) { $remux.verdict = 'FAIL'; $remux.detail = ('the converter served the stream and no picture was decoded || ' + $geom) }
+      elseif (-not $adv) { $remux.verdict = 'FAIL'; $remux.detail = ('the converter served the stream and the clock did not advance || ' + $geom) }
+      elseif ($during -lt 1) { $remux.verdict = 'FAIL'; $remux.detail = ('the stream played from the loopback address while no instance of the app''s own ffmpeg was running, which cannot be the app''s converter || ' + $geom) }
+      else { $remux.verdict = 'PASS'; $remux.detail = ('the mkv was remuxed by the app''s own converter and played with real frames || ' + $geom) }
+    }
+    # ---- the process must not outlive the player --------------------------
+    Key-Press 27
+    Start-Sleep -Milliseconds 2000
+    $st = Get-State
+    if ($st.playerOpen) { [void](Ensure-Home) }
+    Start-Sleep -Milliseconds 5000
+    $after = @(Ff-Bundled $ffPath).Count
+    Say ('converter: {0} instance(s) of the app''s own ffmpeg five seconds after the player closed' -f $after)
+    $orph = @{ verdict = 'NOT MEASURED'; detail = ('before the mkv: {0} instance(s); during playback: {1}; five seconds after the player closed: {2}' -f $before, $during, $after) }
+    if ($during -lt 1) { $orph.detail = ('no instance of the app''s own ffmpeg was seen while the mkv played, so there was nothing to orphan; ' + $orph.detail) }
+    elseif ($after -gt 0) { $orph.verdict = 'FAIL'; $orph.detail = ('the converter outlived the player; ' + $orph.detail) }
+    else { $orph.verdict = 'PASS' }
+  } catch {
+    if ($remux.verdict -eq 'NOT MEASURED') { $remux.detail = ('the mkv check threw: ' + $_.Exception.Message) }
+    if ($orph.verdict -eq 'NOT MEASURED') { $orph.detail = ('the orphan check threw: ' + $_.Exception.Message) }
+    try { [void](Ensure-Home) } catch { }
+  }
+  return @{ remux = $remux; orphan = $orph }
+}
+
   # ---- the cache across a launch: is a resolved title resolved again? --------
   $cac = Cache-Across-Launch
   Gate-Line '13 a resolved title is not read again on the next launch' $cac.verdict $cac.detail
@@ -3527,6 +3712,11 @@ function WinCtl-AllStates {
   Gate-Line '19 a poster click opens its sheet at 1000 and 1920' $pc.verdict $pc.detail
   $wc = WinCtl-AllStates
   Gate-Line '20 the three window controls are topmost on every page, and absent in fullscreen' $wc.verdict $wc.detail
+  $mk = Mkv-Gates
+  Gate-Line '21 an mkv episode plays through the app''s own converter' $mk.remux.verdict $mk.remux.detail
+  Gate-Line '22 no converter outlives the player' $mk.orphan.verdict $mk.orphan.detail
+  $ct = Contain-All
+  Gate-Line '23 every control stays inside the Live TV viewer, the player bar and the sheet action row' $ct.verdict $ct.detail
   $yt = Yt-Selftest
   Gate-Line '14 a YouTube trailer plays inside the installed app' $yt.verdict $yt.detail
   [void](Set-PinnedSize 'after the size gates')
