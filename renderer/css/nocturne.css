@@ -98,3 +98,14 @@ body.nocturne .player .pl-controls{
 @media (max-width:1100px){
   body.nocturne .player .pl-bottom{padding-left:14px;padding-right:14px}
 }
+
+/* The old split billboard (gold.css:189-201) framed the art as a right-hand
+   2.39:1 panel and fixed the copy to a 396px column, with align-items:center
+   and a 34px gap between them. The hero is one full-bleed column now, so those
+   leftovers are cleared here rather than in the drop-in, which stays as it was
+   written. */
+.hero{align-items:stretch;gap:0;overflow:hidden}
+.hero .hero-art{border:0;padding:0;margin:0;box-shadow:none;border-radius:0;background:none}
+.hero .hero-art::after{content:none}
+.hero .hero-art img{filter:none}
+.hero .hero-body{width:auto;order:0;height:auto;padding:0}

@@ -448,7 +448,7 @@
     if (imdbNow != null) meta.push(`<span class="hero-score imdb-hero">IMDb ${imdbNow.toFixed(1)}</span>`);
     /* The approved block is a label with a rule running to the copy column's
        right edge, then the meta row, its own hairline, the description and the
-       button row. The classes here are the app's; hero-arch.css maps the
+       button row. The classes here are the app's; hero-nocturne.css maps the
        approved selectors onto them. */
     $('.hero-body', v).innerHTML = `
       <div class="eyebrow"><b>${item.kind === 'series' ? 'Series' : 'Featured film'}${genres ? ' · ' + esc(String(genres).split(',')[0]) : ''}</b></div>
@@ -464,6 +464,28 @@
     drawLogo($('.hero-body h1', v), item, 'hero');
     const hero = v.querySelector('.hero');
     if (hero && window.markDir) window.markDir(hero);
+    /* The facts rail under the copy: only what is true for this title. The
+       director comes from the per-title detail call, the runtime from the row,
+       and the score from the same IMDb read the meta row uses. Audio and
+       subtitles are stream-level facts that only exist once a stream opens, so
+       the rail does not claim them. */
+    if (hero) {
+      const facts = [];
+      const director = String((info && info.director) || '').trim();
+      if (director) facts.push(`<div class="fact"><b>Director</b><span>${esc(director)}</span></div>`);
+      if (durTxt) facts.push(`<div class="fact"><b>Runtime</b><span>${esc(durTxt)}</span></div>`);
+      if (imdbNow != null) facts.push(`<div class="score"><em>IMDb</em><b>${imdbNow.toFixed(1)}</b></div>`);
+      let rail = hero.querySelector(':scope > .rail');
+      if (facts.length) {
+        if (!rail) {
+          rail = document.createElement('div');
+          rail.className = 'rail';
+          const body = hero.querySelector('.hero-body');
+          if (body) body.after(rail); else hero.appendChild(rail);
+        }
+        rail.innerHTML = facts.join('');
+      } else if (rail) rail.remove();
+    }
   }
   async function fillHero(v, item) {
     const hero = v.querySelector('.hero');

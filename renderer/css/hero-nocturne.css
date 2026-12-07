@@ -1,0 +1,90 @@
+/* ==========================================================================
+   NOCTURNE BILLBOARD - drop-in hero, direction 1 / scheme 1 (platinum)
+   Replaces hero-arch.css. No arch, no clip-path. The copy and the facts rail
+   are in normal flow inside .hero, so the rail can never land on the synopsis
+   at any viewport: the hero is as tall as its content and the art fills it.
+   Hooks kept from the app: .hero > .hero-art, .hero-body (.eyebrow, h1, .meta,
+   .rule, .syn, .cta, .btn.ctl). .rail is new.
+   ========================================================================== */
+.hero{
+  position:relative; display:flex; flex-direction:column; justify-content:flex-end;
+  min-height:clamp(300px,46vh,470px); padding:clamp(20px,3.2vh,44px) clamp(24px,3.3vw,64px) 0;
+  overflow:hidden; isolation:isolate; height:auto;
+}
+.hero .hero-art{position:absolute; inset:0; z-index:0}
+.hero .hero-art img{width:100%; height:100%; object-fit:cover; object-position:50% 34%}
+.hero::after{
+  content:''; position:absolute; inset:0; z-index:1; pointer-events:none;
+  background:
+    linear-gradient(to top,#14161A 0%,rgba(20,22,26,.94) 10%,rgba(20,22,26,.34) 46%,rgba(20,22,26,.12) 72%,rgba(20,22,26,.62) 100%),
+    linear-gradient(to right,rgba(20,22,26,.96) 0%,rgba(20,22,26,.90) 30%,rgba(20,22,26,.62) 46%,rgba(20,22,26,.10) 70%,rgba(20,22,26,0) 100%);
+}
+.hero .hero-body{position:relative; z-index:3; max-width:min(640px,100%); margin-bottom:clamp(14px,2.4vh,34px)}
+.hero .hero-body::before{
+  content:''; position:absolute; z-index:-1; inset:-46px -120px -34px -58px;
+  background:radial-gradient(120% 130% at 30% 60%,rgba(20,22,26,.80),rgba(20,22,26,.55) 55%,rgba(20,22,26,0) 78%);
+  filter:blur(14px); pointer-events:none;
+}
+.hero .eyebrow{
+  display:flex; align-items:center; gap:12px; margin-bottom:clamp(9px,1.4vh,16px);
+  font-family:'Inter',sans-serif; font-size:clamp(8.5px,1.05vh,9.5px); font-weight:500;
+  letter-spacing:.36em; text-transform:uppercase; color:rgba(233,238,245,.96);
+}
+.hero .eyebrow b{font-weight:500}
+.hero h1{
+  margin:0; font-family:'Playfair Display',serif; font-weight:500;
+  font-size:clamp(30px,4.4vh,62px); line-height:1.0; letter-spacing:-.02em; color:#E9EEF5;
+  text-shadow:0 2px 26px rgba(10,11,14,.55);
+}
+.hero .meta{
+  display:flex; align-items:center; flex-wrap:wrap; gap:11px; margin-top:clamp(9px,1.5vh,16px);
+  font-size:clamp(10.5px,1.25vh,12px); letter-spacing:.02em; color:rgba(233,238,245,.96);
+}
+.hero .meta i{width:3px; height:3px; border-radius:50%; background:rgba(233,238,245,.45)}
+.hero .meta .chip{
+  padding:3px 7px; border:1px solid rgba(212,222,234,.26); border-radius:4px;
+  font-size:clamp(8px,.95vh,9px); letter-spacing:.14em; text-transform:uppercase; color:rgba(233,238,245,.96);
+}
+.hero .meta .hero-score{font-variant-numeric:tabular-nums; letter-spacing:.04em}
+.hero .rule{height:1px; margin-top:clamp(9px,1.5vh,16px); background:linear-gradient(90deg,rgba(212,222,234,.26),rgba(212,222,234,.02))}
+.hero .syn{
+  margin:clamp(9px,1.4vh,13px) 0 0; font-size:clamp(11px,1.3vh,12.5px); line-height:1.6;
+  color:rgba(233,238,245,.90); max-width:min(540px,100%);
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+}
+.hero .cta{display:flex; align-items:center; gap:11px; margin-top:clamp(12px,2.1vh,22px)}
+.hero .cta .btn.ctl{
+  display:inline-flex; align-items:center; justify-content:center; gap:9px;
+  height:clamp(36px,5vh,44px); padding:0 clamp(16px,1.8vw,22px); border-radius:11px;
+  font-family:'Inter',sans-serif; font-size:clamp(11px,1.3vh,12px); font-weight:500;
+  letter-spacing:.02em; border:1px solid transparent; cursor:pointer;
+}
+.hero .cta .btn.ctl .ct{display:inline-flex; align-items:center; gap:9px; line-height:1}
+.hero .cta .btn.ctl svg{width:13px; height:13px; display:block}
+.hero .cta .btn.ctl.pri{
+  color:#14161A; background:linear-gradient(180deg,#FBFCFE,#DCE3EC 48%,#B9C2CE);
+  box-shadow:0 10px 26px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.7);
+}
+.hero .cta .btn.ctl.ghost{
+  color:#E9EEF5; border-color:rgba(212,222,234,.26);
+  background:linear-gradient(180deg,rgba(236,241,248,.14),rgba(236,241,248,.05));
+  -webkit-backdrop-filter:blur(18px) saturate(1.1); backdrop-filter:blur(18px) saturate(1.1);
+}
+.hero .cta .btn.ctl.icon{width:clamp(36px,5vh,44px); padding:0; border-radius:50%}
+.hero .rail{
+  position:relative; z-index:4; display:flex; align-items:center; flex-wrap:wrap;
+  gap:0 clamp(10px,1.6vw,26px); min-height:clamp(46px,7.4vh,64px);
+  padding:0 clamp(10px,1.2vw,24px); margin-bottom:clamp(12px,2.2vh,26px); border-radius:14px;
+  background:linear-gradient(180deg,rgba(236,241,248,.075),rgba(236,241,248,.02)),rgba(20,22,26,.72);
+  -webkit-backdrop-filter:blur(28px) saturate(1.15); backdrop-filter:blur(28px) saturate(1.15);
+  border:1px solid rgba(212,222,234,.13); box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 18px 44px rgba(0,0,0,.45);
+}
+.hero .rail .fact{display:flex; flex-direction:column; gap:3px; padding:8px clamp(12px,1.5vw,26px) 8px 0; border-right:1px solid rgba(212,222,234,.12)}
+.hero .rail .fact:last-of-type{border-right:0}
+.hero .rail .fact b{font-size:clamp(7px,.85vh,8.5px); letter-spacing:.26em; text-transform:uppercase; font-weight:500; color:rgba(233,238,245,.74)}
+.hero .rail .fact span{font-size:clamp(9.5px,1.2vh,11.5px); color:rgba(233,238,245,.96); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:min(260px,32vw)}
+.hero .rail .score{margin-left:auto; display:flex; align-items:baseline; gap:9px; padding:8px 0}
+.hero .rail .score em{font-style:normal; font-size:clamp(8px,.95vh,10px); letter-spacing:.2em; text-transform:uppercase; color:rgba(233,238,245,.74)}
+.hero .rail .score b{font-family:'Playfair Display',serif; font-size:clamp(14px,1.9vh,19px); font-weight:500; color:#E9EEF5}
+@media (max-height:760px){ .hero .rail .fact:nth-of-type(n+4){display:none} }
+@media (max-width:1000px){ .hero .rail{flex-wrap:nowrap; overflow:hidden} .hero .rail .fact:nth-of-type(n+3){display:none} }
