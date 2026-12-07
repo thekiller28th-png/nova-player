@@ -44,6 +44,12 @@ check('the navigation is never selected', !/\.nav-item/.test(bare) && !/\.navite
 check('no bare .ctl selector, which would catch the nav and the frame',
   !/(^|,|\s)\.ctl(\s*[,{:])/m.test(bare));
 
+/* things that are not buttons must never be reachable from this sheet: the
+   channel logo tile, poster and card art, label chips, the nav, the frame */
+for (const sel of ['.tile', '.poster', '.cw-tile', '.ch-row', '.nav-item', '.wctl', '.avatar']) {
+  check('the surface never reaches ' + sel, !new RegExp('(^|,|\\s)' + sel.replace('.', '\\.') + '(\\s*[,{:\\s])', 'm').test(bare));
+}
+
 /* the surface is the reference button, not a second invention */
 const fill = /--btn-fill:linear-gradient\(180deg,#FBFCFE 0%,#DCE3EC 48%,#B9C2CE 100%\)/.exec(sheet);
 const ref = /background:linear-gradient\(180deg,#FBFCFE,#DCE3EC 48%,#B9C2CE\)/.exec(hero);
