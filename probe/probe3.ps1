@@ -3330,6 +3330,185 @@ function Poster-AllSizes {
   return @{ verdict = $verdict; detail = ((@($rows | ForEach-Object { $_.detail })) -join ' || ') }
 }
 
+
+# ---- the window controls on every page ------------------------------------
+# He reported that minimise, maximise and close sometimes vanish when certain
+# pages open. The assertion that catches that is not "the buttons exist" but
+# "each button is the topmost thing at its own centre, and it is inside the
+# page": a page that paints over the title bar leaves the buttons in the DOM
+# and unusable. Nothing here ever presses a window control; the hit test is
+# document.elementFromPoint, so a run cannot minimise or close its own window.
+function WinCtl-Read {
+  $js = @'
+(() => {
+  const box = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+  const name = (e) => { if (!e) return 'nothing'; let s = String(e.tagName).toLowerCase(); if (e.id) s += '#' + e.id; const c = String(e.className || '').split(/\s+/).filter(Boolean).slice(0, 2); if (c.length) s += '.' + c.join('.'); return s; };
+  const fs = document.fullscreenElement;
+  const out = { iw: innerWidth, ih: innerHeight, fs: !!fs, fsEl: fs ? name(fs) : '', btns: [], toast: false, menu: 0 };
+  for (const k of ['min', 'max', 'close']) {
+    const b = document.querySelector('.wctl button[data-win="' + k + '"]');
+    if (!b) { out.btns.push({ k: k, there: false }); continue; }
+    const cs = getComputedStyle(b);
+    const r = b.getBoundingClientRect();
+    const vis = cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.01 && r.width >= 2 && r.height >= 2;
+    const cx = Math.round(r.left + r.width / 2);
+    const cy = Math.round(r.top + r.height / 2);
+    const inView = cx >= 0 && cy >= 0 && cx < innerWidth && cy < innerHeight;
+    const top = inView ? document.elementFromPoint(cx, cy) : null;
+    out.btns.push({ k: k, there: true, vis: vis, box: box(b), cx: cx, cy: cy,
+      self: !!(top && (top === b || b.contains(top))), top: name(top),
+      inside: r.left >= -1 && r.top >= -1 && (r.left + r.width) <= innerWidth + 1 && (r.top + r.height) <= innerHeight + 1 });
+  }
+  const t = document.querySelector('#toast');
+  if (t) { const cs = getComputedStyle(t); out.toast = cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.01; }
+  out.menu = document.querySelectorAll('.cat-dd .dd-open, .cat-dd [role=listbox], .cat-dd.open').length;
+  return out;
+})()
+'@
+  return (Act-Send @{ t = 'eval'; code = $js })
+}
+
+# Bring the app to one state. Every branch says whether it got there; a state
+# that could not be produced is reported as not measured rather than judged.
+function WinCtl-Goto([string]$state) {
+  $ok = $true
+  try {
+    switch ($state) {
+      'home' { [void](Ensure-Home) }
+      'movies' { [void](Ensure-Home); [void](Act-Send @{ t = 'eval'; code = "Nova.setView('movies')" }); Start-Sleep -Milliseconds 2600 }
+      'series' { [void](Ensure-Home); [void](Act-Send @{ t = 'eval'; code = "Nova.setView('series')" }); Start-Sleep -Milliseconds 2600 }
+      'live' { [void](Ensure-Home); [void](Act-Send @{ t = 'eval'; code = "Nova.setView('live')" }); Start-Sleep -Milliseconds 3000 }
+      'favs' { [void](Ensure-Home); [void](Act-Send @{ t = 'eval'; code = "Nova.setView('favs')" }); Start-Sleep -Milliseconds 2400 }
+      'settings' { [void](Ensure-Home); [void](Act-Send @{ t = 'eval'; code = "Nova.setView('settings')" }); Start-Sleep -Milliseconds 2400 }
+      'sheet' { [void](Ensure-Home); if (-not (Open-Detail 'Inception')) { $ok = $false } else { Start-Sleep -Milliseconds 1400 } }
+      'player' {
+        [void](Ensure-Home)
+        if (-not (Open-Detail 'Inception')) { $ok = $false }
+        else {
+          $play = Sel-Press-Point '#detail [data-play]'
+          if (-not $play) { $ok = $false }
+          else {
+            Invoke-Click($play.X, $play.Y)
+            $w = Wait-Until { param($s) $s.playerOpen } 30 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+            Start-Sleep -Milliseconds 2600
+            $st = Get-State
+            if (-not $st.playerOpen) { $ok = $false }
+          }
+        }
+      }
+      'toast' {
+        [void](Ensure-Home)
+        [void](Act-Send @{ t = 'eval'; code = "App.toast('Window controls are checked here', 9000)" })
+        Start-Sleep -Milliseconds 700
+      }
+      'menu' {
+        [void](Ensure-Home)
+        [void](Act-Send @{ t = 'eval'; code = "Nova.setView('movies')" })
+        Start-Sleep -Milliseconds 2600
+        $trig = Act-Send @{ t = 'eval'; code = "(() => { const t = document.querySelector('.cat-dd button, .cat-dd .dd-trigger, [data-cat-toggle]'); if (!t) return 'none'; t.click(); return 'clicked'; })()" }
+        Start-Sleep -Milliseconds 900
+        $mv = WinCtl-Read
+        if (-not ($mv -and $mv.ok) -or [int]$mv.value.menu -lt 1) { $ok = $false }
+      }
+      default { $ok = $false }
+    }
+  } catch { $ok = $false }
+  return $ok
+}
+
+function WinCtl-AtSize([int]$w, [int]$hgt, [string]$state) {
+  $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    if (-not (WinCtl-Goto $state)) { $r.detail = ('{0} at {1}x{2}: the app could not be brought to that state, so the window controls were not read there' -f $state, $w, $hgt); return $r }
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
+    [void](Act-Send @{ t = 'size'; w = $w; h = $hgt })
+    Start-Sleep -Milliseconds 1500
+    $ev = WinCtl-Read
+    if (-not ($ev -and $ev.ok -and $ev.value)) { $r.detail = ('{0} at {1}x{2}: the page gave no answer when the window controls were read' -f $state, $w, $hgt); return $r }
+    $v = $ev.value
+    $r.measured = $true
+    $bad = @()
+    $lines = @()
+    foreach ($b in @($v.btns)) {
+      if (-not $b.there) { $bad += ('{0} is not in the page at all' -f $b.k); continue }
+      if (-not $b.vis) { $bad += ('{0} is not visible (box {1}x{2})' -f $b.k, $b.box[2], $b.box[3]); continue }
+      if (-not $b.inside) { $bad += ('{0} is not fully inside the page (box {1},{2} {3}x{4} in {5}x{6})' -f $b.k, $b.box[0], $b.box[1], $b.box[2], $b.box[3], $v.iw, $v.ih); continue }
+      if (-not $b.self) { $bad += ('{0} is covered at its own centre {1},{2}: what is there is {3}' -f $b.k, $b.cx, $b.cy, $b.top); continue }
+      $lines += ('{0} topmost at {1},{2}' -f $b.k, $b.cx, $b.cy)
+    }
+    $extra = ''
+    if ($state -eq 'toast') { $extra = ('; the toast was showing {0}' -f $v.toast) }
+    if ($state -eq 'menu') { $extra = ('; the category menu was open {0}' -f ([int]$v.menu -ge 1)) }
+    if ($bad.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2} (page {3}x{4}): {5}{6}' -f $state, $w, $hgt, $v.iw, $v.ih, ($bad -join ' || '), $extra) }
+    else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2} (page {3}x{4}): {5}{6}' -f $state, $w, $hgt, $v.iw, $v.ih, ($lines -join '; '), $extra) }
+  } catch { $r.detail = ('{0} at {1}x{2}: the window control read threw: {3}' -f $state, $w, $hgt, $_.Exception.Message) }
+  return $r
+}
+
+# Fullscreen is the one state where the three controls are supposed to be out of
+# reach: the picture is the player's own element, the window keeps its size, and
+# the title bar is behind it. So the assertion inverts there, and then asks for
+# them back on the way out.
+function WinCtl-Fullscreen([int]$w, [int]$hgt) {
+  $r = @{ verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    if (-not (WinCtl-Goto 'player')) { $r.detail = 'fullscreen: the player could not be opened, so fullscreen was never entered'; return $r }
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
+    [void](Act-Send @{ t = 'size'; w = $w; h = $hgt })
+    Start-Sleep -Milliseconds 1600
+    $fsBtn = Sel-Press-Point '#pl-full'
+    if (-not $fsBtn) { $r.detail = 'fullscreen: the player bar offered no fullscreen control that could be pressed'; return $r }
+    Invoke-Click($fsBtn.X, $fsBtn.Y)
+    Start-Sleep -Milliseconds 2500
+    $in = WinCtl-Read
+    if (-not ($in -and $in.ok)) { $r.detail = 'fullscreen: the page gave no answer after the fullscreen press'; return $r }
+    $vi = $in.value
+    if (-not $vi.fs) { $r.detail = ('fullscreen: the fullscreen control was pressed and document.fullscreenElement is still null (page {0}x{1}), so nothing about fullscreen was measured' -f $vi.iw, $vi.ih); [void](Ensure-Home); return $r }
+    $reach = @()
+    foreach ($b in @($vi.btns)) { if ($b.there -and $b.vis -and $b.self) { $reach += $b.k } }
+    [void](Act-Send @{ t = 'eval'; code = "(() => { if (document.exitFullscreen) { document.exitFullscreen(); return 'asked'; } return 'no api'; })()" })
+    Start-Sleep -Milliseconds 2500
+    $back = WinCtl-Read
+    $vb = $null
+    if ($back -and $back.ok) { $vb = $back.value }
+    $backOk = $false
+    $backTxt = 'the page gave no answer after leaving fullscreen'
+    if ($vb) {
+      $missing = @()
+      foreach ($b in @($vb.btns)) { if (-not ($b.there) -or -not $b.vis -or -not $b.self -or -not $b.inside) { $missing += $b.k } }
+      $backOk = ($missing.Count -eq 0) -and (-not $vb.fs)
+      $backTxt = ('after leaving fullscreen (fullscreen element {0}): page {1}x{2}; controls not back: {3}' -f $(if ($vb.fs) { [string]$vb.fsEl } else { 'none' }), $vb.iw, $vb.ih, $(if ($missing.Count -gt 0) { $missing -join ', ' } else { 'none, all three are topmost again' }))
+    }
+    Say ('fullscreen at {0}x{1}: entered on {2}; controls reachable in fullscreen: {3}; {4}' -f $w, $hgt, $vi.fsEl, $(if ($reach.Count -gt 0) { $reach -join ', ' } else { 'none' }), $backTxt)
+    Shot 'fullscreen_controls'
+    if ($reach.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('in fullscreen video the window controls are still reachable at their own centres ({0}), and they were to be out of reach there; {1}' -f ($reach -join ', '), $backTxt) }
+    elseif (-not $backOk) { $r.verdict = 'FAIL'; $r.detail = ('the window controls did not come back after fullscreen exited; ' + $backTxt) }
+    else { $r.verdict = 'PASS'; $r.detail = ('fullscreen was entered on {0}, no window control was reachable there, and all three were topmost again after leaving; {1}' -f $vi.fsEl, $backTxt) }
+    [void](Ensure-Home)
+  } catch { $r.detail = ('the fullscreen check threw: ' + $_.Exception.Message); try { [void](Ensure-Home) } catch { } }
+  return $r
+}
+
+function WinCtl-AllStates {
+  $states = @('home', 'movies', 'series', 'live', 'favs', 'settings', 'sheet', 'player', 'toast', 'menu')
+  $sizes = @(@(1000, 600), @(1280, 720), @(1920, 1080))
+  $rows = @()
+  foreach ($state in $states) {
+    foreach ($s in $sizes) {
+      $one = WinCtl-AtSize ([int]$s[0]) ([int]$s[1]) $state
+      $rows += $one
+    }
+  }
+  $fs = WinCtl-Fullscreen 1920 1080
+  $rows += $fs
+  $verdict = 'NOT MEASURED'
+  if (@($rows | Where-Object { $_.verdict -eq 'FAIL' }).Count -gt 0) { $verdict = 'FAIL' }
+  elseif (@($rows | Where-Object { $_.verdict -eq 'PASS' }).Count -eq $rows.Count) { $verdict = 'PASS' }
+  $passes = @($rows | Where-Object { $_.verdict -eq 'PASS' }).Count
+  $head = ('{0} of {1} state-and-size readings passed; ' -f $passes, $rows.Count)
+  return @{ verdict = $verdict; detail = ($head + ((@($rows | ForEach-Object { $_.detail })) -join ' || ')) }
+}
+
   # ---- the cache across a launch: is a resolved title resolved again? --------
   $cac = Cache-Across-Launch
   Gate-Line '13 a resolved title is not read again on the next launch' $cac.verdict $cac.detail
@@ -3346,6 +3525,8 @@ function Poster-AllSizes {
   Gate-Line '18 a resize under an open sheet and under Live TV leaves nothing stuck' $tr.verdict $tr.detail
   $pc = Poster-AllSizes
   Gate-Line '19 a poster click opens its sheet at 1000 and 1920' $pc.verdict $pc.detail
+  $wc = WinCtl-AllStates
+  Gate-Line '20 the three window controls are topmost on every page, and absent in fullscreen' $wc.verdict $wc.detail
   $yt = Yt-Selftest
   Gate-Line '14 a YouTube trailer plays inside the installed app' $yt.verdict $yt.detail
   [void](Set-PinnedSize 'after the size gates')
