@@ -4063,7 +4063,7 @@ function Fill-Read {
 (() => {
   const bg = (e) => { const cs = getComputedStyle(e); return cs.backgroundColor + ' | ' + cs.backgroundImage.slice(0, 60); };
   const vis = (e) => { const cs = getComputedStyle(e); const r = e.getBoundingClientRect(); return cs.display !== 'none' && r.width >= 2 && r.height >= 2; };
-  const ref = document.querySelector('#view-live .viewer .vplay, #view-live .vplay, .pbtns .pl-btn, #detail [data-play]');
+  const ref = document.querySelector('#view-live .viewer .vplay') || document.querySelector('#view-live .vplay') || document.querySelector('.pbtns #pl-toggle') || document.querySelector('#detail [data-play]');
   const tiles = Array.from(document.querySelectorAll('#view-live .ch-row .tile')).filter(vis).slice(0, 4).map(bg);
   const navs = Array.from(document.querySelectorAll('#nav .nav-item')).filter(vis).slice(0, 6).map(bg);
   const rows = document.querySelectorAll('#view-live .ch-row').length;
