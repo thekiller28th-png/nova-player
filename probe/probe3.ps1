@@ -3867,11 +3867,19 @@ function Mkv-Gates {
     $up = Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
     Start-Sleep -Milliseconds 9000
     $during = @(Ff-Bundled $ffPath).Count
+    # The video element's own numbers, plus the app's own record of the attempt:
+    # the app keeps a diag object per play with the status, the content type and
+    # the bytes it got, which is what tells "the provider never served it" apart
+    # from "the player refused it".
     $js = @'
 (() => {
   const v = document.querySelector('#pl-video');
   if (!v) return { none: true };
-  return { none: false, src: String(v.currentSrc || v.src || ''), t: Math.round(v.currentTime * 100) / 100, w: v.videoWidth || 0, h: v.videoHeight || 0, paused: v.paused, rs: v.readyState, err: v.error ? v.error.code : 0 };
+  const P = (window.App && App.player) || null;
+  const d = P && P.diag ? P.diag : null;
+  return { none: false, src: String(v.currentSrc || v.src || ''), t: Math.round(v.currentTime * 100) / 100, w: v.videoWidth || 0, h: v.videoHeight || 0, paused: v.paused, rs: v.readyState, err: v.error ? v.error.code : 0,
+    errMsg: v.error ? String(v.error.message || '') : '', net: v.networkState,
+    diag: d ? { status: d.status, type: String(d.type || ''), bytes: d.bytes, engine: String(d.engine || ''), code: String(d.code || ''), detail: String(d.detail || '').slice(0, 240), note: String(d.note || '') } : null };
 })()
 '@
     $a = (Act-Send @{ t = 'eval'; code = $js }).value
