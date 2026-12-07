@@ -430,6 +430,13 @@ function Sel-Press-Point([string]$sel) {
 (() => {
   const el = document.querySelector(SEL);
   if (!el) return { ok: false, why: 'no element' };
+  /* A row that is drawn but sits below the fold cannot be pressed: the page's
+     own hit test finds nothing at those coordinates. The sheet is scrolled the
+     smallest amount that brings the whole box inside the window first, and the
+     box is read again after the scroll, so what is pressed is where the row
+     actually is. */
+  const inside = () => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth; };
+  if (!inside()) { try { el.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (e) {} }
   const b = el.getBoundingClientRect();
   const box = (e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; };
   const pts = [];
@@ -3854,7 +3861,7 @@ function Mkv-Gates {
       if ($ep) { break }
       Start-Sleep -Milliseconds 1000
     }
-    Say ('mkv episode: {0} episode(s) drawn in the Matlock sheet, one pressed {1}' -f $epSeen, [bool]$ep)
+    Say ('mkv episode: {0} episode(s) drawn in the series sheet, one pressed {1}' -f $epSeen, [bool]$ep)
     if (-not $ep) { $remux.detail = ('the Matlock series sheet drew {0} episode(s) over 20 s and none could be pressed, so no mkv was played' -f $epSeen); $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
     Invoke-Click($ep.X, $ep.Y)
     $up = Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
@@ -3899,6 +3906,13 @@ function Mkv-Gates {
     if (-not $played) {
       Key-Press 27
       Start-Sleep -Milliseconds 1500
+      # The first Escape closes the player; if the sheet went with it, the series
+      # is opened again so the proof has its episode rows to press.
+      $stillThere = Act-Send @{ t = 'eval'; code = 'document.querySelectorAll(''[data-play="episode"][data-ep="1"]'').length' }
+      if (-not ($stillThere -and $stillThere.ok -and [int]$stillThere.value -gt 0)) {
+        [void](Open-Series 'Breaking Bad')
+        Start-Sleep -Milliseconds 2500
+      }
       $ep1 = Sel-Press-Point '[data-play="episode"][data-ep="1"]'
       if ($ep1) {
         Invoke-Click($ep1.X, $ep1.Y)

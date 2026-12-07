@@ -81,6 +81,20 @@ function serveFile(req, res, file, type) {
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1:' + PORT);
   const p = u.pathname, q = u.searchParams;
+  /* Everything that is not the catalogue or the artwork is written to the log
+     as it is answered: a player that reports "the source would not load" can
+     then be told apart from a provider that never served it. The artwork is
+     left out only because there are thousands of them and they say nothing
+     about playback. */
+  if (p !== '/player_api.php' && !p.startsWith('/art/')) {
+    const t0 = Date.now();
+    res.on('finish', () => {
+      try {
+        console.log('media ' + req.method + ' ' + p + (req.headers.range ? ' range=' + req.headers.range : ' no-range')
+          + ' -> ' + res.statusCode + ' ' + (res.getHeader('Content-Length') || '-') + ' bytes in ' + (Date.now() - t0) + ' ms');
+      } catch (e) {}
+    });
+  }
 
   if (p === '/player_api.php') {
     if (q.get('username') !== USER || q.get('password') !== PASS) return json(res, { user_info: { auth: 0, status: 'Disabled' } });
