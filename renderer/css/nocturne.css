@@ -175,3 +175,8 @@ body.nocturne .player .pl-tip{color:#14161A}
 .shelf-link:hover::after{opacity:.55; transform:scaleX(1);}
 .shelf-link:active{color:var(--pri-1); transform:translateY(1px);}
 .shelf-link:focus-visible{outline:2px solid var(--ring); outline-offset:2px;}
+
+/* The sheet's last row sat flush on the bottom edge of the window, which cut
+   the row's next arrow in half and made it impossible to press. The row keeps
+   its own air under it now, on top of the wrapper's own bottom padding. */
+body.nocturne #detail .more-row{margin-bottom:56px}

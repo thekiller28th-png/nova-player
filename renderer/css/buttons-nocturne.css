@@ -131,3 +131,38 @@
   color:rgba(20,22,26,.72) !important;
   box-shadow:none !important;
 }
+
+/* Three controls that were still drawing their own chrome: the player's aspect
+   pill, the live viewer's Expand chip and the two icon buttons in its control
+   strip. They are controls, so they wear the same surface as the rest of the
+   sheet - the platinum fill, the dark ink, the light rim, the shadow and the
+   sheet's 10px corner - and keep their own size and padding. */
+#pl-ar,
+.viewer .vtop .expand,
+.viewer .vctl .vicons button{
+  background-image:var(--btn-fill) !important;
+  background-color:#DCE3EC !important;
+  color:var(--btn-ink) !important;
+  border:1px solid var(--btn-rim) !important;
+  box-shadow:var(--btn-shadow) !important;
+  text-shadow:none !important;
+  border-radius:10px !important;
+}
+#pl-ar:hover,
+.viewer .vtop .expand:hover,
+.viewer .vctl .vicons button:hover{
+  background-image:var(--btn-fill-h) !important;
+  box-shadow:var(--btn-shadow) !important;
+}
+#pl-ar:active,
+.viewer .vtop .expand:active,
+.viewer .vctl .vicons button:active{
+  background-image:var(--btn-fill-a) !important;
+  box-shadow:var(--btn-shadow-a) !important;
+}
+#pl-ar svg,
+.viewer .vtop .expand svg,
+.viewer .vctl .vicons button svg{
+  color:var(--btn-ink) !important;
+  stroke:var(--btn-ink);
+}

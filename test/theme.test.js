@@ -111,6 +111,18 @@ check('the player draws its copy in light ink',
   /body\.nocturne \.player \.pl-title b\{color:#E9EEF5\}/.test(noct) &&
   /body\.nocturne \.player \.pl-time\{color:rgba\(233,238,245,\.86\)\}/.test(noct));
 
+/* the sheet's last row keeps air under it, so its next arrow can be reached */
+check('the sheet last row keeps room under it',
+  /body\.nocturne #detail \.more-row\{margin-bottom:56px\}/.test(noct));
+
+/* the three controls that were drawing their own chrome wear the sheet's */
+const btns = css['buttons-nocturne.css'] || '';
+check('the player aspect pill wears the sheet surface',
+  /#pl-ar,[\s\S]{0,120}\.viewer \.vtop \.expand,[\s\S]{0,120}\.viewer \.vctl \.vicons button\{/.test(btns) &&
+  /#pl-ar,[\s\S]{0,600}border-radius:10px !important/.test(btns));
+check('the live viewer icons draw their glyphs in the sheet ink',
+  /#pl-ar svg,[\s\S]{0,160}\.viewer \.vctl \.vicons button svg\{[\s\S]{0,120}var\(--btn-ink\)/.test(btns));
+
 /* fonts: nothing new is fetched */
 check('no new font family is introduced', !/font-family:[^;{}]*Space Grotesk/i.test(all));
 check('no webfont is imported by the theme', !/@import\s+url/.test(noct));
