@@ -160,7 +160,6 @@
   async function home() {
     const v = view('home');
     /* A repaint replaces the very card a hover panel was describing. */
-    if (App.dismissHover) App.dismissHover();
     v.innerHTML = `<div class="hero" id="hero"><div class="hero-body"><div class="eyebrow">Loading your library</div></div></div>
       <div id="h-shelves">${skelRow(6)}</div>`;
     /* Draw from the catalogue on disk the moment there is one; only wait on
@@ -1106,7 +1105,6 @@
      handler keeps working without knowing what drew it. */
   const DD_OPTS = {
     's-format': [['m3u8', 'HLS (.m3u8)'], ['ts', 'MPEG-TS (.ts)']],
-    's-preview': [['1', 'On'], ['0', 'Off']],
     's-subsize': [[80, '80%'], [90, '90%'], [100, '100%'], [115, '115%'], [130, '130%'], [150, '150%']],
     's-autorefresh': [['off', 'Off'], ['12h', 'Every 12 hours'], ['1d', 'Every day'], ['3d', 'Every 3 days']]
   };
@@ -1180,8 +1178,6 @@
           <div id="s-tmdb-msg" style="font-size:11px;color:var(--dim);margin-top:6px"></div>
         </div>
         ${App.settings.persistence && !App.settings.persistence.persisted ? `<div class="set-row"><div class="lbl">Staying signed in<small>This PC cannot encrypt saved data, so your provider login is kept only while Cinema is open. You will sign in again the next time it starts.</small></div></div>` : ''}
-        <div class="set-row"><div class="lbl">Preview on hover<small>Plays the title's trailer, muted, when you hover a card. If a title has no trailer it plays a few seconds from a third of the way in, which uses one provider connection; otherwise the poster stays still.</small></div>
-          <span class="dd" data-dd="s-preview"></span><input type="hidden" id="s-preview" value="${App.settings.preview !== false ? '1' : '0'}"></div>
         <div class="set-row"><div class="lbl">Subtitle size<small>Percentage of the default</small></div>
           <span class="dd" data-dd="s-subsize"></span><input type="hidden" id="s-subsize" value="${App.settings.subtitleSize || 100}"></div>
       </div>
@@ -1275,7 +1271,6 @@
       App.toast('Refreshing your library');
       App.startSync('foreground');
     });
-    $('#s-preview').addEventListener('change', (e) => { const on = e.target.value === '1'; App.settings.preview = on; API.setSettings({ preview: on }); if (!on) Preview.stop(); });
     $('#s-format').addEventListener('change', (e) => { App.settings.streamFormat = e.target.value; API.setSettings({ streamFormat: e.target.value }); });
     $('#s-subsize').addEventListener('change', (e) => { const n = Number(e.target.value); App.settings.subtitleSize = n; API.setSettings({ subtitleSize: n }); document.documentElement.style.setProperty('--sub-scale', n / 100); });
   }
@@ -1391,7 +1386,7 @@
           chips: [info.rating ? `${esc(String(info.rating))} rating` : ''].filter(Boolean),
           facts: factsPairs(info, item),
           cta: `
-            ${first.episodes.length ? `<button class="btn ctl pri" data-play="episode" data-id="${esc(first.episodes[0].id)}" data-season="${first.number}" data-series="${esc(id)}"><span class="ct">${ICONS.play}<span class="lbl">Play S${first.number} E${first.episodes[0].num}</span></span></button>` : ''}
+            ${first.episodes.length ? `<button class="btn ctl pri" data-play="episode" data-id="${esc(first.episodes[0].id)}" data-season="${first.number}" data-series="${esc(id)}" data-ext="${esc(first.episodes[0].ext || '')}" data-direct="${esc(first.episodes[0].direct || '')}"><span class="ct">${ICONS.play}<span class="lbl">Play S${first.number} E${first.episodes[0].num}</span></span></button>` : ''}
             <button class="btn ctl ghost" data-trailer="series" data-id="${esc(id)}" data-season="${esc(String(first.number || 1))}"><span class="ct">${ICONS.play}<span class="lbl">Trailer</span></span></button>
             <button class="btn ctl ghost" data-fav="series" data-id="${esc(id)}"><span class="ct">${ICONS.heart}<span class="lbl">${App.isFav(item) ? 'In my list' : 'My list'}</span></span></button>`
         })}
@@ -1403,7 +1398,7 @@
               <div class="ep-head"><h2>Episodes</h2>
                 <span class="dd cat-dd" data-dd-season></span>
               </div>
-              <div id="ep-list">${episodesHtml(first, info.name, item.art)}</div>
+              <div id="ep-list">${episodesHtml(first, id, info.name, item.art)}</div>
             </div>
           </div>
           <div class="more-row" id="more-row"></div>
@@ -1421,7 +1416,7 @@
           options: seasons.map((s2) => ({ v: String(s2.number), label: 'Season ' + String(s2.number) })),
           onPick: (v) => {
             const s2 = seasons.find((x) => String(x.number) === v);
-            $('#ep-list', host).innerHTML = episodesHtml(s2 || { episodes: [] }, info.name, item.art);
+            $('#ep-list', host).innerHTML = episodesHtml(s2 || { episodes: [] }, id, info.name, item.art);
             /* The trailer belongs to the season on screen, so the button
                follows the dropdown rather than the show. */
             const tb = host.querySelector('[data-trailer="series"]');
@@ -1435,12 +1430,16 @@
   /* An episode still when the provider sends one, the series art when it does
      not: a column of empty grey boxes reads as broken images, and the series
      art is the right picture for a show whose episodes have none of their own. */
-  function episodesHtml(season, seriesName, fallbackArt) {
+  /* Every row carries what the player needs to build that one episode's own
+     address: the show's id (never its name, which is not a series_id and made
+     every episode from this list ask for .mp4), and the container the panel
+     states for that episode. */
+  function episodesHtml(season, seriesId, seriesName, fallbackArt) {
     if (!season || !season.episodes || !season.episodes.length) return emptyState('No episodes', 'Your provider did not return episode data for this season.');
     return season.episodes.map(e => {
       const thumb = e.art || fallbackArt || '';
       return `
-      <div class="ep" data-play="episode" data-id="${esc(e.id)}" data-season="${esc(String(e.season))}" data-ep="${esc(String(e.num))}" data-name="${esc(e.name)}" data-series="${esc(seriesName || '')}">
+      <div class="ep" data-play="episode" data-id="${esc(e.id)}" data-season="${esc(String(e.season))}" data-ep="${esc(String(e.num))}" data-name="${esc(e.name)}" data-epname="${esc(e.name)}" data-series="${esc(seriesId || '')}" data-seriesname="${esc(seriesName || '')}" data-ext="${esc(e.ext || '')}" data-direct="${esc(e.direct || '')}">
         <div class="ep-num-txt">${esc(String(e.num))}</div>
         <div class="ep-thumb">${thumb ? `<img src="${esc(thumb)}" alt="" onerror="this.style.display='none'">` : ''}<div class="ep-num">${ICONS.play}</div></div>
         <div class="ep-info"><b>${esc(e.name || ('Episode ' + e.num))}</b><span>${esc(e.plot || '')}</span></div>

@@ -79,11 +79,17 @@ check('the close button goes through back', countIn(app, "if (backBtn) { App.bac
 check('a click on the sheet\'s own backdrop dismisses it',
   countIn(app, "e.target.id === 'detail'") === 1);
 
-/* the hover panel belongs to the card it describes */
-check('the panel is dismissed when the page under it is replaced', countIn(app, 'App.dismissHover = dismissHover;') === 1);
-check('a view change dismisses it', body(app, 'async function setView(name)').indexOf('dismissHover()') >= 0);
-check('a click on a card dismisses it', body(app, "const openBtn = e.target.closest('[data-open]')").indexOf('dismissHover()') >= 0);
-check('a home repaint dismisses it', body(views, 'async function home()').indexOf('App.dismissHover') >= 0);
+/* The hover panel is gone, at his request: a poster does nothing on hover and
+   opens its sheet on click. Nothing may quietly reintroduce the panel, the clip
+   preview that existed to feed it, or the dismissal plumbing that only those
+   two needed. */
+const playerSrc = read('renderer/js/player.js');
+const cssAll = ['renderer/css/app.css', 'renderer/css/gold.css', 'renderer/css/motion.css', 'renderer/css/sys.css'].map(read).join('\n');
+check('no hover panel is built', countIn(app, 'HoverCard') === 0);
+check('no hover dismissal is wired', countIn(app, 'dismissHover') === 0 && countIn(views, 'dismissHover') === 0);
+check('no hover panel styles are left behind', countIn(cssAll, '.ph') === 0);
+check('no hover preview engine is left behind', countIn(playerSrc, 'window.Preview') === 0);
+check('a poster still opens its sheet on a click', countIn(app, 'Views.Detail.open(kind, id)') >= 1);
 check('the home repaint still paints before anything waits',
   body(views, 'async function home()').indexOf('await') > body(views, 'async function home()').indexOf('h-shelves'),
   'no await before the shelves');

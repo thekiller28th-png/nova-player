@@ -148,6 +148,13 @@ check('try again waits before re-attaching', countIn(failBody, '}, 1500);') === 
 check('try again re-opens the same kind of stream', countIn(failBody, 'this.attach(this.url, this.ext)') === 1);
 check('the internals are hidden by default', countIn(failBody, 'class="pl-err-raw" hidden') === 1);
 check('the internals are behind a chord', countIn(failBody, 'e.ctrlKey && e.shiftKey') === 1);
+/* The cause is on the panel itself now. A generic sentence cost two round trips
+   on one show, so the status, the container and the engine's own code sit under
+   the sentence and the whole report is one press from the clipboard. */
+check('the cause is named on the panel', countIn(failBody, 'pl-err-why') === 1 && countIn(failBody, 'this.diagBrief()') === 1);
+check('the report is copyable in one press', countIn(failBody, 'id="pl-copy"') === 1 && countIn(failBody, 'this.copyDiag()') === 1);
+check('the copied report never carries the account', countIn(player, 'maskUrl(') >= 2 && countIn(player, '***/***/') >= 1);
+check('a container the player cannot open is named', countIn(player, 'containerOutcome(') === 1);
 check('the raw block is never filled into the sentence', countIn(failBody, 'esc(o.raw') === 0);
 
 check('the panel stops the spinner', countIn(failBody, "spin.style.display = 'none'") === 1);

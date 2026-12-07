@@ -643,9 +643,21 @@ ipcMain.handle('auth:user', async () => session ? { user: publicUserInfo(session
    disk. Xtream serves episodes per series, so walking 15,888 series during a
    sync would take hours and hammer the provider; opening one costs one call,
    and opening it again costs none. */
+/* A payload with nothing usable in it is not a seven-day answer. An empty
+   episode map cached once keeps a working show broken until the cache ages
+   out, which is exactly how a fix that worked on the day looks like it never
+   landed. Only a payload carrying what the screen needs is kept, and the file
+   name carries a schema number so an older build's entry is never read by a
+   newer one. */
+function infoCacheUsable(kind, r) {
+  if (!r || typeof r !== 'object') return false;
+  if (kind === 's') return !!(r.episodes && Object.keys(r.episodes).length);
+  if (kind === 'v') return !!(r.movie_data || r.info);
+  return true;
+}
 function infoCacheFile(kind, id) {
   const safe = String(id).replace(/[^0-9A-Za-z_-]/g, '');
-  return path.join(app.getPath('userData'), 'info-cache', kind + '-' + safe + '.json');
+  return path.join(app.getPath('userData'), 'info-cache', 'v2-' + kind + '-' + safe + '.json');
 }
 async function cachedInfo(kind, id, action, params) {
   const f = infoCacheFile(kind, id);
@@ -654,7 +666,9 @@ async function cachedInfo(kind, id, action, params) {
     if (Date.now() - st.mtimeMs < 7 * 86400e3) return JSON.parse(fs.readFileSync(f, 'utf8'));
   } catch (e) {}
   const r = await ensureSession().xtream.call(action, params);
-  try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(r)); } catch (e) {}
+  if (infoCacheUsable(kind, r)) {
+    try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(r)); } catch (e) {}
+  }
   return r;
 }
 ipcMain.handle('info:series', async (_e, { id }) => cachedInfo('s', id, 'get_series_info', { series_id: id }));
@@ -677,12 +691,31 @@ ipcMain.handle('stream:url', async (_e, { kind, id, ext }) => streamUrlFor(kind,
    after a failure it cannot explain by itself: a video element's error 4 covers
    both a title the panel no longer has and a format this build cannot decode,
    and the status is what separates them. */
+/* An address carries the account in its path as well as in its query string,
+   and a panel echoes it back in its error bodies. Anything that leaves this
+   process for a screen or a clipboard goes through this first. */
+function redactCreds(s) {
+  return String(s == null ? '' : s)
+    .replace(/(password=)[^&\s"']*/gi, '$1***')
+    .replace(/("password"\s*:\s*")[^"]*(")/gi, '$1***$2')
+    .replace(/\/(live|movie|series|timeshift)\/([^\/\s"']+)\/([^\/\s"']+)\//gi, '/$1/***/***/');
+}
+
 ipcMain.handle('stream:probe', async (_e, url) => {
-  if (!url) return 0;
+  /* What the provider answered, not only its status: the content type and the
+     first line of its body are what separate a title the panel dropped from a
+     container it will not serve, and both are scrubbed of the account before
+     they leave this process. */
+  const out = { status: 0, type: '', bytes: 0, error: '' };
+  if (!url) return out;
   try {
     const r = await request(String(url), { method: 'GET', timeout: 8000, headers: { Range: 'bytes=0-0' } });
-    return Number(r && r.status) || 0;
-  } catch (e) { return 0; }
+    out.status = Number(r && r.status) || 0;
+    out.type = String((r && r.headers && r.headers['content-type']) || '').split(';')[0];
+    out.bytes = r && r.body ? r.body.length : 0;
+    if (out.status >= 400 && r && r.body) out.error = redactCreds(r.body.toString('utf8').slice(0, 200)).replace(/\s+/g, ' ').trim();
+  } catch (e) { out.error = String((e && e.message) || e).slice(0, 200); }
+  return out;
 });
 
 function srtToVtt(srt) {

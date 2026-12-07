@@ -23,6 +23,13 @@
       const id = String(o.id || item.id || '');
       let ext = o.ext || item.ext || (kind === 'live' ? 'm3u8' : 'mp4');
       if (kind === 'live' && App.settings.streamFormat === 'ts') ext = 'ts';
+      /* A caller that hands over a finished address (a direct_source, a trailer)
+         may not know the container. The address itself says it, and both the
+         engine choice and the resume point read this value. */
+      if (o.url && !o.ext && !item.ext) {
+        const m = String(o.url).match(/\.([a-z0-9]{2,5})(?:[?#]|$)/i);
+        if (m) ext = m[1].toLowerCase();
+      }
       this.item = { kind, id, name: o.name || item.name || '', subtitle: o.subtitle || '', epgId: o.epgId || item.epgId || '', series: o.series || '', seriesId: o.seriesId || item.seriesId || '', subs: o.subs || item.subs || [],
         transient: !!o.transient, source: o.source || '',
         tconst: o.tconst || item.tconst || '', year: o.year || item.year || item.released || 0,
@@ -33,6 +40,9 @@
         duration: o.duration || item.duration || '',
         startAt: o.startAt || 0, endAt: o.endAt || 0, titleCard: o.titleCard || '', cardSeconds: o.cardSeconds || 0 };
       this.next = o.next || null;
+      /* One record of what this attempt asked for and what came back. It exists
+         so a failure can name its cause instead of saying "would not play". */
+      this.diag = { kind, id, ext: ext || '', name: this.item.name || '', status: 0, type: '', bytes: 0, engine: '', code: '', detail: '', note: o.url ? 'played the address the panel supplied' : '' };
       /* What is playing, in the two words anything outside this file acts on:
          a real trailer, or the film's own preview. Set from the same `source`
          string that chose the caption, so the field and the caption cannot
@@ -196,10 +206,13 @@
            the panel no longer serves and a format this build cannot decode, and
            the two need different sentences, so the address is asked for its
            status once - on failure, never on the way in. One exit either way. */
+        this.noteDiag({ code: 'element error ' + (code || 0) });
         if (Number(code) === 4 && this.url) {
-          let st = 0;
-          try { st = Number(await API.streamProbe(this.url)) || 0; } catch (e) { st = 0; }
+          let pr = null;
+          try { pr = await API.streamProbe(this.url); } catch (e) { pr = null; }
           if (!this.open) return;
+          const st = Number(pr && pr.status) || 0;
+          this.noteDiag({ status: st, type: pr && pr.type, bytes: pr && pr.bytes, detail: pr && pr.error });
           if (st === 404 || st === 410) { key = 'gone'; raw += ', HTTP ' + st; }
           else if (st === 401 || st === 403) { key = window.StreamError.byStatus(st, ''); raw += ', HTTP ' + st; }
         }
@@ -265,6 +278,7 @@
       this.panelUp = false;
       const isTs = /\.ts(\?|$)/i.test(url) || ext === 'ts';
       const isM3u8 = /\.m3u8(\?|$)/i.test(url) || ext === 'm3u8';
+      this.noteDiag({ ext: ext || '', engine: isTs ? 'mpegts' : isM3u8 ? 'hls.js' : 'video' });
       const savedVol = Number(App.settings.volume);
       /* A saved zero is a muted session, not a reason to start silent: the last
          level he actually chose is what comes back. */
@@ -612,10 +626,76 @@
       try { API.setSettings({ playerFull: !!on }).catch(() => {}); } catch (e) {}
     },
 
+    /* The address with the account taken out of it. A panel puts the username
+       and password in the path as well as the query string, so both are
+       replaced. What is left is the shape, which is what a diagnosis needs. */
+    maskUrl(u) {
+      return String(u || '')
+        .replace(/(\/(?:live|movie|series|timeshift)\/)[^\/\s"']+\/[^\/\s"']+\//gi, '$1***/***/')
+        .replace(/([?&](?:username|password)=)[^&\s"']*/gi, '$1***');
+    },
+
+    noteDiag(patch) {
+      if (!this.diag) this.diag = {};
+      Object.keys(patch || {}).forEach((k) => {
+        const v = patch[k];
+        if (v !== undefined && v !== null && v !== '') this.diag[k] = v;
+      });
+    },
+
+    /* The one line under the sentence: status, what was asked for, the
+       container, and the engine's own code. No engine prose. */
+    diagBrief() {
+      const g = this.diag || {};
+      const bits = [];
+      bits.push(g.status ? ('HTTP ' + g.status) : 'no HTTP answer');
+      if (g.kind) bits.push(g.kind);
+      bits.push('.' + (g.ext || 'mp4'));
+      if (g.engine) bits.push(g.engine + (g.code ? ' ' + g.code : ''));
+      return bits.join(' \u00b7 ');
+    },
+
+    /* Everything a person can paste back, and nothing that names the account. */
+    diagText(version) {
+      const g = this.diag || {};
+      const L = [];
+      L.push('Cinema stream failure' + (version ? ' (app ' + version + ')' : ''));
+      L.push('Title: ' + (g.name || 'unknown') + (g.kind ? ' [' + g.kind + ']' : ''));
+      if (g.id) L.push('Stream id: ' + g.id);
+      const sid = g.seriesId || (this.item && this.item.seriesId) || '';
+      if (sid) L.push('Series id: ' + sid);
+      L.push('Container tried: .' + (g.ext || 'mp4') + (g.ext ? '' : ' (the panel named none)'));
+      L.push('Address: ' + this.maskUrl(this.url || ''));
+      L.push('HTTP: ' + (g.status ? g.status : 'no answer') + (g.type ? ' ' + g.type : '') + (g.bytes ? ' ' + g.bytes + ' bytes' : ''));
+      L.push('Engine: ' + (g.engine || 'unknown') + (g.code ? ' ' + g.code : ''));
+      if (g.detail) L.push('Detail: ' + g.detail);
+      if (g.note) L.push('Note: ' + g.note);
+      return L.join('\n');
+    },
+
+    async copyDiag() {
+      let version = '';
+      try { const i = await window.nova.info(); version = (i && i.version) || ''; } catch (e) {}
+      const text = this.diagText(version);
+      try { await API.copy(text); return true; } catch (e) {}
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand && document.execCommand('copy');
+        ta.remove();
+        return !!ok;
+      } catch (e) { return false; }
+    },
+
     fail(title, body, opts) {
       const o = opts || {};
-      /* The internals are kept, but only behind a chord: the panel is the one
-         thing he judges the app by and it never shows engine text. */
+      /* The internals used to live behind a chord, because the panel is the one
+         thing he judges the app by. That cost two round trips on a single show:
+         every failure read "this stream would not play" and named nothing. The
+         sentence still stays plain; the cause now sits under it in one line,
+         with a copy button, so the next report is evidence. */
       window.__novaErr = title + ' :: ' + (body || '') + (o.raw ? ' :: ' + o.raw : '');
       const host = this.host();
       const old = $('.pl-error', host);
@@ -628,11 +708,22 @@
       if (spin) spin.style.display = 'none';
       const d = document.createElement('div');
       d.className = 'pl-error';
-      d.innerHTML = `<div><h3>${esc(title)}</h3><p>${esc(body || '')}</p><div style="display:flex;gap:8px;justify-content:center;margin-top:16px">`
+      const brief = this.diagBrief();
+      d.innerHTML = `<div><h3>${esc(title)}</h3><p>${esc(body || '')}</p>`
+        + (brief ? `<p class="pl-err-why">${esc(brief)}</p>` : '')
+        + '<div style="display:flex;gap:8px;justify-content:center;margin-top:16px">'
         + (o.retry === false ? '' : '<button class="btn ctl ghost" id="pl-retry"><span class="ct"><span class="lbl">Try again</span></span></button>')
+        + '<button class="btn ctl ghost" id="pl-copy"><span class="ct"><span class="lbl">Copy details</span></span></button>'
         + '<button class="btn ctl ghost" id="pl-close2"><span class="ct"><span class="lbl">Close</span></span></button></div>'
         + '<pre class="pl-err-raw" hidden></pre></div>';
       host.appendChild(d);
+      const copyBtn = $('#pl-copy', d);
+      if (copyBtn) copyBtn.onclick = async () => {
+        const ok = await this.copyDiag();
+        const lbl = $('.lbl', copyBtn);
+        if (lbl) lbl.textContent = ok ? 'Copied' : 'Copy failed';
+        setTimeout(() => { const l = $('.lbl', copyBtn); if (l) l.textContent = 'Copy details'; }, 2400);
+      };
       const raw = $('.pl-err-raw', d);
       if (raw && o.raw) {
         raw.textContent = String(o.raw);
@@ -662,7 +753,13 @@
        where a retry can actually fix it. */
     failStream(key, raw) {
       const S = window.StreamError;
-      const o = S.get(key);
+      /* A container this player cannot open is a different answer from a stream
+         that arrived broken, and it is the one a series usually hits: a panel
+         can serve one show as mkv while the films beside it are mp4. When the
+         engine refuses bytes it was given and the container is one no Chromium
+         can demux, the panel names the container instead of guessing. */
+      const bad = S.containerOutcome(key, this.diag && this.diag.ext, this.diag && this.diag.status);
+      const o = bad ? S.container(bad) : S.get(key);
       this.outcome = o.key;
       this.recovering = false;
       this.fail(o.title, o.body, { retry: o.retry, raw: raw });
@@ -683,6 +780,7 @@
       p.on(window.mpegts.Events.ERROR, (t, d) => {
         const kind = window.StreamError.fromMpegts(t, d);
         const raw = String(t || '') + (d && (d.msg || d.type) ? ' / ' + (d.msg || d.type) : '');
+        this.noteDiag({ code: String(t || ''), detail: String((d && (d.msg || d.type)) || '') });
         /* Three tries, 800ms apart, exactly like the playlist path. The guard
            that used to be here read a flag only the playlist path ever set, so
            a .ts channel went to the panel on the first blip. */
@@ -957,231 +1055,6 @@
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     }
   };
-
-  /* ---------- hover preview ----------
-     1. the title's own trailer, muted, when TMDB has one for it;
-     2. otherwise a clip from inside the title's own stream, never from the
-        beginning: 30 percent of the runtime, clamped so it is never inside the
-        first three minutes and never past 40 percent, muted, fifteen seconds,
-        then it stops. The arithmetic is fixed, so the same title always shows
-        the same moment. When the runtime is unknown the fraction is not
-        guessed: the clip starts at a fixed 90 seconds instead, and if even that
-        cannot be reached the card keeps its still frame.
-     3. the badge names which of the two is running. */
-  const Preview = {
-    active: null, timer: null, failed: new Set(), tries: new Map(), pending: null, hls: null, mpeg: null,
-
-    enabled() { return App.settings.preview !== false; },
-
-    /* The panel's speaker follows the preview as it starts and stops, not only
-       on the next badge tick: a control that is disabled for a second after the
-       clip starts swallows the press that would have unmuted it. */
-    notify() {
-      try { if (window.HoverCard && HoverCard.syncMute) HoverCard.syncMute(); } catch (e) {}
-    },
-
-    async start(item, host) {
-      this.stop();
-      if (!this.enabled() || P.open || !host || !item || !item.id) return;
-      /* A trailer the user opened himself outranks a hover preview. */
-      if (window.Trailer && Trailer.modal) return;
-      /* Otherwise the panel owns the one video while it is open. The billboard
-         starts its own trailer when home comes into view, and if that attempt
-         is already running the embed is taken and the panel sits blank, which
-         is the race that made one hover in four show nothing. Cancel it here;
-         closing the panel resumes it. */
-      if (window.Billboard) { try { Billboard.pause(); } catch (e) {} }
-      if (window.Trailer) { try { Trailer.stop(); } catch (e) {} }
-      const key = (item.kind || 'movie') + ':' + item.id;
-      /* A failed trailer is not a failed panel. Skipping the embed for this
-         title is right; returning here is what left the hover panel with
-         nothing at all after one refusal, instead of the clip below. */
-      const trailerOff = this.failed.has(key);
-      /* The preview belongs in the hover panel's artwork area: the panel is
-         what the eye is on, and a clip running in the card underneath it would
-         be hidden behind the panel. Fall back to the card when no panel is up. */
-      const panel = window.HoverCard && HoverCard.el && HoverCard.el.classList.contains('on') ? HoverCard.el : null;
-      const panelArt = panel ? panel.querySelector('.ph-art') : null;
-      const box = panelArt || host.querySelector('.poster-art') || host.querySelector('.t10-art') || host.querySelector('.chan-logo') || host;
-      if (!box) return;
-      this.pending = key;
-
-      /* Eight seconds, counted from the embed's own ready signal, for it to
-         report playing. Past that it is treated as unavailable and the clip
-         takes over, so the worst case is a clip rather than a panel waiting on
-         a video that never arrives. A trailer that does start is never
-         swapped out afterwards. */
-      const handle = trailerOff ? null : await Trailer.previewInto(box, item, { maxSeconds: 20, trailerTimeout: 8000, onEnd: () => this.stop() });
-      if (this.pending !== key) { if (handle) Trailer.killHandle(handle); this.pending = null; return; }
-      if (handle) {
-        this.active = { key, handle, box, mode: 'trailer', tier: handle.tier || 'trailer' };
-        this.notify();
-        this.timer = setTimeout(() => this.stop(), 20000);
-        return;
-      }
-
-      /* No trailer: a clip from inside the title's own stream. A live channel
-         has no runtime to seek into, so it keeps its still frame. */
-      if (P.open || this.active || item.kind === 'live') { this.pending = null; return; }
-      const v = document.createElement('video');
-      v.className = 'preview-video';
-      v.muted = true; v.playsInline = true; v.preload = 'auto';
-      box.appendChild(v);
-      try { box.classList.add('has-video'); } catch (e) {}
-      this.active = { key, box, video: v, mode: 'preview', target: null };
-      this.notify();
-      let url;
-      try {
-        const kind = item.kind === 'movie' ? 'movie' : 'series';
-        url = await API.streamUrl(kind, item.id, item.ext || 'mp4');
-      } catch (e) { this.fail(key); return; }
-      if (this.pending !== key || !this.active || this.active.video !== v) { this.fail(key); return; }
-      this.active.target = await this.previewTarget(item);
-      if (this.attach(v, url, item)) this.timer = setTimeout(() => this.stop(), 15000);
-    },
-
-    /* Where the clip starts, in seconds. Deterministic: a function of the
-       runtime alone, with no randomness and no dependence on what played
-       before. */
-    previewTarget(item) {
-      return this.runtimeSeconds(item).then((secs) => {
-        if (!secs || !isFinite(secs) || secs < 20) return 90;
-        const floor = Math.min(180, secs * 0.40);
-        return Math.min(Math.max(secs * 0.30, floor), secs * 0.40);
-      });
-    },
-
-    /* The runtime the provider gave us, from the catalogue row or from the
-       title's own info call. Zero means the provider did not say. */
-    async runtimeSeconds(item) {
-      const parse = (v) => {
-        if (v == null) return 0;
-        if (typeof v === 'number') return v > 0 ? v : 0;
-        const t = String(v).trim();
-        const clock = t.match(/^(\d+):(\d{2})(?::(\d{2}))?$/);
-        if (clock) return clock[3] != null ? (+clock[1]) * 3600 + (+clock[2]) * 60 + (+clock[3]) : (+clock[1]) * 60 + (+clock[2]);
-        const h = t.match(/(\d+)\s*h/i), m = t.match(/(\d+)\s*(m|min)/i), sec = t.match(/(\d+)\s*s/i);
-        if (h || m || sec) return (h ? +h[1] * 3600 : 0) + (m ? +m[1] * 60 : 0) + (sec ? +sec[1] : 0);
-        return 0;
-      };
-      let secs = parse(item.duration || item.runtime || item.episode_run_time);
-      if (secs) return secs;
-      if (item.kind === 'movie') {
-        try {
-          const info = await API.vodInfo(item.id);
-          secs = parse(info && (info.duration || info.runtime));
-        } catch (e) {}
-      }
-      return secs || 0;
-    },
-
-    /* Attach a stream, seek a third of the way in, and start. Returns false and
-       cleans up silently if the provider refuses. */
-    attach(v, url, item) {
-      const key = item.kind + ':' + item.id;
-      const seekTo = (dur) => {
-        const want = Number(this.active && this.active.target) || 90;
-        /* The offset comes from the runtime the provider stated, and the file
-           can be shorter than that. Landing past the end used to mean no clip
-           at all, which left the panel on a still; take the same fraction of
-           the file that is actually there instead. Never the top, and never a
-           file too short to hold a window. */
-        if (!isFinite(dur) || dur < 8) { this.fail(key); return; }
-        const target = Math.round(want < dur - 5 ? want : Math.max(8, Math.min(dur * 0.3, dur - 6)));
-        try { v.currentTime = target; } catch (e) { this.fail(key); return; }
-        this.checkDark(v, target, dur);
-      };
-      v.addEventListener('loadedmetadata', () => seekTo(v.duration), { once: true });
-      v.addEventListener('error', () => this.fail(item.kind + ':' + item.id), { once: true });
-      v.addEventListener('playing', () => {
-        if (this.active && this.active.video === v) v.classList.add('on');
-        this.notify();
-      }, { once: true });
-      try {
-        if (/\.m3u8(\?|$)/i.test(url) && window.Hls && window.Hls.isSupported()) {
-          const hls = new window.Hls({ enableWorker: true, maxBufferLength: 8, manifestLoadingTimeOut: 6000 });
-          this.hls = hls;
-          hls.on(window.Hls.Events.ERROR, (_e, d) => { if (d.fatal) this.fail(item.kind + ':' + item.id); });
-          hls.loadSource(url);
-          hls.attachMedia(v);
-        } else if (/\.ts(\?|$)/i.test(url) && window.mpegts && window.mpegts.isSupported()) {
-          const mp = window.mpegts.createPlayer({ type: 'mpegts', isLive: item.kind === 'live', url }, { enableWorker: true, lazyLoad: false });
-          this.mpeg = mp;
-          mp.on(window.mpegts.Events.ERROR, () => this.fail(item.kind + ':' + item.id));
-          mp.attachMediaElement(v);
-          mp.load();
-        } else {
-          v.src = url;
-        }
-        const pr = v.play();
-        if (pr && pr.catch) pr.catch(() => {});
-      } catch (e) { this.fail(item.kind + ':' + item.id); return false; }
-      return true;
-    },
-
-    /* A mid-film seek can land on black or silent footage. Where the browser
-       lets us read pixels (same-origin or CORS streams), sample a few frames
-       and skip forward once if it is very dark. Most provider streams taint the
-       canvas, in which case we leave the seek where it is rather than guess. */
-    checkDark(v, target, dur) {
-      const sample = () => {
-        try {
-          const c = document.createElement('canvas');
-          c.width = 32; c.height = 18;
-          const ctx = c.getContext('2d', { willReadFrequently: true });
-          ctx.drawImage(v, 0, 0, 32, 18);
-          const d = ctx.getImageData(0, 0, 32, 18).data;
-          let sum = 0;
-          for (let i = 0; i < d.length; i += 4) sum += (d[i] + d[i + 1] + d[i + 2]) / 3;
-          return sum / (d.length / 4);
-        } catch (e) { return null; }
-      };
-      const run = () => {
-        const luma = sample();
-        if (luma === null || !this.active) return;   // tainted canvas: leave it
-        if (luma < 12) {
-          const next = Math.min(dur - 8, target + 20);
-          try { v.currentTime = next; } catch (e) {}
-        }
-      };
-      setTimeout(run, 900);
-    },
-
-    /* A failure is remembered, but not forever: one bad read of the stream
-       address must not cost this title its preview for the whole session. Two
-       attempts, then it stops asking. */
-    fail(key) {
-      const n = (this.tries.get(key) || 0) + 1;
-      this.tries.set(key, n);
-      if (n >= 2) this.failed.add(key);
-      this.stop();
-    },
-
-    stop() {
-      clearTimeout(this.timer); this.timer = null;
-      this.pending = null;
-      const had = !!this.active;
-      const a = this.active;
-      this.active = null;
-      if (a) {
-        if (a.handle) { try { Trailer.killHandle(a.handle); } catch (e) {} }
-        if (a.video) {
-          try { a.video.pause(); a.video.removeAttribute('src'); a.video.load(); } catch (e) {}
-          if (a.video.parentNode) a.video.parentNode.removeChild(a.video);
-        }
-        if (this.hls) { try { this.hls.destroy(); } catch (e) {} this.hls = null; }
-        if (this.mpeg) { try { this.mpeg.destroy(); } catch (e) {} this.mpeg = null; }
-        try { a.box.classList.remove('has-video'); } catch (e) {}
-      }
-      /* The billboard comes back only when nothing else is on screen: not while
-         a player is open, and not while a hover panel is still up, or it would
-         start a trailer that immediately cancels the next preview. */
-      const panelUp = !!(window.HoverCard && HoverCard.el && HoverCard.el.classList.contains('on'));
-      if (had) this.notify();
-      if (window.Billboard && !P.open && !panelUp) Billboard.resume();
-    }
-  };
-  window.Preview = Preview;
 
   window.Player = P;
   /* The player's own state, reachable from outside the app: the gate reads

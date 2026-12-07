@@ -22,7 +22,7 @@ Module._load = function (req, parent, isMain) {
 };
 Object.defineProperty(process, 'platform', { value: 'win32' });
 
-const { Store } = require('/home/sandbox/nova/lib/store.js');
+const { Store } = require(path.join(__dirname, '..', 'lib', 'store.js'));
 let fails = 0;
 const ok = (cond, label) => { if (!cond) { fails++; console.log('FAIL', label); } else console.log('ok  ', label); };
 

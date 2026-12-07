@@ -33,11 +33,6 @@ body.bar-scrolled .topbar .nav-item.on::after{bottom:10px}
 .poster-art img,.poster-art .art-inner,.poster-art .art-fallback{transition:transform 900ms var(--m-out)}
 .poster:hover .poster-art img,.poster:hover .poster-art .art-inner,.poster:hover .poster-art .art-fallback{transform:scale(1.06)}
 /* hover panel 180ms out, its three buttons 140ms out 30ms apart */
-.ph{transition:opacity 180ms var(--m-out), transform 180ms var(--m-out)}
-.ph .ph-btn{transition:opacity 140ms var(--m-out), transform 140ms var(--m-out), background 120ms linear, border-color 120ms linear}
-.ph .ph-btn:nth-child(1){transition-delay:0ms}
-.ph .ph-btn:nth-child(2){transition-delay:30ms}
-.ph .ph-btn:nth-child(3){transition-delay:60ms}
 
 /* ---------- 08 page change: current 200ms in, new 320ms spring + 24px ---------- */
 .view{will-change:opacity,transform}
@@ -62,6 +57,6 @@ body.bar-scrolled .topbar .nav-item.on::after{bottom:10px}
 
 /* ---------- reduced motion: every duration zero ---------- */
 @media (prefers-reduced-motion: reduce){
-  .topbar,.poster,.poster-art img,.poster-art .art-inner,.poster-art .art-fallback,.ph,.ph .ph-btn,
+  .topbar,.poster,.poster-art img,.poster-art .art-inner,.poster-art .art-fallback,
   .player,.player .pl-top,.player .pl-bottom,.shelf-wrap .shelf-arrow{transition-duration:0ms !important;transition-delay:0ms !important}
 }

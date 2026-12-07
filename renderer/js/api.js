@@ -13,6 +13,26 @@
     return dflt;
   }
   function num(v, d) { const n = Number(v); return Number.isFinite(n) ? n : d; }
+  /* A season key is a string and may carry a word around the number; the number
+     is what the panel means by it, and 0 when it states none at all. */
+  function seasonNum(k) {
+    const m = String(k == null ? '' : k).match(/-?\d+(\.\d+)?/);
+    return m ? Number(m[0]) : 0;
+  }
+  /* The container the panel states for one item: "mkv", "m3u8", ".mp4", or an
+     empty string when it states none. Lower-cased and stripped of a leading
+     dot, because the address is built by appending ".<ext>" to the id. */
+  function episodeExt(e) {
+    const raw = String(((e && e.container_extension) == null ? '' : e.container_extension)).trim().toLowerCase();
+    return raw.replace(/^\.+/, '');
+  }
+  /* A panel that hosts the file elsewhere puts its address here, and that
+     address is the one that plays. Only a real http(s) address counts; a panel
+     that sends an empty string or a bare filename has said nothing. */
+  function directSource(e) {
+    const d = String((e && e.direct_source) || '').trim();
+    return /^https?:\/\//i.test(d) ? d : '';
+  }
   let SERVER = '';
   function setServer(url) { SERVER = String(url || '').replace(/\/+$/, ''); }
   /* Providers are inconsistent about artwork paths: absolute URLs, a path
@@ -144,27 +164,51 @@
     }),
     seriesInfo: (id) => cached('seriesinfo:' + id, async () => {
       const r = await nova.seriesInfo(id);
-      const info = (r && r.info) || {};
+      /* A panel sends `info` as an object, but an empty one arrives as [] on
+         some, so the array shape is treated as no metadata rather than read
+         for fields that will never be there. */
+      const info = (r && r.info && !Array.isArray(r.info)) ? r.info : {};
       const epsRaw = (r && r.episodes) || {};
       const seasons = [];
-      const keys = Object.keys(epsRaw).sort((a, b) => num(a, 0) - num(b, 0));
+      /* Episodes arrive as an object keyed by season number. The keys are
+         strings, they do not always start at 1, and they are not always in
+         order, so the season number comes from the key itself and never from
+         the position in the list: a show whose first season is 2 has no season
+         1 to fall back to. */
+      const keys = Object.keys(epsRaw).filter((k) => Array.isArray(epsRaw[k]));
+      keys.sort((a, b) => seasonNum(a) - seasonNum(b));
       for (const k of keys) {
-        const list = Array.isArray(epsRaw[k]) ? epsRaw[k] : [];
-        seasons.push({
-          number: num(k, seasons.length + 1),
-          episodes: list.map(e => ({
+        const seasonNo = seasonNum(k);
+        const eps = [];
+        for (const e of epsRaw[k]) {
+          if (!e || typeof e !== 'object') continue;
+          /* The id the panel expects in /series/<user>/<pass>/<id>.<ext>. A row
+             with none is dropped here, because requesting it as "undefined" is
+             a 404 that reads as a broken player. */
+          const epId = pick(e, ['id', 'stream_id'], '');
+          if (epId === '' || epId == null) continue;
+          const meta = (e.info && !Array.isArray(e.info)) ? e.info : {};
+          const n = num(e.episode_num, eps.length + 1);
+          eps.push({
             kind: 'episode',
-            id: String(e.id),
-            name: e.title || ('Episode ' + (e.episode_num || '')),
-            num: num(e.episode_num, 0),
-            season: num(e.season, num(k, 1)),
-            ext: e.container_extension || 'mp4',
-            art: absArt((e.info && (e.info.movie_image || e.info.cover_big)) || ''),
-            plot: (e.info && (e.info.plot || e.info.overview)) || '',
-            duration: (e.info && (e.info.duration || e.info.episode_run_time)) || '',
-            rating: num(e.info && e.info.rating, 0)
-          }))
-        });
+            id: String(epId),
+            name: e.title || e.name || ('Episode ' + n),
+            num: n,
+            season: num(e.season, seasonNo),
+            /* The container this one episode is served in, exactly as the
+               panel states it. Deliberately not defaulted here: the default
+               belongs at the address builder, which is the only place that
+               knows whether the panel said nothing or said mp4. */
+            ext: episodeExt(e),
+            direct: directSource(e),
+            art: absArt(meta.movie_image || meta.cover_big || meta.cover || ''),
+            plot: meta.plot || meta.overview || '',
+            duration: meta.duration || meta.episode_run_time || '',
+            rating: num(meta.rating, 0)
+          });
+        }
+        eps.sort((a, b) => a.num - b.num);
+        if (eps.length) seasons.push({ number: seasonNo, episodes: eps });
       }
       return {
         id: String(id),

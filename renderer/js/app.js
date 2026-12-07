@@ -218,18 +218,9 @@
     $('#nav').innerHTML = NAV.map(n => `<button class="nav-item ctl navitem ${n.id === App.view ? 'on' : ''}" data-view="${n.id}" title="${n.label}" aria-label="${n.label}"><span class="ct"><span class="lbl">${n.short ? `<span class="lg">${n.label}</span><span class="sm">${n.short}</span>` : n.label}</span></span></button>`).join('');
   }
 
-  /* The hover panel is a view of one card. When a click takes over the screen,
-     or the page under it is replaced, the panel goes with the card it belonged
-     to instead of floating over whatever came next. */
-  function dismissHover() {
-    if (window.HoverCard && HoverCard.hide) HoverCard.hide();
-    if (window.Preview) Preview.stop();
-  }
-  App.dismissHover = dismissHover;
 
   async function setView(name) {
     if (App.record && App.view !== name) App.record({ type: 'view', key: name });
-    dismissHover();
     if (name !== 'home' && window.Billboard) Billboard.stop();
     if (name === 'home' && window.Billboard && !Billboard.hero) Billboard.init(document.querySelector('#view-home .hero'), Billboard.items);
     App.view = name;
@@ -362,7 +353,14 @@
     }
     if (kind === 'episode') {
       const sid = extra.seriesId;
-      let ext = extra.ext || 'mp4', name = extra.name || 'Episode', next = null;
+      /* The container comes from the row that was clicked, which carries the
+         panel's own container_extension for that one episode. The catalogue is
+         asked only for what the row cannot know (the next episode, the show's
+         metadata), and it is asked by the show's id: this call used to be made
+         with the show's name, which no panel resolves, so the extension fell
+         back to mp4 on every episode opened from the list. */
+      let ext = extra.ext || '', direct = extra.direct || '';
+      let name = extra.name || 'Episode', next = null;
       let epInfo = null;
       if (sid) {
         const info = await API.seriesInfo(sid).catch(() => null);
@@ -372,15 +370,16 @@
           for (const s of info.seasons) for (const e of s.episodes) flat.push({ s: s.number, e });
           const i = flat.findIndex(x => String(x.e.id) === String(id));
           if (i >= 0) {
-            ext = flat[i].e.ext || ext;
-            name = flat[i].e.name;
+            ext = ext || flat[i].e.ext || '';
+            direct = direct || flat[i].e.direct || '';
+            name = flat[i].e.name || name;
             const n = flat[i + 1];
-            if (n) next = { kind: 'episode', id: n.e.id, name: n.e.name, ext: n.e.ext, seriesId: sid, series: info.name, subtitle: `S${n.s} E${n.e.num}`, art: n.e.art };
+            if (n) next = { kind: 'episode', id: n.e.id, name: n.e.name, ext: n.e.ext, direct: n.e.direct, seriesId: sid, series: info.name, subtitle: `S${n.s} E${n.e.num}`, art: n.e.art };
           }
         }
       }
       const prog = App.getProgress('episode:' + id);
-      Player.play({ kind: 'episode', id, name, ext, seriesId: sid || '', subtitle: extra.subtitle || '', series: extra.seriesName || '', next, art: extra.art, released: (epInfo && epInfo.released) || '', genre: (epInfo && epInfo.genre) || '', resume: prog && prog.dur && prog.pos < prog.dur - 30 ? prog.pos : 0 });
+      Player.play({ kind: 'episode', id, name, ext, seriesId: sid || '', url: direct || undefined, subtitle: extra.subtitle || '', series: extra.seriesName || '', next, art: extra.art, released: (epInfo && epInfo.released) || '', genre: (epInfo && epInfo.genre) || '', resume: prog && prog.dur && prog.pos < prog.dur - 30 ? prog.pos : 0 });
       return;
     }
     if (kind === 'series') { Views.Detail.open('series', id); return; }
@@ -422,21 +421,6 @@
 
   /* ------- global wiring ------- */
   document.addEventListener('click', async (e) => {
-    /* The panel is a view of the poster it grew from: a press anywhere on it
-       opens that title, never whichever poster happens to be underneath. The
-       panel keeps pointer-events:none so it can never block the row, so the
-       press is caught here by the panel's own rect. */
-    const hc = window.HoverCard;
-    if (hc && hc.el && hc.el.classList.contains('on') && hc.item && !(e.target.closest && e.target.closest('[data-ph]'))) {
-      const pr = hc.el.getBoundingClientRect();
-      if (e.clientX >= pr.left && e.clientX <= pr.right && e.clientY >= pr.top && e.clientY <= pr.bottom) {
-        const it = hc.item;
-        hc.hide();
-        if (window.Preview) Preview.stop();
-        Views.Detail.open(it.kind || 'movie', it.id);
-        return;
-      }
-    }
     const winBtn = e.target.closest('[data-win]');
     if (winBtn) { window.nova.win(winBtn.dataset.win); return; }
 
@@ -529,7 +513,6 @@
 
     const openBtn = e.target.closest('[data-open]');
     if (openBtn) {
-      dismissHover();
       const kind = openBtn.dataset.open, id = openBtn.dataset.id;
       if (kind === 'live') resolvePlay('live', id);
       else if (kind === 'episode') resumeEpisode(id);
@@ -541,12 +524,16 @@
     if (playBtn) {
       const kind = playBtn.dataset.play, id = playBtn.dataset.id;
       const season = playBtn.dataset.season, seriesId = playBtn.dataset.series || playBtn.dataset.seriesid;
+      /* The row carries the container the panel gave this one episode, and the
+         address is built from that instead of from a default. */
+      const ext = playBtn.dataset.ext || '';
+      const direct = playBtn.dataset.direct || '';
       /* The player's second line names the episode, as his does: S1 E2 with the
          episode title after it, not just the season number. */
       const epNum = playBtn.dataset.ep;
       const epName = playBtn.dataset.epname || playBtn.dataset.name || '';
       const sub = epNum ? ('S' + (season || 1) + ' E' + epNum + (epName ? ' · ' + epName : '')) : (season ? 'Season ' + season : '');
-      await resolvePlay(kind, id, { seriesId, subtitle: sub, seriesName: playBtn.dataset.name || '' });
+      await resolvePlay(kind, id, { seriesId, ext, direct, subtitle: sub, seriesName: playBtn.dataset.seriesname || playBtn.dataset.name || '' });
       return;
     }
 
@@ -557,363 +544,6 @@
     if (seasonBtn) return; // handled locally
   });
 
-  /* One hover card for the whole page. A panel per card would add tens of
-     thousands of hidden nodes to a 58,000-title library, so this is a single
-     element that moves over whichever card the pointer is on. It grows out of
-     the card, shows the provider's own art, and carries the actions so the
-     card never has to be opened to start or save something. */
-  const HoverCard = {
-    el: null, card: null, item: null, hideT: null, badgeT: null,
-
-    ensure() {
-      if (this.el) return this.el;
-      const el = document.createElement('div');
-      el.className = 'ph';
-      /* The panel reads top to bottom as artwork with the title over it, the
-         round action row, a line of meta badges, the genres as plain text and
-         a still from the title under that. */
-      el.innerHTML = `<div class="ph-art" data-mode="initials"><div class="ph-art-bg"></div><img class="ph-art-poster" alt="" onerror="this.style.display='none'"><div class="ph-art-initials"></div><div class="ph-title"><b></b><span></span></div></div>
-        <div class="ph-bar">
-          <button class="ph-btn ctl icon pri sm ph-play" data-ph="play" title="Play"><span class="ct">${ICONS.play}</span></button>
-          <button class="ph-btn ctl icon ghost sm" data-ph="fav" title="Add to My list"><span class="ct">${ICONS.plus}</span></button>
-          <button class="ph-btn ctl icon ghost sm" data-ph="mute" title="Mute the preview"><span class="ct">${ICONS.vol}</span></button>
-          <button class="ph-btn ph-more ctl icon ghost sm" data-ph="open" title="More info"><span class="ct">${ICONS.chevR}</span></button>
-          <span class="ph-gap"></span>
-          <span class="ph-badge"><span class="ph-badge-t">Still frame</span></span>
-        </div>
-        <div class="ph-meta"></div>
-        <div class="ph-genres"></div>
-        <div class="ph-still"></div>`;
-      document.body.appendChild(el);
-      el.addEventListener('mouseenter', () => this.stay());
-      /* Crossing from the panel back onto its poster is still the same hover,
-         so leaving the panel starts the same grace rather than closing it. */
-      el.addEventListener('mouseleave', () => this.leave());
-      el.addEventListener('click', (e) => this.click(e));
-      this.el = el;
-      return el;
-    },
-
-    /* The art area has one job: show the title, never a cropped face. Three
-       cases, in the order the provider can satisfy them.
-       1. A wide backdrop: it fills the frame.
-       2. Only a poster: the poster itself sits inside, whole and centred, over a
-          blurred copy of itself scaled to cover, so the frame is never a flat
-          colour and the artwork is never cut.
-       3. Neither: the title's initials on a dark ground.
-       A playing preview covers the area either way. */
-    paintArt(el, item, poster, backdrop, pending) {
-      const artEl = el.querySelector('.ph-art');
-      if (!artEl) return;
-      const bg = artEl.querySelector('.ph-art-bg');
-      const posterEl = artEl.querySelector('.ph-art-poster');
-      const ini = artEl.querySelector('.ph-art-initials');
-      /* Nothing yet, but the card does have an image coming: hold a neutral
-         ground rather than flashing initials that may be wrong. */
-      const mode = backdrop ? 'backdrop' : poster ? 'poster' : pending ? 'pending' : 'initials';
-      artEl.dataset.mode = mode;
-      if (mode === 'backdrop') {
-        bg.style.backgroundImage = `url("${backdrop}")`;
-        posterEl.style.display = 'none';
-      } else if (mode === 'poster') {
-        bg.style.backgroundImage = `url("${poster}")`;
-        posterEl.style.display = '';
-        posterEl.src = poster;
-      } else {
-        bg.style.backgroundImage = '';
-        posterEl.style.display = 'none';
-        ini.textContent = window.UI && UI.initials ? UI.initials(item.name) : String(item.name || '').slice(0, 2).toUpperCase();
-      }
-      this.artMode = mode;
-    },
-
-    show(card, item) {
-      const el = this.ensure();
-      /* A panel that is being swapped to another poster is not leaving: cancel
-         any close that the move between two cards started. */
-      this.stay();
-      this.card = card;
-      this.item = item;
-      const r = card.getBoundingClientRect();
-      /* Where the panel goes is derived from this poster's rect, in place(). */
-      /* The card's image is lazy: at the moment the panel opens it may have a
-         data-src and no src yet, which used to leave the art area empty for the
-         whole hover. Read what is there now, fall back to the title's own art
-         from the catalogue, and repaint when the card's image actually lands. */
-      const cardImg = card.querySelector('.poster-art img, .chan-logo img, img');
-      const srcNow = cardImg ? (cardImg.currentSrc || cardImg.getAttribute('src') || cardImg.getAttribute('data-src') || '') : '';
-      const poster = srcNow || item.art || '';
-      this.backdropSrc = item.backdrop || '';
-      this.paintArt(el, item, poster, this.backdropSrc, !poster && !!cardImg && !this.backdropSrc);
-      if (this._artCleanup) { this._artCleanup(); this._artCleanup = null; }
-      if (cardImg && !cardImg.getAttribute('src')) {
-        const mine = item;
-        const onLoad = () => {
-          if (this.item !== mine || !this.el) return;
-          const src = cardImg.currentSrc || cardImg.getAttribute('src') || '';
-          /* A wide backdrop that arrived from the per-title call outranks the
-             card's poster: the card image loading must not downgrade it. */
-          if (src && this.artMode !== 'backdrop') this.paintArt(this.el, mine, src, this.backdropSrc || '');
-        };
-        cardImg.addEventListener('load', onLoad);
-        this._artCleanup = () => cardImg.removeEventListener('load', onLoad);
-      }
-      el.querySelector('.ph-title b').textContent = item.name || '';
-      const year = item.year || (item.released ? String(item.released).slice(0, 4) : '');
-      el.querySelector('.ph-title span').textContent = year || (item.kind === 'series' ? 'Series' : item.kind === 'live' ? 'Live' : 'Film');
-      /* Badges carry only what the provider actually sends: his server has no
-         age rating and no audio descriptor, so those slots are absent rather
-         than filled with a guess. */
-      const kindWord = item.kind === 'series' ? 'Series' : item.kind === 'live' ? 'Live' : 'Film';
-      const score = Number(item.rating) || 0;
-      const badges = [{ t: kindWord }];
-      if (year) badges.push({ t: String(year) });
-      if (score) badges.push({ t: score.toFixed(1), score: true });
-      const dur = item.duration || item.runtime || item.episode_run_time || '';
-      if (dur) badges.push({ t: String(dur) });
-      const quality = item.quality || item.resolution || '';
-      if (quality) badges.push({ t: String(quality).toUpperCase() });
-      if (item.audio) badges.push({ t: String(item.audio) });
-      el.querySelector('.ph-meta').innerHTML = badges.map((b) => `<span${b.score ? ' class="ph-score"' : ''}>${esc(b.t)}</span>`).join('<i></i>');
-      const genresEl = el.querySelector('.ph-genres');
-      const paintGenres = (raw) => {
-        const list = String(raw || '').split(/[,/|]/).map((g) => g.trim()).filter(Boolean).slice(0, 3);
-        genresEl.innerHTML = list.map((g) => `<span>${esc(g)}</span>`).join('');
-        genresEl.style.display = list.length ? '' : 'none';
-      };
-      paintGenres(item.genre);
-      /* The list rows his provider sends carry no genre: it only comes back from
-         the per-title info call the billboard and the detail sheet already use.
-         That call is cached, so a hover costs nothing after the first time, and
-         the line is filled only if the pointer is still on the same title. */
-      if (!item.genre && item.kind !== 'live' && window.API) {
-        const mine = item;
-        const info = item.kind === 'series' ? API.seriesInfo(item.id) : API.vodInfo(item.id);
-        info.then((d) => {
-          if (this.item !== mine || !d) return;
-          if (d.genre) paintGenres(d.genre);
-          /* The list row carries no wide art; when the title has one, the frame
-             switches from the poster treatment to it. */
-          if (d.backdrop && this.artMode !== 'backdrop' && this.el) {
-            this.backdropSrc = d.backdrop;
-            this.paintArt(this.el, mine, this.el.querySelector('.ph-art-poster').getAttribute('src') || '', d.backdrop);
-          }
-        }).catch(() => {});
-      }
-      /* The strip under the panel is a wide frame. A poster is not: cropping
-         one into a landscape box cuts faces, so with no backdrop there is no
-         strip, and the panel ends after the genre line. */
-      const still = item.backdrop || '';
-      const stillEl = el.querySelector('.ph-still');
-      stillEl.style.backgroundImage = still ? `url("${still}")` : '';
-      stillEl.classList.toggle('empty', !still);
-      const fav = el.querySelector('[data-ph="fav"]');
-      const on = App.isFav(item);
-      fav.innerHTML = on ? ICONS.check : ICONS.plus;
-      fav.classList.toggle('on', on);
-      /* The panel is this poster expanded, so its rect is derived from the
-         poster's: it shares the poster's leading edge and its top edge, and
-         only slides on an axis when sharing that edge would take it out of the
-         window, in which case it shares the far edge instead. */
-      this.place(el, r);
-      el.style.visibility = '';
-      clearTimeout(this.visT);
-      el.classList.add('on');
-      /* The content can settle after the first measure (an image, the genre
-         line): measure again on the next frame and re-clamp. */
-      requestAnimationFrame(() => { if (this.el === el && this.card === card) this.place(el, r); });
-      /* The panel grows after it opens (a still frame, the genre line), and a
-         height measured before that growth is what let the bottom edge hang a
-         few pixels past the window. Re-clamp whenever the panel's own size
-         changes, not only on the first frame. */
-      if (this._ro) this._ro.disconnect();
-      if (window.ResizeObserver) {
-        this._ro = new ResizeObserver(() => { if (this.el === el && this.card === card) this.place(el, r); });
-        this._ro.observe(el);
-      }
-      clearTimeout(this.badgeT);
-      this.badge();
-      this.badgeT = setInterval(() => this.badge(), 700);
-    },
-
-    place(el, r) {
-      const margin = 12;
-      const ph = el.offsetHeight || 381;
-      const width = el.offsetWidth || 338;
-      /* The clamp boundary is the space under the top bar, not the window edge:
-         a panel clamped to y=0 draws over the nav and the search field, which
-         reads as a floating fragment rather than a panel attached to a card. */
-      const bar = document.querySelector('.topbar');
-      const barBottom = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
-      const floor = Math.max(margin, Math.round(barBottom) + margin);
-      const ceil = window.innerHeight - ph - margin;
-      /* Centred on the poster he is on, and sharing its top and bottom edges:
-         the panel grows out of the middle of its own card instead of hanging
-         off one side of it. Near a window edge it is pulled back inside, and
-         the growth origin follows the poster's centre, so the animation still
-         starts on the card rather than at a corner that lines up with nothing. */
-      const centre = r.left + r.width / 2;
-      let left = Math.round(centre - width / 2);
-      left = Math.max(margin, Math.min(left, window.innerWidth - width - margin));
-      const originX = Math.round(Math.max(0, Math.min(width, centre - left)));
-      /* Top edge when the panel fits below the poster, its bottom edge when it
-         has to grow upwards out of the poster. */
-      let top = Math.round(r.top);
-      let vSide = 'top';
-      if (top + ph > window.innerHeight - margin) { top = Math.round(r.bottom - ph); vSide = 'bottom'; }
-      if (ceil < floor) { top = floor; vSide = 'top'; }      /* taller than the band: keep the header clear */
-      top = Math.max(floor, Math.min(top, ceil));
-      /* Every control sits inside the poster's own column, and the panel's
-         bottom edge lands with the poster's: a strip of poster showing under a
-         panel 28px shorter read as an unfinished expansion. Content that needs
-         more room still grows past this. */
-      el.style.minHeight = Math.round(r.height) + 'px';
-      el.style.left = left + 'px';
-      el.style.top = top + 'px';
-      /* The panel grows out of the poster's own centre line. */
-      el.style.transformOrigin = vSide + ' ' + originX + 'px';
-      el.classList.toggle('above', top < Math.round(r.top));
-    },
-
-    /* The badge says what is actually happening: a muted preview when one is
-       running, a still frame when there is nothing to play. */
-    badge() {
-      if (!this.el || !this.item) return;
-      const key = (this.item.kind || 'movie') + ':' + this.item.id;
-      const a = window.Preview && Preview.active;
-      const live = !!(a && a.key === key);
-      const t = this.el.querySelector('.ph-badge-t');
-      /* The badge names what is actually running: his own trailer, or a clip
-         from inside the title. Nothing running means the still frame. */
-      if (t) t.textContent = live ? (a.mode === 'trailer' ? (/teaser/.test(a.tier || '') ? 'Teaser' : 'Trailer') : 'Preview') : 'Still frame';
-      this.el.classList.toggle('playing', live);
-      /* The speaker follows what is actually running, on every tick, so it can
-         never show sound-on while the thing playing is muted. */
-      this.syncMute();
-    },
-
-    /* The button tells the truth about the preview that owns the sound. A
-       trailer answers through its own player, a clip through its media element;
-       with nothing playing there is nothing to mute, so the control is disabled
-       rather than left as a press that does nothing. */
-    syncMute() {
-      const b = this.el && this.el.querySelector('[data-ph="mute"]');
-      if (!b) return;
-      const a = window.Preview && Preview.active;
-      const p = a && a.handle && a.handle.player;
-      const v = a && a.video;
-      let state = null;
-      if (p && typeof p.isMuted === 'function') {
-        let vol = 1;
-        try { vol = (p.getVolume() || 0) / 100; } catch (e) {}
-        try { state = { muted: p.isMuted(), volume: vol }; } catch (e) { state = null; }
-      } else if (v) {
-        state = { muted: v.muted, volume: v.volume };
-      }
-      b.innerHTML = state ? VolIcon(state) : ICONS.mute;
-      /* Dimmed, not disabled: a control that flips to disabled for the moment
-         between a preview starting and the panel noticing it would swallow the
-         press that was meant to unmute it. The handler is a no-op when nothing
-         is playing, which is the only case this dims for. */
-      b.classList.toggle('off', !state);
-      b.setAttribute('aria-disabled', state ? 'false' : 'true');
-      b.title = !state ? 'Nothing playing to unmute' : (state.muted || state.volume === 0 ? 'Unmute the preview' : 'Mute the preview');
-    },
-
-    /* Staying is the default while the pointer is on the poster or on the
-       panel; leaving starts a short grace, and coming back cancels it. */
-    stay() {
-      if (this.hideT) { clearTimeout(this.hideT); this.hideT = null; }
-    },
-    leave() {
-      if (this.hideT || !this.el || !this.el.classList.contains('on')) return;
-      this.hideT = setTimeout(() => {
-        this.hideT = null;
-        this.hide();
-        if (window.Preview) Preview.stop();
-      }, 300);
-    },
-
-    hide() {
-      clearTimeout(this.hideT);
-      this.hideT = null;
-      clearInterval(this.badgeT);
-      this.badgeT = null;
-      if (this._artCleanup) { this._artCleanup(); this._artCleanup = null; }
-      this.card = null;
-      if (this.el) {
-        const el = this.el;
-        el.classList.remove('on');
-        /* Opacity 0 is not hidden: a panel left at opacity 0 kept its buttons
-           over the page at the place it had been, and a press there went
-           nowhere. Take it out of hit-testing once the fade is done. */
-        clearTimeout(this.visT);
-        this.visT = setTimeout(() => { if (!el.classList.contains('on')) el.style.visibility = 'hidden'; }, 200);
-      }
-      hoverEl = null;
-      /* The billboard was paused for the panel; with the panel gone and no clip
-         running, it gets the screen back. */
-      if (window.Billboard && !(window.Preview && Preview.active) && !(window.Player && Player.open)) Billboard.resume();
-    },
-
-    async click(e) {
-      const b = e.target.closest('[data-ph]');
-      if (!b || !this.item) return;
-      const item = this.item;
-      const act = b.dataset.ph;
-      if (act === 'play') {
-        this.hide();
-        const kind = item.kind || 'movie';
-        if (kind === 'series') Views.Detail.open('series', item.id);
-        else resolvePlay(kind, item.id);
-        return;
-      }
-      if (act === 'open') { this.hide(); Views.Detail.open(item.kind || 'movie', item.id); return; }
-      if (act === 'fav') {
-        App.toggleFav(item);
-        const on = App.isFav(item);
-        b.innerHTML = on ? ICONS.check : ICONS.plus;
-        b.classList.toggle('on', on);
-        return;
-      }
-      if (act === 'mute') {
-        const a = window.Preview && Preview.active;
-        const p = a && a.handle && a.handle.player;
-        /* A trailer owns its own sound: the YouTube player is the element that
-           is muted, so the button has to ask it and tell it, not the panel. */
-        if (p && typeof p.isMuted === 'function') {
-          let muted = true;
-          try { muted = p.isMuted(); } catch (e) {}
-          if (muted) {
-            const last = Number(App.settings.volumeLast);
-            try { p.unMute(); } catch (e) {}
-            try { if (typeof p.setVolume === 'function') p.setVolume(Math.round((last > 0 ? last : 0.7) * 100)); } catch (e) {}
-          } else {
-            let vol = 1;
-            try { vol = (p.getVolume() || 0) / 100; } catch (e) {}
-            App.settings.volumeLast = vol > 0 ? vol : 0.7;
-            try { p.mute(); } catch (e) {}
-          }
-          this.syncMute();
-          return;
-        }
-        const v = (a && a.video) || null;
-        if (v) {
-          /* Same three states and the same rule as the player: coming off mute
-             restores the level he last chose, never full volume. */
-          if (v.muted || v.volume === 0) {
-            v.muted = false;
-            if (v.volume === 0) { const last = Number(App.settings.volumeLast); v.volume = last > 0 ? last : 0.7; }
-          } else {
-            App.settings.volumeLast = v.volume;
-            v.muted = true;
-          }
-          this.syncMute();
-        }
-      }
-    }
-  };
-  window.HoverCard = HoverCard;
 
   /* ---------- text direction ---------- */
   /* The page stays left to right: navigation, rows and structure. Every piece
@@ -962,62 +592,6 @@
   /* The category and season pickers are the same dropdown component as the
      Settings controls (js/dropdown.js): it owns its own open/close, its own
      keyboard handling and its own traveller, so nothing here has to. */
-  /* The hover panel is that poster expanded, so the pointer's home is the pair:
-     the poster and the panel. Nothing closes while the pointer is inside either
-     of them, and a short grace absorbs a wobble across an edge. */
-  let hoverTimer = null, hoverEl = null;
-  const inRect = (r, x, y) => !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-  const hoverHome = () => {
-    const el = window.HoverCard && HoverCard.el;
-    if (!el || !HoverCard.card || !el.classList.contains('on')) return null;
-    return { card: HoverCard.card.getBoundingClientRect(), panel: el.getBoundingClientRect() };
-  };
-  const openPanel = (card) => {
-    const kind = card.dataset.open;
-    const id = card.dataset.id;
-    if (!kind || !id) return;
-    const pool = kind === 'live' ? App.data.live : kind === 'movie' ? App.data.vod : App.data.series;
-    const item = (pool || []).find(x => String(x.id) === String(id)) || { kind, id };
-    if (!/chan-card/.test(card.className)) HoverCard.show(card, item);
-    Preview.start(item, card);
-  };
-  document.addEventListener('mouseover', (e) => {
-    const card = e.target.closest && e.target.closest('.poster, .chan-card, .t10-card');
-    if (!card || card === hoverEl) return;
-    const home = hoverHome();
-    hoverEl = card;
-    HoverCard.stay();
-    clearTimeout(hoverTimer);
-    /* Straight from one poster onto the next: the panel stays mounted and its
-       content is swapped in place, so there is no blank frame between them. */
-    const warm = !!home;
-    hoverTimer = setTimeout(() => openPanel(card), warm ? 120 : 450);
-  });
-  document.addEventListener('mousemove', (e) => {
-    const home = hoverHome();
-    if (!home) return;
-    if (inRect(home.card, e.clientX, e.clientY) || inRect(home.panel, e.clientX, e.clientY)) HoverCard.stay();
-    else HoverCard.leave();
-  }, { capture: true, passive: true });
-  document.addEventListener('mouseout', (e) => {
-    const card = e.target.closest && e.target.closest('.poster, .chan-card, .t10-card');
-    if (!card) return;
-    const to = e.relatedTarget;
-    if (to && card.contains(to)) return;
-    if (to && HoverCard.el && HoverCard.el.contains(to)) return;
-    clearTimeout(hoverTimer);
-    /* Not an instant close: the panel and its clip belong to the same hover, so
-       the grace in leave() decides and a pointer that comes back cancels it. */
-    HoverCard.leave();
-  });
-  /* Scrolling cancels a pending or running preview: starting a decode or an HLS
-     fetch mid-scroll is the one thing that makes a fast flick stutter. */
-  document.addEventListener('scroll', () => {
-    if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
-    if (window.HoverCard) HoverCard.hide();
-    if (Preview.active || Preview.pending) Preview.stop();
-  }, { capture: true, passive: true });
-  window.addEventListener('beforeunload', () => Preview.stop());
   /* The mouse's back button and the browser back shortcut both mean back. */
   window.addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); App.back(); } });
   /* A double-click on the title bar does what it does on any Windows window. */

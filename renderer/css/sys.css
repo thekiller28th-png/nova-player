@@ -324,13 +324,6 @@
 #detail .ctl:has(.lbl) .ic-play { transform: translateX(-2.00px); }
 /* the hero pair keeps his approved offsets, so its play glyph is not moved */
 .btn.ctl.icon .ic-heart { transform: translateY(-1.00px); }
-/* in the 32px hover panel the heart sits 1px high instead */
-.ph-btn:has(.ic-heart) { --fix-y: 1.50px; }
-
-/* the hover panel's controls are 32px, so the same face offset lands larger
-   in proportion: they carry their own two values */
-.ph-btn { --fix-y: 0.50px; }
-.ph-btn.ph-more { --fix-x: 1.00px; }
 
 /* the avatar's initial is Playfair at 13px and the serif's ink sits low in the
    line box: 3px of bottom padding lifts it 1.5px inside the circle */
