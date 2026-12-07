@@ -1,0 +1,133 @@
+/* ==========================================================================
+   ONE BUTTON SURFACE - scheme 1 platinum
+
+   Every action button in the app now wears the approved PLAY button's surface:
+   the platinum fill, the dark ink, the light rim, the drop shadow and the
+   hover and active steps. Each button keeps its own size, its own padding and
+   its own shape; only the surface, the ink, the rim and the states are shared.
+
+   Deliberately not in this list:
+   - .wctl and the window's minimise / maximise / close, which belong to the
+     frame and stay as they are;
+   - the top-bar navigation (.nav-item), which is navigation, not an action;
+   - the picker's list rows (.pk-row), which are rows in a list, not buttons.
+
+   Loaded last so it settles the cascade without touching the sheets that
+   came before it.
+   ========================================================================== */
+
+:root{
+  --btn-fill:linear-gradient(180deg,#FBFCFE 0%,#DCE3EC 48%,#B9C2CE 100%);
+  --btn-fill-h:linear-gradient(180deg,#FFFFFF 0%,#E7EDF5 48%,#C7D0DB 100%);
+  --btn-fill-a:linear-gradient(180deg,#E9EFF6 0%,#D1D9E3 48%,#B0BAC6 100%);
+  --btn-ink:#14161A;
+  --btn-rim:rgba(255,255,255,.62);
+  --btn-shadow:0 10px 26px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.7);
+  --btn-shadow-a:0 2px 8px rgba(0,0,0,.34),inset 0 2px 5px rgba(20,22,26,.22);
+}
+
+.btn,
+.btn.ctl,
+.btn-primary,
+.btn-ghost,
+.btn-icon,
+.btn-cta,
+.chip-btn,
+.fav-btn,
+.pl-btn,
+.vplay,
+.tr-btn,
+.tm-close,
+.pk-toggle,
+.pk-again,
+.pk-x,
+.pk-confirm-go,
+.pk-confirm-no,
+.detail-back,
+.viewer-expand,
+.toast button{
+  background-image:var(--btn-fill) !important;
+  background-color:#DCE3EC !important;
+  color:var(--btn-ink) !important;
+  border:1px solid var(--btn-rim) !important;
+  box-shadow:var(--btn-shadow) !important;
+  text-shadow:none !important;
+}
+
+.btn:hover,
+.btn.ctl:hover,
+.btn-primary:hover,
+.btn-ghost:hover,
+.btn-icon:hover,
+.btn-cta:hover,
+.chip-btn:hover,
+.fav-btn:hover,
+.pl-btn:hover,
+.vplay:hover,
+.tr-btn:hover,
+.tm-close:hover,
+.pk-toggle:hover,
+.pk-again:hover,
+.pk-x:hover,
+.pk-confirm-go:hover,
+.pk-confirm-no:hover,
+.detail-back:hover,
+.viewer-expand:hover,
+.toast button:hover{
+  background-image:var(--btn-fill-h) !important;
+  color:var(--btn-ink) !important;
+  border-color:rgba(255,255,255,.78) !important;
+  filter:none !important;
+}
+
+.btn:active,
+.btn.ctl:active,
+.btn-primary:active,
+.btn-ghost:active,
+.btn-icon:active,
+.btn-cta:active,
+.chip-btn:active,
+.fav-btn:active,
+.pl-btn:active,
+.vplay:active,
+.tr-btn:active,
+.tm-close:active,
+.pk-toggle:active,
+.pk-again:active,
+.pk-x:active,
+.pk-confirm-go:active,
+.pk-confirm-no:active,
+.detail-back:active,
+.viewer-expand:active,
+.toast button:active{
+  background-image:var(--btn-fill-a) !important;
+  box-shadow:var(--btn-shadow-a) !important;
+}
+
+/* A selected chip is still the same surface, marked by its ink weight rather
+   than by a second colour. */
+.chip-btn.on,
+.chip-btn.is-on{
+  color:var(--btn-ink) !important;
+  box-shadow:var(--btn-shadow),inset 0 0 0 1px rgba(20,22,26,.35) !important;
+}
+
+/* The heart: a filled platinum circle with the icon cut dark. */
+.fav-btn{background-image:var(--btn-fill) !important;background-color:#DCE3EC !important}
+.fav-btn svg{color:var(--btn-ink) !important;stroke:var(--btn-ink) !important}
+
+/* Icon-only buttons keep their shape, so their glyphs get the dark ink too. */
+.btn-icon svg,.pl-btn svg,.vplay svg,.tm-close svg,.viewer-expand svg,.tr-btn svg{
+  color:var(--btn-ink) !important;
+  stroke:var(--btn-ink);
+}
+
+/* Disabled stays legible but plainly out of play. */
+.btn:disabled,
+.btn.ctl:disabled,
+.pl-btn:disabled,
+.pk-confirm-go:disabled{
+  background-image:linear-gradient(180deg,#9AA4B2 0%,#8C96A4 50%,#77818E 100%) !important;
+  color:rgba(20,22,26,.72) !important;
+  box-shadow:none !important;
+}
