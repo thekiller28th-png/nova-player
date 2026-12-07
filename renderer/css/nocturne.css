@@ -82,3 +82,19 @@ body.nocturne .player .pl-bottom{
   padding-top:34px;
   background:linear-gradient(to top,rgba(20,22,26,.95) 0%,rgba(20,22,26,.86) 58%,rgba(20,22,26,.40) 88%,rgba(20,22,26,0) 100%);
 }
+
+/* Windowed sizes squeeze this row: at 1000 and 1024 the bar was 28px tall
+   around 38px controls, so the buttons hung past its bottom edge and the bar
+   scrolled its own content. It now keeps a floor that fits the controls and
+   never scrolls what it holds. */
+body.nocturne .player .pl-bottom{
+  min-height:calc(34px + 56px);
+  overflow:visible;
+}
+body.nocturne .player .pl-controls{
+  flex-wrap:nowrap;
+  overflow:visible;
+}
+@media (max-width:1100px){
+  body.nocturne .player .pl-bottom{padding-left:14px;padding-right:14px}
+}
