@@ -3974,6 +3974,76 @@ function Bar-All {
   return @{ verdict = $verdict; detail = $detail }
 }
 
+
+# ---- every button carries the Play button's surface ------------------------
+# He asked for one button surface across the app, so it is measured rather than
+# assumed: the Play button in each area is the reference, and every other button
+# in that area is compared with it on fill, border colour, corner radius and text
+# colour. A mismatch is named by selector and by what differs, not summarised
+# into a count.
+function Btn-Read([string]$scope) {
+  $js = @'
+(() => {
+  const SCOPE = '__SCOPE__';
+  const host = document.querySelector(SCOPE);
+  if (!host) return { there: false, scope: SCOPE };
+  const vis = (e) => { const cs = getComputedStyle(e); const r = e.getBoundingClientRect(); return cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.01 && r.width >= 2 && r.height >= 2; };
+  const name = (e) => { let s = String(e.tagName).toLowerCase(); if (e.id) s += '#' + e.id; const c = String(e.className || '').split(/\s+/).filter(Boolean).slice(0, 3); if (c.length) s += '.' + c.join('.'); const d = e.dataset && e.dataset.win ? '[data-win=' + e.dataset.win + ']' : ''; return s + d; };
+  const surf = (e) => { const cs = getComputedStyle(e); return { bg: cs.backgroundColor, border: cs.borderTopColor, radius: cs.borderTopLeftRadius, color: cs.color }; };
+  const all = Array.from(host.querySelectorAll('button')).filter(vis);
+  const ref = all.find(b => b.matches('[data-play], .pri, .btn.pri')) || null;
+  const out = { there: true, scope: SCOPE, n: all.length, ref: ref ? surf(ref) : null, refSel: ref ? name(ref) : '', diffs: [] };
+  if (!ref) return out;
+  for (const b of all) {
+    if (b === ref) continue;
+    const s = surf(b);
+    const diff = [];
+    if (s.bg !== out.ref.bg) diff.push('fill ' + s.bg + ' not ' + out.ref.bg);
+    if (s.border !== out.ref.border) diff.push('border ' + s.border + ' not ' + out.ref.border);
+    if (s.radius !== out.ref.radius) diff.push('radius ' + s.radius + ' not ' + out.ref.radius);
+    if (s.color !== out.ref.color) diff.push('text ' + s.color + ' not ' + out.ref.color);
+    if (diff.length && out.diffs.length < 12) out.diffs.push(name(b) + ': ' + diff.join(', '));
+  }
+  return out;
+})()
+'@
+  $js = $js.Replace('__SCOPE__', $scope)
+  return (Act-Send @{ t = 'eval'; code = $js })
+}
+
+function Btn-Area([string]$state, [string]$scope, [string]$label, [int]$w, [int]$hgt) {
+  $r = @{ verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    if (-not (WinCtl-Goto $state)) { $r.detail = ('{0} at {1}x{2}: the app could not be brought to that state' -f $label, $w, $hgt); return $r }
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
+    [void](Act-Send @{ t = 'size'; w = $w; h = $hgt })
+    Start-Sleep -Milliseconds 1600
+    $ev = Btn-Read $scope
+    if (-not ($ev -and $ev.ok -and $ev.value)) { $r.detail = ('{0} at {1}x{2}: the page gave no answer when its buttons were read' -f $label, $w, $hgt); return $r }
+    $v = $ev.value
+    if (-not $v.there) { $r.detail = ('{0} at {1}x{2}: that area is not on screen' -f $label, $w, $hgt); return $r }
+    if (-not $v.ref) { $r.detail = ('{0} at {1}x{2}: no Play button in this area to take as the surface ({3} other button(s) are there)' -f $label, $w, $hgt, $v.n); return $r }
+    $refTxt = ('Play ({0}) is {1} on {2} with {3} corners and {4} text' -f $v.refSel, $v.ref.bg, $v.ref.border, $v.ref.radius, $v.ref.color)
+    if (@($v.diffs).Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: {3} button(s), {4} differ from the Play surface. {5} || {6}' -f $label, $w, $hgt, $v.n, @($v.diffs).Count, $refTxt, ((@($v.diffs)) -join '; ')) }
+    else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2}: all {3} button(s) carry the Play surface. {4}' -f $label, $w, $hgt, $v.n, $refTxt) }
+  } catch { $r.detail = ('{0} at {1}x{2}: the button surface read threw: {3}' -f $label, $w, $hgt, $_.Exception.Message) }
+  return $r
+}
+
+function Btn-All {
+  $rows = @()
+  $rows += (Btn-Area 'home' '#view-home' 'home buttons' 1280 720)
+  $rows += (Btn-Area 'home' '#view-home' 'home buttons' 1000 600)
+  $rows += (Btn-Area 'sheet' '#detail' 'sheet buttons' 1280 720)
+  $rows += (Btn-Area 'player' '.pl' 'player bar buttons' 1280 720)
+  $rows += (Btn-Area 'player' '.pl' 'player bar buttons' 1000 600)
+  $verdict = 'NOT MEASURED'
+  if (@($rows | Where-Object { $_.verdict -eq 'FAIL' }).Count -gt 0) { $verdict = 'FAIL' }
+  elseif (@($rows | Where-Object { $_.verdict -eq 'PASS' }).Count -eq $rows.Count) { $verdict = 'PASS' }
+  $passes = @($rows | Where-Object { $_.verdict -eq 'PASS' }).Count
+  return @{ verdict = $verdict; detail = (('{0} of {1} area readings passed; ' -f $passes, $rows.Count) + ((@($rows | ForEach-Object { $_.detail })) -join ' || ')) }
+}
+
   # ---- the cache across a launch: is a resolved title resolved again? --------
   $cac = Cache-Across-Launch
   Gate-Line '13 a resolved title is not read again on the next launch' $cac.verdict $cac.detail
@@ -4003,6 +4073,8 @@ function Bar-All {
   Gate-Line '25 the facts rail sits inside the billboard, under the copy, clear of the synopsis and the shelf' $hr.verdict $hr.detail
   $bp = Bar-All
   Gate-Line '26 the floating top bar covers no text on any page' $bp.verdict $bp.detail
+  $bt = Btn-All
+  Gate-Line '27 every button carries the Play button''s surface' $bt.verdict $bt.detail
   $yt = Yt-Selftest
   Gate-Line '14 a YouTube trailer plays inside the installed app' $yt.verdict $yt.detail
   [void](Set-PinnedSize 'after the size gates')
