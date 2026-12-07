@@ -4654,6 +4654,133 @@ function Win-WorkArea-Gate {
   return $r
 }
 
+# ---- the billboard's featured title comes from the top-rated charts ---------
+# He decided the featured title must be one of the top 100 films or series
+# rather than whatever his panel pushes. The fixture is what makes that
+# decidable: the mock's catalogue mode 'charts' serves two titles that really
+# are on TMDB's top-rated films - The Godfather and The Dark Knight - with
+# twenty noise films around them, so the higher-ranked of the two must stand on
+# the billboard. Mode 'noise' serves the noise alone, so nothing in the library
+# is on any chart and the app must fall back to his own featured title and
+# still draw a hero. Which path ran is read from the element the app sets
+# (data-hero-source) and from the app's own [hero] log line.
+function Hero-Chart-Gate {
+  $r = @{ verdict = 'NOT MEASURED'; detail = '' }
+  $rows = @()
+  $nm = @()
+  $read = @'
+(() => {
+  const h = document.querySelector('#view-home .hero') || document.querySelector('.hero');
+  const D = (window.App && App.data) || {};
+  const cat = (D.vod || []).length;
+  if (!h) return { none: true, cat: cat };
+  const ds = h.dataset || {};
+  const art = h.querySelector('.hero-art');
+  const imgs = art ? Array.from(art.querySelectorAll('img')) : [];
+  const dec = imgs.filter(i => i.complete && i.naturalWidth > 0).length;
+  const body = h.querySelector('.hero-body');
+  const t = body ? body.querySelector('h1') : null;
+  const meta = body ? body.querySelector('.meta') : null;
+  const btns = body ? body.querySelectorAll('.cta button').length : 0;
+  return { none: false, cat: cat, source: String(ds.heroSource || ''), chart: String(ds.heroChart || ''),
+    rank: String(ds.heroChartRank || ''), score: String(ds.heroScore || ''),
+    title: t ? String(t.textContent || '').trim() : '',
+    meta: meta ? String(meta.textContent || '').replace(/\s+/g, ' ').trim() : '',
+    btns: btns, imgs: imgs.length, dec: dec };
+})()
+'@
+  $cases = @(
+    @{ mode = 'charts'; want = 22 },
+    @{ mode = 'noise'; want = 20 }
+  )
+  try {
+    foreach ($c in $cases) {
+      $mode = [string]$c.mode
+      $want = [int]$c.want
+      # The panel's own answer is the fixture, so the shape is set on the mock.
+      [void](Act-Send @{ t = 'eval'; code = ("(() => { window.__catAck = 'pending'; try { fetch('http://127.0.0.1:8100/__probe/catalogue?mode=" + $mode + "').then(r => r.text()).then(t => { window.__catAck = t; }).catch(e => { window.__catAck = 'fetch failed'; }); } catch (e) { window.__catAck = 'fetch threw'; } return 1; })()") })
+      Start-Sleep -Milliseconds 700
+      $ack = [string]((Act-Send @{ t = 'eval'; code = "String(window.__catAck || '')" }).value)
+      if ($ack -ne ('catalogue=' + $mode + ' rows=' + $want)) { $rows += @{ ok = $false; nm = $true; why = ('{0}: the fixture did not take, the mock answered "{1}"' -f $mode, $ack) }; continue }
+      # The provider's catalogue changed under the app: its own sync is what
+      # reloads it, and the home render after that is what re-decides the hero.
+      $sres = [string]((Act-Send @{ t = 'eval'; code = "(() => { try { if (window.App && App.startSync) { App.startSync('foreground'); return 'sync'; } if (window.API && API.catalogSync) { API.catalogSync(); return 'api'; } return 'no-sync'; } catch (e) { return 'threw ' + String((e && e.message) || e); } })()" }).value)
+      if ($sres -ne 'sync' -and $sres -ne 'api') { $rows += @{ ok = $false; nm = $true; why = ('{0}: the app could not be asked to reload its catalogue ({1})' -f $mode, $sres) }; continue }
+      $deadline = (Get-Date).AddSeconds(45)
+      $cat = -1
+      while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 1500
+        $cat = [int]((Act-Send @{ t = 'eval'; code = "((window.App && App.data && (App.data.vod || []).length) || 0)" }).value)
+        if ($cat -eq $want) { break }
+      }
+      if ($cat -ne $want) { $rows += @{ ok = $false; nm = $true; why = ('{0}: the catalogue did not reload; the app still holds {1} film(s) and the fixture served {2}' -f $mode, $cat, $want) }; continue }
+      if (-not (Force-Home)) { $rows += @{ ok = $false; nm = $true; why = ('{0}: the home screen could not be brought on screen' -f $mode) }; continue }
+      # The chart is fetched after the first paint, so the hero is read until it
+      # says which path chose it rather than once, at whatever moment.
+      $hv = $null
+      $deadline = (Get-Date).AddSeconds(40)
+      while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 1500
+        $hv = (Act-Send @{ t = 'eval'; code = $read }).value
+        if ($hv -and -not $hv.none -and [string]$hv.source -ne '' -and [int]$hv.cat -eq $want) { break }
+      }
+      if (-not $hv -or $hv.none) { $rows += @{ ok = $false; nm = $true; why = ('{0}: there was no billboard to read afterwards' -f $mode) }; continue }
+      Start-Sleep -Milliseconds 1500
+      $logLine = ''
+      try {
+        $lines = @()
+        foreach ($f in @(Get-ChildItem -Path $out -Filter 'boot-*.out' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime)) {
+          $lines += @(Get-Content -LiteralPath $f.FullName -ErrorAction SilentlyContinue | Where-Object { $_ -match '\[hero\] hero source=' })
+        }
+        if ($lines.Count -gt 0) { $logLine = [string]$lines[$lines.Count - 1] }
+      } catch { }
+      $reason = ''
+      if ($logLine -match 'reason=([a-z\-]+)') { $reason = [string]$Matches[1] }
+      $src = [string]$hv.source
+      $chartT = [string]$hv.chart
+      $rank = 0; [void][int]::TryParse([string]$hv.rank, [ref]$rank)
+      $score = 0.0; [void][double]::TryParse([string]$hv.score, [ref]$score)
+      $geom = ('{0} case: the catalogue holds {1} film(s); the billboard is "{2}" (source "{3}", chart "{4}" at rank {5}, score {6}), its meta row reads "{7}", {8} image(s) in the art frame and {9} decoded, {10} button(s) in the row; the app logged: {11}' -f $mode, $hv.cat, [string]$hv.title, $src, $chartT, [string]$hv.rank, [string]$hv.score, [string]$hv.meta, $hv.imgs, $hv.dec, $hv.btns, $(if ($logLine) { $logLine } else { 'no [hero] line' }))
+      $faults = @()
+      $unread = $false
+      if ($mode -eq 'charts') {
+        if ($src -eq 'featured' -and ($reason -eq 'tmdb-unavailable' -or $reason -eq 'no-key')) { $unread = $true; $nm += ('{0}: the chart could not be read at all, so the fixture could not decide which title should be featured ({1})' -f $mode, $geom) }
+        else {
+          if ($src -ne 'chart') { $faults += ('the billboard is his own featured title, not a chart title (source "{0}", log reason "{1}")' -f $src, $reason) }
+          elseif ($chartT -ne 'The Godfather') { $faults += ('the chart title on the billboard is "{0}" at rank {1}, and The Godfather is the higher-ranked of the two in the library' -f $chartT, [string]$hv.rank) }
+          if ($score -lt 0.92) { $faults += ('the match against The Godfather scored {0}, below the exact-name bar of 0.92' -f [string]$hv.score) }
+          if ([int]$hv.dec -lt 1) { $faults += 'no image in the art frame decoded' }
+          if ([int]$hv.btns -lt 3) { $faults += ('the button row holds {0} control(s), not 3' -f $hv.btns) }
+        }
+      } else {
+        if ($src -eq 'chart') { $faults += ('the billboard claims the chart title "{0}" while no chart title is in the library' -f $chartT) }
+        if ($reason -eq 'tmdb-unavailable' -or $reason -eq 'no-key') { $unread = $true; $nm += ('{0}: the chart could not be read at all, so the no-match fallback was not exercised ({1})' -f $mode, $geom) }
+        elseif ($reason -ne 'no-match') { $faults += ('the app logged reason "{0}", not the no-match fallback' -f $reason) }
+        if ([string]$hv.title -eq '') { $faults += 'the billboard draws no title' }
+        if ([int]$hv.dec -lt 1) { $faults += 'no image in the art frame decoded' }
+        if ([int]$hv.btns -lt 3) { $faults += ('the button row holds {0} control(s), not 3' -f $hv.btns) }
+      }
+      if ($faults.Count -gt 0) { $rows += @{ ok = $false; why = (($faults -join '; ') + ' || ' + $geom) } }
+      elseif ($unread) { }
+      else { $rows += @{ ok = $true; why = $geom } }
+    }
+    # Back to the catalogue every other gate expects.
+    try { [void](Act-Send @{ t = 'eval'; code = "(() => { try { fetch('http://127.0.0.1:8100/__probe/catalogue?mode=default', { mode: 'no-cors' }); if (window.App && App.startSync) App.startSync('foreground'); } catch (e) {} return 1; })()" }) } catch { }
+    $bad = @($rows | Where-Object { -not $_.ok })
+    $detail = ((@($rows | ForEach-Object { $_.why })) -join ' || ')
+    if ($nm.Count -gt 0) { $detail = ($detail + ' || ' + ($nm -join ' || ')) }
+    # The app carries no release year on a film at all (lib/item-shape.js
+    # movie() has no released field), so a year in a film hero's meta row cannot
+    # appear however the fixture is built. Recorded, not counted.
+    $detail = $detail + ' || note: films carry no release year in this app, so the year the chart gave is not in the meta row; the year check in the matcher only applies to series.'
+    if ($rows.Count -eq 0) { $r.detail = ('neither case could be set up: ' + $detail) }
+    elseif ($bad.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = $detail }
+    elseif ($nm.Count -gt 0) { $r.verdict = 'NOT MEASURED'; $r.detail = $detail }
+    else { $r.verdict = 'PASS'; $r.detail = $detail }
+  } catch { $r.detail = ('the featured-title check threw: ' + $_.Exception.Message) }
+  return $r
+}
+
 function Box-Str($b) {
   if (-not $b) { return 'absent' }
   return ('{0},{1} {2}x{3}' -f $b[0], $b[1], $b[2], $b[3])
@@ -5224,6 +5351,8 @@ function Fill-All {
   Gate-Line '33 an Arabic or mixed Arabic-and-Latin title keeps the facts strip, the year, the HD badge and one alignment in place' $rt.verdict $rt.detail
   $wa = Win-WorkArea-Gate
   Gate-Line '34 the window fits the screen''s work area and the last row is not behind the taskbar' $wa.verdict $wa.detail
+  $hc = Hero-Chart-Gate
+  Gate-Line '35 the billboard features the highest-ranked chart title in his library, and falls back to his own featured title when none is' $hc.verdict $hc.detail
   $yt = Yt-Selftest
   Gate-Line '14 a YouTube trailer plays inside the installed app' $yt.verdict $yt.detail
   [void](Set-PinnedSize 'after the size gates')
