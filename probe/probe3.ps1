@@ -3837,6 +3837,143 @@ function Pitch-All {
   return @{ verdict = $verdict; detail = (('{0} of {1} sizes passed; ' -f $passes, $rows.Count) + ((@($rows | ForEach-Object { $_.detail })) -join ' || ')) }
 }
 
+
+# ---- the billboard's own composition, and the floating bar over text --------
+# The hero was rewritten, so its parts are read as boxes and compared: the facts
+# rail inside the hero, the copy above the rail, the rail clear of the synopsis,
+# and the whole billboard clear of the first shelf below it. The floating top bar
+# is then read against every piece of text on every page, because a bar that
+# floats is a bar that can land on a title.
+function Hero-Read {
+  $js = @'
+(() => {
+  const box = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+  const hero = document.querySelector('#view-home .hero') || document.querySelector('#hero');
+  if (!hero) return { there: false };
+  const body = hero.querySelector('.hero-body');
+  const rail = hero.querySelector('.rail');
+  const syn = hero.querySelector('.hero-body p') || hero.querySelector('.synopsis') || hero.querySelector('[class*=syn]');
+  const shelf = document.querySelector('#h-shelves');
+  return { there: true, hero: box(hero), body: body ? box(body) : null, rail: rail ? box(rail) : null,
+           syn: syn ? box(syn) : null, shelf: shelf ? box(shelf) : null, iw: innerWidth, ih: innerHeight,
+           railText: rail ? String(rail.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120) : '' };
+})()
+'@
+  return (Act-Send @{ t = 'eval'; code = $js })
+}
+
+function Hero-AtSize([int]$w, [int]$hgt) {
+  $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    if (-not (Force-Home)) { $r.detail = ('at {0}x{1}: the home screen could not be brought on screen, so the billboard was not read' -f $w, $hgt); return $r }
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
+    [void](Act-Send @{ t = 'size'; w = $w; h = $hgt })
+    Start-Sleep -Milliseconds 2500
+    $ev = Hero-Read
+    if (-not ($ev -and $ev.ok -and $ev.value)) { $r.detail = ('at {0}x{1}: the page gave no answer when the billboard was read' -f $w, $hgt); return $r }
+    $v = $ev.value
+    if (-not $v.there) { $r.detail = ('at {0}x{1}: there is no billboard on the home screen, so nothing was measured' -f $w, $hgt); return $r }
+    if (-not $v.rail) { $r.detail = ('at {0}x{1}: the billboard carries no facts rail for this title, so its placement was not measured' -f $w, $hgt); return $r }
+    $r.measured = $true
+    $hb = $v.hero; $rb = $v.rail; $bb = $v.body; $sb = $v.syn; $shb = $v.shelf
+    $bad = @()
+    $inHero = (([int]$rb[0] -ge [int]$hb[0] - 1) -and (([int]$rb[0] + [int]$rb[2]) -le ([int]$hb[0] + [int]$hb[2] + 1)) -and ([int]$rb[1] -ge [int]$hb[1] - 1) -and (([int]$rb[1] + [int]$rb[3]) -le ([int]$hb[1] + [int]$hb[3] + 1)))
+    if (-not $inHero) { $bad += ('the facts rail {0},{1} {2}x{3} is not inside the billboard {4},{5} {6}x{7}' -f $rb[0], $rb[1], $rb[2], $rb[3], $hb[0], $hb[1], $hb[2], $hb[3]) }
+    $copyAbove = $true
+    if ($bb) { $copyAbove = (([int]$bb[1] + [int]$bb[3]) -le ([int]$rb[1] + 2)) }
+    if (-not $copyAbove) { $bad += ('the copy block ends at {0} and the facts rail starts at {1}, so the rail is not under the copy' -f $(if ($bb) { [int]$bb[1] + [int]$bb[3] } else { 'n/a' }), $rb[1]) }
+    if ($sb) {
+      $ix = [math]::Min([int]$rb[0] + [int]$rb[2], [int]$sb[0] + [int]$sb[2]) - [math]::Max([int]$rb[0], [int]$sb[0])
+      $iy = [math]::Min([int]$rb[1] + [int]$rb[3], [int]$sb[1] + [int]$sb[3]) - [math]::Max([int]$rb[1], [int]$sb[1])
+      if ($ix -gt 2 -and $iy -gt 2) { $bad += ('the facts rail overlaps the synopsis by {0}x{1} px' -f $ix, $iy) }
+    }
+    if ($shb) {
+      $oy = [math]::Min([int]$hb[1] + [int]$hb[3], [int]$shb[1] + [int]$shb[3]) - [math]::Max([int]$hb[1], [int]$shb[1])
+      $ox = [math]::Min([int]$hb[0] + [int]$hb[2], [int]$shb[0] + [int]$shb[2]) - [math]::Max([int]$hb[0], [int]$shb[0])
+      if ($oy -gt 2 -and $ox -gt 2) { $bad += ('the billboard overlaps the first shelf below it by {0}x{1} px' -f $ox, $oy) }
+    }
+    $geom = ('billboard {0},{1} {2}x{3}; copy {4}; facts rail {5},{6} {7}x{8} reading "{9}"; synopsis {10}; first shelf {11}' -f $hb[0], $hb[1], $hb[2], $hb[3], $(if ($bb) { ('ends at y={0}' -f ([int]$bb[1] + [int]$bb[3])) } else { 'absent' }), $rb[0], $rb[1], $rb[2], $rb[3], [string]$v.railText, $(if ($sb) { ('{0},{1} {2}x{3}' -f $sb[0], $sb[1], $sb[2], $sb[3]) } else { 'absent' }), $(if ($shb) { ('starts at y={0}' -f $shb[1]) } else { 'absent' })
+    Say ('billboard at {0}x{1}: {2}' -f $w, $hgt, $geom)
+    if ($bad.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('at {0}x{1}: {2} || {3}' -f $w, $hgt, ($bad -join ' || '), $geom) }
+    else { $r.verdict = 'PASS'; $r.detail = ('at {0}x{1}: the rail sits inside the billboard under the copy, clear of the synopsis and the shelf; {2}' -f $w, $hgt, $geom) }
+    Shot ('hero_' + $w + 'x' + $hgt)
+  } catch { $r.detail = ('at {0}x{1}: the billboard read threw: {2}' -f $w, $hgt, $_.Exception.Message) }
+  return $r
+}
+
+function Hero-All {
+  $rows = @()
+  foreach ($s in @(@(1000, 600), @(1024, 640), @(1280, 720), @(1366, 768), @(1920, 1080))) { $rows += (Hero-AtSize ([int]$s[0]) ([int]$s[1])) }
+  $verdict = 'NOT MEASURED'
+  if (@($rows | Where-Object { $_.verdict -eq 'FAIL' }).Count -gt 0) { $verdict = 'FAIL' }
+  elseif (@($rows | Where-Object { $_.verdict -eq 'PASS' }).Count -eq $rows.Count) { $verdict = 'PASS' }
+  $passes = @($rows | Where-Object { $_.verdict -eq 'PASS' }).Count
+  return @{ verdict = $verdict; detail = (('{0} of {1} sizes passed; ' -f $passes, $rows.Count) + ((@($rows | ForEach-Object { $_.detail })) -join ' || ')) }
+}
+
+function Bar-Read {
+  $js = @'
+(() => {
+  const bar = document.querySelector('.topbar');
+  if (!bar) return { there: false };
+  const b = bar.getBoundingClientRect();
+  const out = [];
+  for (const e of document.querySelectorAll('body *')) {
+    if (e === bar || bar.contains(e)) continue;
+    const cs = getComputedStyle(e);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.position === 'fixed') continue;
+    if (Number(cs.opacity) < 0.01) continue;
+    const txt = Array.from(e.childNodes).filter(n => n.nodeType === 3).map(n => String(n.textContent || '').trim()).join(' ').trim();
+    if (!txt) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    const ix = Math.min(r.right, b.right) - Math.max(r.left, b.left);
+    const iy = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top);
+    if (ix > 2 && iy > 2 && out.length < 8) {
+      let s = String(e.tagName).toLowerCase(); if (e.id) s += '#' + e.id; const cl = String(e.className || '').split(/\s+/).filter(Boolean).slice(0, 2); if (cl.length) s += '.' + cl.join('.');
+      out.push(s + ' "' + txt.slice(0, 30) + '" overlaps the bar by ' + Math.round(ix) + 'x' + Math.round(iy) + ' px');
+    }
+  }
+  return { there: true, bar: [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)], out: out, iw: innerWidth, ih: innerHeight };
+})()
+'@
+  return (Act-Send @{ t = 'eval'; code = $js })
+}
+
+function Bar-AtState([string]$state, [int]$w, [int]$hgt) {
+  $r = @{ verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    if (-not (WinCtl-Goto $state)) { $r.detail = ('{0} at {1}x{2}: the app could not be brought to that state' -f $state, $w, $hgt); return $r }
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
+    [void](Act-Send @{ t = 'size'; w = $w; h = $hgt })
+    Start-Sleep -Milliseconds 1600
+    $ev = Bar-Read
+    if (-not ($ev -and $ev.ok -and $ev.value)) { $r.detail = ('{0} at {1}x{2}: the page gave no answer when the bar was read' -f $state, $w, $hgt); return $r }
+    $v = $ev.value
+    if (-not $v.there) { $r.detail = ('{0} at {1}x{2}: there is no top bar on this page' -f $state, $w, $hgt); return $r }
+    $geom = ('bar {0},{1} {2}x{3} in a {4}x{5} page' -f $v.bar[0], $v.bar[1], $v.bar[2], $v.bar[3], $v.iw, $v.ih)
+    if (@($v.out).Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: {3} || {4}' -f $state, $w, $hgt, ((@($v.out)) -join '; '), $geom) }
+    else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2}: no text under the bar; {3}' -f $state, $w, $hgt, $geom) }
+  } catch { $r.detail = ('{0} at {1}x{2}: the bar read threw: {3}' -f $state, $w, $hgt, $_.Exception.Message) }
+  return $r
+}
+
+function Bar-All {
+  $rows = @()
+  foreach ($st in @('home', 'movies', 'series', 'live', 'favs', 'settings', 'sheet', 'player')) {
+    foreach ($s in @(@(1000, 600), @(1280, 720), @(1920, 1080))) { $rows += (Bar-AtState $st ([int]$s[0]) ([int]$s[1])) }
+  }
+  $verdict = 'NOT MEASURED'
+  if (@($rows | Where-Object { $_.verdict -eq 'FAIL' }).Count -gt 0) { $verdict = 'FAIL' }
+  elseif (@($rows | Where-Object { $_.verdict -eq 'PASS' }).Count -eq $rows.Count) { $verdict = 'PASS' }
+  $passes = @($rows | Where-Object { $_.verdict -eq 'PASS' }).Count
+  $fails = @($rows | Where-Object { $_.verdict -eq 'FAIL' })
+  $detail = ('{0} of {1} page-and-size readings passed; ' -f $passes, $rows.Count)
+  if ($fails.Count -gt 0) { $detail = $detail + (($fails | ForEach-Object { $_.detail }) -join ' || ') + ' || ' }
+  $detail = $detail + (($rows | Where-Object { $_.verdict -eq 'PASS' } | Select-Object -First 3 | ForEach-Object { $_.detail }) -join ' || ')
+  return @{ verdict = $verdict; detail = $detail }
+}
+
   # ---- the cache across a launch: is a resolved title resolved again? --------
   $cac = Cache-Across-Launch
   Gate-Line '13 a resolved title is not read again on the next launch' $cac.verdict $cac.detail
@@ -3862,6 +3999,10 @@ function Pitch-All {
   Gate-Line '23 every control stays inside the Live TV viewer, the player bar and the sheet action row' $ct.verdict $ct.detail
   $pt = Pitch-All
   Gate-Line '24 the Live TV list sits on its own row pitch, flush, at five sizes' $pt.verdict $pt.detail
+  $hr = Hero-All
+  Gate-Line '25 the facts rail sits inside the billboard, under the copy, clear of the synopsis and the shelf' $hr.verdict $hr.detail
+  $bp = Bar-All
+  Gate-Line '26 the floating top bar covers no text on any page' $bp.verdict $bp.detail
   $yt = Yt-Selftest
   Gate-Line '14 a YouTube trailer plays inside the installed app' $yt.verdict $yt.detail
   [void](Set-PinnedSize 'after the size gates')
