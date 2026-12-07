@@ -58,6 +58,7 @@ check('views.js appends the rail after the copy', /body\.after\(rail\)/.test(vie
 check('the rail never ships an empty label',
   /if \(director\) facts\.push/.test(views) && /if \(durTxt\) facts\.push/.test(views) && !/facts\.push\([^)]*\|\| *'[^']/.test(views));
 check('the director comes from the detail payload', /info && info\.director/.test(views));
+check('the rail draws from the row before the detail call answers', /\(info && info\.duration\) \|\| item\.duration/.test(views));
 
 for (const c of checks) {
   if (!c.pass) console.log('FAIL  ' + c.name + (c.detail !== undefined ? '  [' + c.detail + ']' : ''));

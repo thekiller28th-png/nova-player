@@ -391,7 +391,10 @@
     if (!art) { art = document.createElement('div'); art.className = 'hero-art'; v.querySelector('.hero').prepend(art); }
     const backdrop = (info && (info.backdrop || info.art)) || item.backdrop || item.art || '';
     const plot = (info && info.plot) || item.plot || '';
-    const duration = (info && info.duration) || '';
+    /* The row carries a runtime and the detail call usually repeats it; taking
+       the row's as well means the facts rail has something true to draw on the
+       first paint, before the per-title call answers. */
+    const duration = (info && info.duration) || item.duration || '';
     const genres = (info && info.genre) || item.genre || '';
     const hasBackdrop = !!(item.backdrop || (info && info.backdrop));
     /* The arch's matte is a real element: the approved hero clips the still

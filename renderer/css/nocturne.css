@@ -109,3 +109,24 @@ body.nocturne .player .pl-controls{
 .hero .hero-art::after{content:none}
 .hero .hero-art img{filter:none}
 .hero .hero-body{width:auto;order:0;height:auto;padding:0}
+
+/* The floating bar carries a backdrop-filter, and a filter makes a stacking
+   context: the window controls' own z-index is trapped inside it, so the detail
+   sheet (z-index 40) and the player (z-index 60) painted over them. The bar
+   itself has to sit above both, just under the controls' own value. */
+body.nocturne .topbar{position:relative;z-index:2147482000}
+
+/* The player's transport row is sized by its content, in every context the
+   player appears in: the compact layouts squeeze the row to 26px, which put
+   38px controls past its bottom edge and left the row scrolling itself. */
+.pl-bottom{
+  height:auto !important;
+  min-height:calc(34px + 56px);
+  max-height:none;
+  overflow:visible;
+}
+.pl-controls{
+  height:auto !important;
+  min-height:44px;
+  overflow:visible;
+}

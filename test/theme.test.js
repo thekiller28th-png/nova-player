@@ -78,6 +78,15 @@ check('the viewer bottom block carries the scrim',
 check('the player transport row carries its own bed',
   /body\.nocturne \.player \.pl-bottom\{[\s\S]{0,200}padding-top:34px[\s\S]{0,200}linear-gradient\(to top,rgba\(20,22,26,\.95\)/.test(noct));
 
+/* the floating bar has to sit above the sheet (40) and the player (60): its
+   backdrop-filter makes a stacking context, so the window controls' own
+   z-index only counts if the bar itself is positioned and layered */
+check('the floating bar is positioned and above the sheet and the player',
+  /body\.nocturne \.topbar\{position:relative;z-index:2147482000\}/.test(noct));
+check('the transport row cannot be squeezed below its controls',
+  /\.pl-bottom\{[\s\S]{0,200}min-height:calc\(34px \+ 56px\)/.test(noct) &&
+  /\.pl-controls\{[\s\S]{0,120}min-height:44px/.test(noct));
+
 /* fonts: nothing new is fetched */
 check('no new font family is introduced', !/font-family:[^;{}]*Space Grotesk/i.test(all));
 check('no webfont is imported by the theme', !/@import\s+url/.test(noct));
