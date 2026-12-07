@@ -253,7 +253,7 @@ jobs:
             "ffprobe $m (format, duration, size, streams):" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
             (& ffprobe -v error -show_entries 'format=format_name,duration,size:stream=codec_type,codec_name,profile,level,pix_fmt,width,height' -of 'default=noprint_wrappers=1' $f 2>&1) | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
             $atoms = @(& ffprobe -v trace -i $f 2>&1 | Select-String -Pattern "type:'(ftyp|moov|mdat)'" | Select-Object -First 4 | ForEach-Object { ($_.Line -replace '^.*type:', '').Trim() })
-            "atom order $m: $($atoms -join ' then ')" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+            "atom order ${m}: $($atoms -join ' then ')" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
           }
           # A live stream for the Live TV player: an HLS playlist with its own
           # segments, and one raw transport stream for the addresses that ask
