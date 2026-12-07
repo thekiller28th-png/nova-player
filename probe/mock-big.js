@@ -81,6 +81,27 @@ function serveFile(req, res, file, type) {
 }
 
 let plotMode = 'default';
+/* Which catalogue the provider serves. 'charts' is the case the featured-title
+   gate needs: two titles that really are on the top-rated charts, with noise
+   around them and nothing else that could be mistaken for a chart title.
+   'noise' is the other case: nothing in the library is on the charts at all. */
+let catalogueMode = 'default';
+const CHART = [{ name: 'The Godfather', year: '1972' }, { name: 'The Dark Knight', year: '2008' }];
+const CHART_VOD = CHART.map((c, i) => ({
+  num: i + 1, name: c.name, stream_type: 'movie', stream_id: 1000 + i, stream_icon: art(i),
+  rating: '9.0', rating_5based: 5, added: String(now() - 86400), category_id: '20',
+  container_extension: 'mp4', custom_sid: '', direct_source: '', releasedate: c.year + '-01-01'
+})).concat(Array.from({ length: 20 }, (_, i) => ({
+  num: i + 3, name: 'Library Film ' + String(i + 1).padStart(3, '0'), stream_type: 'movie', stream_id: 2000 + i,
+  stream_icon: art(i + 2), rating: String((6 + (i % 9) / 10).toFixed(1)), rating_5based: 3,
+  added: String(now() - 86400), category_id: '20', container_extension: 'mp4', custom_sid: '', direct_source: '',
+  releasedate: '2015-01-01'
+})));
+function VODROWS() {
+  if (catalogueMode === 'charts') return CHART_VOD;
+  if (catalogueMode === 'noise') return CHART_VOD.slice(CHART.length);
+  return VOD;
+}
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1:' + PORT);
   const p = u.pathname, q = u.searchParams;
@@ -131,6 +152,12 @@ const server = http.createServer((req, res) => {
   /* A panel that carries no synopsis for a title is what his provider does, and
      the billboard draws differently for it. The probe sets the shape it wants
      next: absent, empty, or whitespace that looks present and is not. */
+  if (p === '/__probe/catalogue') {
+    const m = String(q.get('mode') || 'default');
+    catalogueMode = (m === 'charts' || m === 'noise') ? m : 'default';
+    res.writeHead(200, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
+    return res.end('catalogue=' + catalogueMode + ' rows=' + VODROWS().length);
+  }
   if (p === '/__probe/plot') {
     const m = String(q.get('mode') || 'default');
     plotMode = (m === 'absent' || m === 'empty' || m === 'whitespace') ? m : 'default';
@@ -151,11 +178,11 @@ const server = http.createServer((req, res) => {
       case 'get_live_categories': return json(res, LIVE_CATS);
       case 'get_live_streams': return json(res, cat ? LIVE.filter((s) => s.category_id === cat) : LIVE);
       case 'get_vod_categories': return json(res, VOD_CATS);
-      case 'get_vod_streams': return json(res, cat ? VOD.filter((s) => s.category_id === cat) : VOD);
+      case 'get_vod_streams': return json(res, cat ? VODROWS().filter((s) => s.category_id === cat) : VODROWS());
       case 'get_series_categories': return json(res, SERIES_CATS);
       case 'get_series': return json(res, cat ? SERIES.filter((s) => s.category_id === cat) : SERIES);
       case 'get_vod_info': {
-        const m = VOD.find((x) => String(x.stream_id) === String(q.get('vod_id'))) || VOD[0];
+        const m = VODROWS().find((x) => String(x.stream_id) === String(q.get('vod_id'))) || VODROWS()[0];
         const realIdx = REAL.indexOf(m.name);
         return json(res, {
           info: { movie_image: m.stream_icon, backdrop_path: [m.stream_icon],
@@ -165,7 +192,7 @@ const server = http.createServer((req, res) => {
                are for. Filler titles keep a synthetic cast. */
             cast: realIdx >= 0 ? '' : 'M. Okafor, L. Brandt, S. Reyes',
             director: realIdx >= 0 ? '' : 'Ana Vidal', genre: 'Drama',
-            releasedate: realIdx >= 0 ? (REAL_YEAR[realIdx] + '-06-01') : '2024-05-01',
+            releasedate: (m.releasedate || (realIdx >= 0 ? (REAL_YEAR[realIdx] + '-06-01') : '2024-05-01')),
             duration: '01:30:00', rating: m.rating,
             tmdb_id: '', subtitles: [{ language: 'English', url: '/subs/en.srt' }] },
           movie_data: { stream_id: m.stream_id, name: m.name, added: m.added, category_id: m.category_id,
