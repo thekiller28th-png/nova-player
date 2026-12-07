@@ -90,6 +90,20 @@ const server = http.createServer((req, res) => {
      about playback. */
   if (p !== '/player_api.php' && !p.startsWith('/art/')) {
     const t0 = Date.now();
+    /* The headers are gone from the response object by the time 'finish' fires,
+       so what was written is captured as it is written. A log line that says
+       type=- on every request is a line no content type can be checked in. */
+    const wh = res.writeHead.bind(res);
+    res.writeHead = function (code, a, b) {
+      try {
+        const h = (a && typeof a === 'object') ? a : (b && typeof b === 'object' ? b : {});
+        const ct = h['Content-Type'] || h['content-type'];
+        const cl = h['Content-Length'] || h['content-length'];
+        if (ct) res.__type = String(ct);
+        if (cl) res.__len = String(cl);
+      } catch (e) {}
+      return wh(code, a, b);
+    };
     res.on('finish', () => {
       try {
         /* What was actually sent, not only that something was: a 404 body
@@ -108,7 +122,7 @@ const server = http.createServer((req, res) => {
           }
         } catch (e) { head = ' first=unreadable'; }
         console.log('media ' + req.method + ' ' + p + (req.headers.range ? ' range=' + req.headers.range : ' no-range')
-          + ' -> ' + res.statusCode + ' type=' + (res.getHeader('Content-Type') || '-') + ' ' + (res.getHeader('Content-Length') || '-') + ' bytes in ' + (Date.now() - t0) + ' ms' + head);
+          + ' -> ' + res.statusCode + ' type=' + (res.__type || res.getHeader('Content-Type') || '-') + ' ' + (res.__len || res.getHeader('Content-Length') || '-') + ' bytes in ' + (Date.now() - t0) + ' ms' + head);
       } catch (e) {}
     });
   }
@@ -154,7 +168,7 @@ const server = http.createServer((req, res) => {
            converter has something to remux: a panel that never offers a
            container other than mp4 cannot exercise the fallback at all. */
         const episodes = { '1': [1, 2, 3].map((n) => ({ id: s.series_id + '1' + n, episode_num: n, title: 'Episode ' + n,
-          container_extension: (String(s.series_id) === '5000' && n === 3) ? 'mkv' : 'mp4', custom_sid: '', added: String(now() - 86400), season: 1,
+          container_extension: (String(s.series_id) === '5000' && n === 3) ? 'mkv' : ((String(s.series_id) === '5000' && n === 2) ? 'avi' : 'mp4'), custom_sid: '', added: String(now() - 86400), season: 1,
           info: { plot: 'Episode ' + n, duration: '00:48:00', rating: 7.5, movie_image: '' }, direct_source: '' })) };
         return json(res, { seasons: [{ season_number: 1, name: 'Season 1' }], info: s, episodes });
       }
@@ -170,6 +184,10 @@ const server = http.createServer((req, res) => {
   if (p.endsWith('.mp4')) return serveFile(req, res, path.join(MEDIA, 'movie.mp4'), 'video/mp4');
   /* the one mkv the workflow generates, served under whatever id asks for it */
   if (p.endsWith('.mkv')) return serveFile(req, res, path.join(MEDIA, '32013.mkv'), 'video/x-matroska');
+  /* A container Chromium refuses outright, for the converter's own gate: the
+     bytes inside are H.264 and AAC, so -c copy is all the app's ffmpeg has to
+     do, and a picture can only arrive through it. */
+  if (p.endsWith('.avi')) return serveFile(req, res, path.join(MEDIA, 'converter.avi'), 'video/x-msvideo');
   if (p === '/subs/en.srt') return serveFile(req, res, path.join(MEDIA, 'en.srt'), 'text/plain');
   /* Live TV. The player asks for a playlist or for a raw transport stream, and
      until this existed every one of those addresses answered 404 "not found",

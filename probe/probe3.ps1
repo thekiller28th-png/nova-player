@@ -3680,7 +3680,7 @@ function Contain-Read([string]$sel) {
   const cb = c.getBoundingClientRect();
   const out = { there: true, sel: SEL, iw: innerWidth, ih: innerHeight,
     box: [Math.round(cb.left), Math.round(cb.top), Math.round(cb.width), Math.round(cb.height)],
-    sh: c.scrollHeight, ch: c.clientHeight, out: [], n: 0, tall: 0, hang: 0, frameOverflow: getComputedStyle(c).overflow + '/' + getComputedStyle(c).overflowX + '/' + getComputedStyle(c).overflowY };
+    sh: c.scrollHeight, ch: c.clientHeight, out: [], n: 0, tall: 0, hang: 0, overBy: 0, overEl: '', overBox: null, frameOverflow: getComputedStyle(c).overflow + '/' + getComputedStyle(c).overflowX + '/' + getComputedStyle(c).overflowY };
   /* Is the part that sits outside the frame actually painted? An ancestor that
      clips it - the frame's own overflow:hidden, say - means those pixels never
      reach the screen, and that is a different fact from a control hanging out
@@ -3696,6 +3696,10 @@ function Contain-Read([string]$sel) {
     }
     return '';
   };
+  /* Where the content box ends: below the border, so clientTop is added. When
+     the frame's scrollHeight is taller than its clientHeight, this is what says
+     which element is the reason instead of leaving it as "3 px of scroll". */
+  const contentBottom = cb.top + c.clientTop + c.clientHeight;
   for (const e of c.querySelectorAll('*')) {
     const cs = getComputedStyle(e);
     if (cs.display === 'none' || cs.visibility === 'hidden' || cs.position === 'fixed') continue;
@@ -3703,6 +3707,8 @@ function Contain-Read([string]$sel) {
     const r = e.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) continue;
     out.n++;
+    const overBy = Math.round(r.bottom - contentBottom);
+    if (overBy > 1 && overBy > out.overBy) { out.overBy = overBy; out.overEl = nm(e); out.overBox = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; }
     if (r.height > out.tall) out.tall = Math.round(r.height);
     const hang = Math.round(r.bottom - cb.bottom);
     if (hang > out.hang) out.hang = hang;
@@ -3741,7 +3747,11 @@ function Contain-AtSize([string]$sel, [string]$state, [int]$w, [int]$hgt, [strin
       if ($o.painted) { $painted += $txt; $bad += ($txt + ' and nothing clips it') }
       else { $clipped += ($txt + ' - clipped by ' + [string]$o.clip + ', so it paints nothing outside the frame') }
     }
-    if ([int]$v.sh -gt ([int]$v.ch + 1)) { $bad += ('the frame''s content is {0} px tall in a {1} px box, so it scrolls' -f $v.sh, $v.ch) }
+    if ([int]$v.sh -gt ([int]$v.ch + 1)) {
+      $whoTxt = $(if ($v.overEl) { ('; the element that reaches past it is {0} at {1},{2} {3}x{4}, {5} px past the content box' -f $v.overEl, $v.overBox[0], $v.overBox[1], $v.overBox[2], $v.overBox[3], $v.overBy) } else { '; no single element was found past the content box, so the extra height is padding, a margin or a gap' })
+      $clipTxt = $(if ([string]$v.frameOverflow -match '^(hidden|clip)') { 'the frame clips it, so nothing paints outside' } else { 'the frame does not clip it, so it paints outside its own box' })
+      $bad += ('the frame''s content is {0} px tall in a {1} px box, {2} px of it past the box, and {3}{4}' -f $v.sh, $v.ch, ([int]$v.sh - [int]$v.ch), $clipTxt, $whoTxt)
+    }
     $geom = ('frame {0},{1} {2}x{3} in a {4}x{5} page (overflow {6}); {7} control(s) inside it, tallest {8} px, furthest {9} px past the frame''s bottom; scrollHeight {10} vs clientHeight {11}' -f $v.box[0], $v.box[1], $v.box[2], $v.box[3], $v.iw, $v.ih, [string]$v.frameOverflow, $v.n, $v.tall, $v.hang, $v.sh, $v.ch)
     if ($clipped.Count -gt 0) { $geom = $geom + '; ' + $clipped.Count + ' element(s) outside the frame are clipped and paint nothing: ' + ($clipped -join '; ') }
     Say ('containment {0} at {1}x{2}: {3}' -f $label, $w, $hgt, $geom)
@@ -3857,6 +3867,7 @@ function Ff-Bundled([string]$path) {
 function Mkv-Gates {
   $remux = @{ verdict = 'NOT MEASURED'; detail = '' }
   $orph = @{ verdict = 'NOT MEASURED'; detail = '' }
+  $conv = @{ verdict = 'NOT MEASURED'; detail = 'the converter fixture was never reached' }
   $exePath = ''
   try { $exePath = [string]$exe } catch { $exePath = '' }
   if (-not $exePath) { try { $exePath = [string](Find-Exe) } catch { $exePath = '' } }
@@ -3869,7 +3880,7 @@ function Mkv-Gates {
     $msg = ('the installed app carries no converter at {0}, so the mkv fallback cannot be exercised and any playback would be something else' -f $ffPath)
     $remux.detail = $msg
     $orph.detail = $msg
-    return @{ remux = $remux; orphan = $orph }
+    return @{ remux = $remux; orphan = $orph; conv = $conv }
   }
   $before = @(Ff-Bundled $ffPath).Count
   Say ('converter: {0} instance(s) of the app''s own ffmpeg before the mkv is played' -f $before)
@@ -3877,7 +3888,7 @@ function Mkv-Gates {
   # not service, but a missing file would explain everything that follows, so it
   # is stated before anything is played.
   $mediaTxt = @()
-  foreach ($m in @('movie.mp4', '32013.mkv', 'live.ts')) {
+  foreach ($m in @('movie.mp4', '32013.mkv', 'converter.avi', 'live.ts')) {
     $f = Join-Path (Join-Path $ProbeRoot 'mock\media') $m
     $there = $false
     try { $there = (Test-Path $f) } catch { $there = $false }
@@ -3898,11 +3909,11 @@ function Mkv-Gates {
     Say ('media on the runner: {0}' -f $mediaTxt[$mediaTxt.Count - 1])
   }
   try {
-    if (-not (Force-Home)) { $remux.detail = 'the home screen could not be brought on screen after three attempts, so the mkv was never played'; $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
+    if (-not (Force-Home)) { $remux.detail = 'the home screen could not be brought on screen after three attempts, so the mkv was never played'; $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph; conv = $conv } }
     [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1280, 720, 0x0004 -bor 0x0010)
     [void](Act-Send @{ t = 'size'; w = 1280; h = 720 })
     Start-Sleep -Milliseconds 1500
-    if (-not (Open-Series 'Breaking Bad')) { $remux.detail = 'no series sheet could be opened from the catalogue, so no episode was reached'; $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
+    if (-not (Open-Series 'Breaking Bad')) { $remux.detail = 'no series sheet could be opened from the catalogue, so no episode was reached'; $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph; conv = $conv } }
     Start-Sleep -Milliseconds 1200
     # The episode list is asked for by season after the sheet paints, so it is
     # waited for rather than read once.
@@ -3948,7 +3959,7 @@ function Mkv-Gates {
       } else { $ctlTxt = 'control, a bare video element with the same address: the element did not answer when it was read' }
       Say ('mkv control: ' + $ctlTxt)
     } catch { $ctlTxt = ('control, a bare video element: the control threw: ' + $_.Exception.Message) }
-    if (-not $ep) { $remux.detail = ('the Matlock series sheet drew {0} episode(s) over 20 s and none could be pressed, so no mkv was played' -f $epSeen); $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
+    if (-not $ep) { $remux.detail = ('the Matlock series sheet drew {0} episode(s) over 20 s and none could be pressed, so no mkv was played' -f $epSeen); $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph; conv = $conv } }
     Invoke-Click($ep.X, $ep.Y)
     $up = Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
     Start-Sleep -Milliseconds 9000
@@ -3965,7 +3976,7 @@ function Mkv-Gates {
   const d = P && P.diag ? P.diag : null;
   return { none: false, src: String(v.currentSrc || v.src || ''), t: Math.round(v.currentTime * 100) / 100, w: v.videoWidth || 0, h: v.videoHeight || 0, paused: v.paused, rs: v.readyState, err: v.error ? v.error.code : 0,
     errMsg: v.error ? String(v.error.message || '') : '', net: v.networkState,
-    diag: d ? { status: d.status, type: String(d.type || ''), bytes: d.bytes, engine: String(d.engine || ''), code: String(d.code || ''), detail: String(d.detail || '').slice(0, 240), note: String(d.note || '') } : null };
+    diag: d ? { status: d.status, type: String(d.type || ''), bytes: d.bytes, engine: String(d.engine || ''), code: String(d.code || ''), detail: String(d.detail || '').slice(0, 240), note: String(d.note || ''), remux: String(d.remux || ''), bin: String(d.bin || ''), ext: String(d.ext || '') } : null };
 })()
 '@
     $a = (Act-Send @{ t = 'eval'; code = $js }).value
@@ -3987,11 +3998,16 @@ function Mkv-Gates {
         $geom = $geom + (' || the app''s own record of the attempt: status {0}, type "{1}", bytes {2}, engine "{3}", code "{4}"{5}' -f $b.diag.status, $b.diag.type, $b.diag.bytes, $b.diag.engine, $b.diag.code, $(if ($b.diag.detail) { ', detail "' + $b.diag.detail + '"' } else { '' }))
       }
       if ($b.errMsg) { $geom = $geom + (' || the video element''s own message: "' + [string]$b.errMsg + '"') }
-      if (-not $viaRemux) { $remux.verdict = 'FAIL'; $remux.detail = ('the mkv played without going through the app''s loopback converter, so the fallback this build is for was not what played || ' + $geom) }
-      elseif (-not $painted) { $remux.verdict = 'FAIL'; $remux.detail = ('the converter served the stream and no picture was decoded || ' + $geom) }
-      elseif (-not $adv) { $remux.verdict = 'FAIL'; $remux.detail = ('the converter served the stream and the clock did not advance || ' + $geom) }
-      elseif ($during -lt 1) { $remux.verdict = 'FAIL'; $remux.detail = ('the stream played from the loopback address while no instance of the app''s own ffmpeg was running, which cannot be the app''s converter || ' + $geom) }
-      else { $remux.verdict = 'PASS'; $remux.detail = ('the mkv was remuxed by the app''s own converter and played with real frames || ' + $geom) }
+      # The criterion is what the viewer sees: a picture, a clock that advances,
+      # no error. Whether the app needed its converter to get there is a
+      # separate claim, measured on its own fixture by gate 29, because a
+      # Matroska file with H.264 and AAC in it is demuxed by Chromium itself and
+      # can never prove anything about the converter either way.
+      $routeTxt = $(if ($viaRemux) { 'it came back through the app''s loopback converter' } else { 'it played straight from the provider''s address, so this file needed no conversion' })
+      if (-not $painted) { $remux.verdict = 'FAIL'; $remux.detail = ('the episode did not produce a picture || ' + $geom) }
+      elseif (-not $adv) { $remux.verdict = 'FAIL'; $remux.detail = ('the episode showed a picture and the clock did not advance || ' + $geom) }
+      elseif ([int]$b.err -ne 0) { $remux.verdict = 'FAIL'; $remux.detail = ('the episode carried a player error and only a stale frame || ' + $geom) }
+      else { $remux.verdict = 'PASS'; $remux.detail = ('the mkv episode played with real frames and an advancing clock; ' + $routeTxt + ' || ' + $geom) }
     }
     # ---- if the mkv did not play, the same player on the mp4 episode --------
     # The converter question and the playback question are separate. If the mkv
@@ -4035,6 +4051,63 @@ function Mkv-Gates {
     if ($ctlTxt) { $remux.detail = ((@($remux.detail) -join ' ') + ' || ' + $ctlTxt) }
     if ($cspTxt) { $remux.detail = ((@($remux.detail) -join ' ') + ' || ' + $cspTxt) }
 
+    # ---- the converter on its own fixture ---------------------------------
+    # Gate 21 asks what the viewer sees. The converter is a separate claim and
+    # needs a file that cannot be played any other way: episode 2 is served as
+    # .avi, a container no Chromium will demux, so the only route to a picture
+    # is the app's own ffmpeg remuxing it to fragmented mp4 on the loopback.
+    # Nothing here is inferred from the mkv above; the address, the process and
+    # the frames are all read again for this press.
+    try {
+      Key-Press 27
+      Start-Sleep -Milliseconds 1500
+      $stC = Get-State
+      if ($stC.playerOpen) { Key-Press 27; Start-Sleep -Milliseconds 1200 }
+      $rowsC = Act-Send @{ t = 'eval'; code = 'document.querySelectorAll(''[data-play="episode"]'').length' }
+      if (-not ($rowsC -and $rowsC.ok -and [int]$rowsC.value -gt 0)) {
+        [void](Open-Series 'Breaking Bad')
+        Start-Sleep -Milliseconds 2500
+      }
+      $ep2 = $null
+      for ($k = 0; $k -lt 12; $k++) {
+        $ep2 = Sel-Press-Point '[data-play="episode"][data-ep="2"]'
+        if ($ep2) { break }
+        Start-Sleep -Milliseconds 1000
+      }
+      if (-not $ep2) {
+        $conv.detail = 'the series sheet offered no second episode to press, so the .avi fixture was never played'
+      } else {
+        Say ('converter fixture: pressing episode 2, which the mock serves as .avi')
+        Invoke-Click($ep2.X, $ep2.Y)
+        [void](Wait-Until { param($s) $s.playerOpen } 40 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+        Start-Sleep -Milliseconds 12000
+        $cDuring = @(Ff-Bundled $ffPath).Count
+        $ca = (Act-Send @{ t = 'eval'; code = $js }).value
+        Start-Sleep -Milliseconds 6000
+        $cb = (Act-Send @{ t = 'eval'; code = $js }).value
+        $cDiag = (Act-Send @{ t = 'eval'; code = "(() => { const d = document.querySelector('#detail [data-diag], .pl-diag, #pl-diag'); return d ? String(d.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 400) : ''; })()" }).value
+        Say ('converter fixture: the app''s own ffmpeg instance(s) during: {0}' -f $cDuring)
+        Say ('converter fixture: first read {0}' -f ($ca | ConvertTo-Json -Compress -Depth 4))
+        Say ('converter fixture: six seconds later {0}' -f ($cb | ConvertTo-Json -Compress -Depth 4))
+        if ($cDiag) { Say ('converter fixture: the player''s own diagnosis reads "' + [string]$cDiag + '"') }
+        if (-not $ca -or $ca.none -or -not $cb -or $cb.none) {
+          $conv.detail = 'the player came up but the page carried no video element, so the converter fixture could not be read'
+        } else {
+          $cVia = ([string]$cb.src -match '/remux/')
+          $cAdv = ([double]$cb.t -gt [double]$ca.t)
+          $cPaint = ([int]$cb.w -gt 0 -and [int]$cb.h -gt 0)
+          $cGeom = ('fixture .avi; video source "{0}"; currentTime {1} -> {2} (advancing {3}); picture {4}x{5}; paused {6}; readyState {7}; player error {8}; the app''s own ffmpeg running during it: {9}' -f $cb.src, $ca.t, $cb.t, $cAdv, $cb.w, $cb.h, $cb.paused, $cb.rs, $cb.err, $cDuring)
+          if ($cb.diag) { $cGeom = $cGeom + (' || the app''s own record: status {0}, type "{1}", bytes {2}, engine "{3}", code "{4}", converter "{5}"{6}' -f $cb.diag.status, $cb.diag.type, $cb.diag.bytes, $cb.diag.engine, $cb.diag.code, $cb.diag.remux, $(if ($cb.diag.bin) { ' using ' + $cb.diag.bin } else { '' })) }
+          if (-not $cVia) { $conv.verdict = 'FAIL'; $conv.detail = ('the .avi fixture never came back from the app''s loopback converter, so whatever played was not the converter || ' + $cGeom) }
+          elseif ($cDuring -lt 1) { $conv.verdict = 'FAIL'; $conv.detail = ('the stream came from the loopback address while no instance of the app''s own ffmpeg was running, which cannot be the app''s converter || ' + $cGeom) }
+          elseif (-not $cPaint) { $conv.verdict = 'FAIL'; $conv.detail = ('the converter served the stream and no picture was decoded || ' + $cGeom) }
+          elseif (-not $cAdv) { $conv.verdict = 'FAIL'; $conv.detail = ('the converter served the stream and the clock did not advance || ' + $cGeom) }
+          elseif ([int]$cb.err -ne 0) { $conv.verdict = 'FAIL'; $conv.detail = ('the converted stream carried a player error || ' + $cGeom) }
+          else { $conv.verdict = 'PASS'; $conv.detail = ('a container Chromium cannot open was converted by the app''s own ffmpeg and played with real frames || ' + $cGeom) }
+        }
+      }
+    } catch { if ($conv.verdict -eq 'NOT MEASURED') { $conv.detail = ('the converter fixture check threw: ' + $_.Exception.Message) } }
+
     # ---- the process must not outlive the player --------------------------
     Key-Press 27
     Start-Sleep -Milliseconds 2000
@@ -4052,7 +4125,7 @@ function Mkv-Gates {
     if ($orph.verdict -eq 'NOT MEASURED') { $orph.detail = ('the orphan check threw: ' + $_.Exception.Message) }
     try { [void](Ensure-Home) } catch { }
   }
-  return @{ remux = $remux; orphan = $orph }
+  return @{ remux = $remux; orphan = $orph; conv = $conv }
 }
 
 
@@ -4224,7 +4297,22 @@ function Bar-Read {
     const iy = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top);
     if (ix > 2 && iy > 2 && out.length < 8) {
       let s = String(e.tagName).toLowerCase(); if (e.id) s += '#' + e.id; const cl = String(e.className || '').split(/\s+/).filter(Boolean).slice(0, 2); if (cl.length) s += '.' + cl.join('.');
-      out.push(s + ' "' + txt.slice(0, 30) + '" overlaps the bar by ' + Math.round(ix) + 'x' + Math.round(iy) + ' px');
+      /* Two rectangles meeting is not the same fact as the bar hiding the
+         text: what is painted on top at the middle of the intersection decides
+         it, and elementFromPoint is the only honest answer to that. */
+      let top = 'nothing';
+      try {
+        const cx = (Math.max(r.left, b.left) + Math.min(r.right, b.right)) / 2;
+        const cy = (Math.max(r.top, b.top) + Math.min(r.bottom, b.bottom)) / 2;
+        const hit = document.elementFromPoint(cx, cy);
+        if (hit) {
+          let hn = String(hit.tagName).toLowerCase(); if (hit.id) hn += '#' + hit.id; const hc = String(hit.className || '').split(/\s+/).filter(Boolean).slice(0, 2); if (hc.length) hn += '.' + hc.join('.');
+          if (hit === e || e.contains(hit)) top = hn + ' (the text itself paints on top)';
+          else if (bar.contains(hit) || hit === bar) top = hn + ' (the bar paints on top)';
+          else top = hn + ' (a third element paints there)';
+        }
+      } catch (err) { top = 'unreadable'; }
+      out.push(s + ' "' + txt.slice(0, 30) + '" overlaps the bar by ' + Math.round(ix) + 'x' + Math.round(iy) + ' px; painted on top there: ' + top);
     }
   }
   /* The sheet's title, when there is one: it must be inside the page and clear
@@ -4510,8 +4598,9 @@ function Fill-All {
   $wc = WinCtl-AllStates
   Gate-Line '20 the three window controls are topmost on every page, and absent in fullscreen' $wc.verdict $wc.detail
   $mk = Mkv-Gates
-  Gate-Line '21 an mkv episode plays through the app''s own converter' $mk.remux.verdict $mk.remux.detail
+  Gate-Line '21 an mkv episode plays: a picture, a clock that advances, no error' $mk.remux.verdict $mk.remux.detail
   Gate-Line '22 no converter outlives the player' $mk.orphan.verdict $mk.orphan.detail
+  Gate-Line '29 the app''s own converter takes a container Chromium cannot open and returns a playing picture' $mk.conv.verdict $mk.conv.detail
   $ct = Contain-All
   Gate-Line '23 every control stays inside the Live TV viewer, the player bar and the sheet action row' $ct.verdict $ct.detail
   $pt = Pitch-All

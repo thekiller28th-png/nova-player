@@ -239,16 +239,23 @@ jobs:
           $env:PATH = "C:\ProgramData\chocolatey\bin;$env:PATH"
           ffmpeg -v error -y -f lavfi -i "testsrc2=size=1280x720:rate=25" -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 45 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac probesrc\mock\media\movie.mp4
           "movie.mp4 $((Get-Item probesrc\mock\media\movie.mp4).Length) bytes" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
-          # An mkv the panel could serve: H.264 and AAC inside Matroska, which is
-          # the case the app's own converter exists for. Chromium will not demux
-          # it, so the only way this plays is through the loopback remux.
+          # An mkv the panel could serve: H.264 and AAC inside Matroska. Gate 21
+          # asks only that it plays. It cannot prove anything about the app's
+          # converter, because a Chromium demuxes H.264/AAC Matroska by itself
+          # and never needs one, which is what the last run measured.
           ffmpeg -v error -y -f lavfi -i "testsrc2=size=1280x720:rate=25" -f lavfi -i "sine=frequency=330:sample_rate=48000" -t 30 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac probesrc\mock\media\32013.mkv
           "32013.mkv $((Get-Item probesrc\mock\media\32013.mkv).Length) bytes" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+          # The converter's own fixture: the same H.264 and AAC inside an AVI
+          # wrapper, which Chromium refuses outright. There is no route to a
+          # picture from this file except the app's ffmpeg remuxing it, so gate
+          # 29 can require the process and the loopback address and mean it.
+          ffmpeg -v error -y -f lavfi -i "testsrc2=size=1280x720:rate=25" -f lavfi -i "sine=frequency=392:sample_rate=48000" -t 30 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -f avi probesrc\mock\media\converter.avi
+          "converter.avi $((Get-Item probesrc\mock\media\converter.avi).Length) bytes" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
           # What the two files actually are, and where the moov atom sits. A
           # player that reports "the source would not load" on a valid file and
           # on an undecodable one look identical from the page, so the file is
           # described here rather than inferred later.
-          foreach ($m in @('movie.mp4', '32013.mkv')) {
+          foreach ($m in @('movie.mp4', '32013.mkv', 'converter.avi')) {
             $f = "probesrc\mock\media\$m"
             "ffprobe $m (format, duration, size, streams):" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
             (& ffprobe -v error -show_entries 'format=format_name,duration,size:stream=codec_type,codec_name,profile,level,pix_fmt,width,height' -of 'default=noprint_wrappers=1' $f 2>&1) | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
