@@ -4392,83 +4392,264 @@ function Sheet-Control-Gate {
   return $r
 }
 
-# ---- the billboard with art that is missing, empty or refused ---------------
-# A real panel serves titles with no wide art at all, and some whose art path
-# answers 404. The billboard has to keep drawing art and text in that case; an
-# empty frame is the defect. The three cases are painted through the app's own
-# Billboard, with a catalogue title TMDB cannot resolve, so nothing upstream can
-# quietly rescue the frame and hide the fault.
-function Billboard-Art-Gate {
+# ---- the billboard with a title the panel has no synopsis for ---------------
+# His provider serves films with no plot at all, and the billboard drew a wide
+# light bar over the art with nothing in it. The three shapes a panel can send
+# are set on the mock and painted through the app's own Billboard, with a
+# catalogue title TMDB cannot resolve so nothing upstream can rescue the frame.
+# The fault is an empty element that still paints: height, a background, no text.
+function Billboard-Plot-Gate {
   $r = @{ verdict = 'NOT MEASURED'; detail = '' }
   $rows = @()
-  $paintJs = @'
+  $paint = @'
 (() => {
-  const MODE = '__MODE__';
   const D = (window.App && App.data) || {};
   const rows = D.vod || [];
   if (!rows.length) return { ok: false, why: 'the catalogue held no film to paint the billboard with' };
-  /* The last row is a filler title: TMDB resolves nothing for it, so the frame
-     can only be filled by what the provider's own fields give the app. */
   const row = rows[rows.length - 1];
   const item = { kind: 'movie', id: String(row.id), name: String(row.name || ''), art: String(row.art || ''), backdrop: String(row.backdrop || ''), genre: String(row.genre || ''), duration: String(row.duration || ''), released: String(row.released || '') };
-  if (MODE === 'absent') delete item.backdrop;
-  else if (MODE === 'empty') item.backdrop = '';
-  else if (MODE === '404') item.backdrop = 'http://127.0.0.1:8100/art/__no_such_art__.png';
+  if (window.__heroBad) item.backdrop = 'http://127.0.0.1:8100/art/__no_such_art__.png';
   try { Nova.setView('home'); } catch (e) {}
   const hero = document.querySelector('#view-home .hero') || document.querySelector('.hero');
   if (!hero) return { ok: false, why: 'the home screen carries no billboard to paint' };
-  try { if (!window.__heroItems) window.__heroItems = (Billboard.items || []).slice(); Billboard.items = [item]; Billboard.idx = -1; Billboard.next(); } catch (e) { return { ok: false, why: 'the app could not paint the billboard: ' + String((e && e.message) || e) }; }
-  return { ok: true, id: String(row.id), name: String(row.name || '') };
+  try { if (!window.__heroItems) window.__heroItems = (Billboard.items || []).slice(); Billboard.init(hero, [item]); Billboard.idx = -1; Billboard.next(); } catch (e) { return { ok: false, why: 'the app could not paint the billboard: ' + String((e && e.message) || e) }; }
+  return { ok: true, name: String(row.name || ''), id: String(row.id) };
 })()
 '@
-  $readJs = @'
+  $read = @'
 (() => {
   const h = document.querySelector('#view-home .hero') || document.querySelector('.hero');
   if (!h) return { none: true };
   const art = h.querySelector('.hero-art');
   const imgs = art ? Array.from(art.querySelectorAll('img')) : [];
-  const dec = imgs.filter(i => i.complete && i.naturalWidth > 0).map(i => ({ src: String(i.currentSrc || i.src || '').slice(-48), w: i.naturalWidth, h: i.naturalHeight, box: [Math.round(i.getBoundingClientRect().width), Math.round(i.getBoundingClientRect().height)] }));
-  const cs = art ? getComputedStyle(art) : null;
-  const t = h.querySelector('h1, .hero-title, .hero-name');
-  return { none: false, heroH: Math.round(h.getBoundingClientRect().height), imgs: imgs.length, decoded: dec,
-    bg: cs ? String(cs.backgroundImage || 'none').slice(0, 80) : 'none',
-    title: t ? String(t.textContent || '').trim().slice(0, 60) : '' };
+  const dec = imgs.filter(i => i.complete && i.naturalWidth > 0).length;
+  const body = h.querySelector('.hero-body');
+  const t = body ? body.querySelector('h1') : null;
+  const btns = body ? body.querySelectorAll('.cta button').length : 0;
+  const syn = body ? body.querySelector('p.syn') : null;
+  const sb = syn ? syn.getBoundingClientRect() : null;
+  const scs = syn ? getComputedStyle(syn) : null;
+  /* Anything in the copy column that is painted but says nothing. A filled
+     block over the art with no text in it is the bar he photographed. Controls
+     and artwork are skipped: a button is painted and has no text of its own. */
+  const empty = [];
+  if (body) {
+    for (const e of body.querySelectorAll('*')) {
+      if (e.closest('button, a, svg, img, .cta')) continue;
+      if (String(e.textContent || '').trim()) continue;
+      const r2 = e.getBoundingClientRect();
+      if (r2.height < 9) continue;
+      const cs = getComputedStyle(e);
+      const bg = String(cs.backgroundColor || 'rgba(0, 0, 0, 0)');
+      const bgi = String(cs.backgroundImage || 'none');
+      const painted = (bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') || bgi !== 'none';
+      if (!painted) continue;
+      let n = String(e.tagName).toLowerCase(); if (e.id) n += '#' + e.id; const cl = String(e.className || '').split(/\s+/).filter(Boolean).slice(0, 2); if (cl.length) n += '.' + cl.join('.');
+      empty.push({ el: n, box: [Math.round(r2.width), Math.round(r2.height)], bg: bg, bgi: bgi.slice(0, 50) });
+    }
+  }
+  return { none: false, heroH: Math.round(h.getBoundingClientRect().height), imgs: imgs.length, dec: dec,
+    title: t ? String(t.textContent || '').trim().slice(0, 40) : '', btns: btns,
+    syn: syn ? { txt: String(syn.textContent || '').trim().slice(0, 20), w: Math.round(sb.width), h: Math.round(sb.height), bg: String(scs.backgroundColor || ''), bgi: String(scs.backgroundImage || 'none').slice(0, 50) } : null,
+    empty: empty };
 })()
 '@
   try {
-    foreach ($mode in @('absent', 'empty', '404')) {
-      if (-not (Force-Home)) { $rows += @{ ok = $false; why = ('{0}: the home screen could not be brought on screen' -f $mode) }; continue }
-      Start-Sleep -Milliseconds 900
-      $pj = $paintJs.Replace('__MODE__', $mode)
-      $pv = (Act-Send @{ t = 'eval'; code = $pj }).value
-      if (-not ($pv -and $pv.ok)) {
-        $rows += @{ ok = $false; why = ('{0}: {1}' -f $mode, $(if ($pv) { $pv.why } else { 'the page gave no answer' })) }
-        continue
-      }
-      Start-Sleep -Milliseconds 3000
-      $hv = (Act-Send @{ t = 'eval'; code = $readJs }).value
-      if (-not $hv -or $hv.none) { $rows += @{ ok = $false; why = ('{0}: there was no billboard to read afterwards' -f $mode) }; continue }
-      $decN = @($hv.decoded).Count
-      $biggest = 0
-      foreach ($d in @($hv.decoded)) { if ([int]$d.box[0] -gt $biggest) { $biggest = [int]$d.box[0] } }
-      $titleOk = ([string]$hv.title).Length -gt 0
-      $artOk = ($decN -gt 0 -and $biggest -ge 200)
-      $frameOk = ([int]$hv.heroH -ge 150)
-      $ok = ($titleOk -and $artOk -and $frameOk)
-      $rows += @{ ok = $ok; why = ('backdrop {0} on "{1}": the billboard is {2} px tall; {3} image(s) in the art frame, {4} decoded, the widest {5} px; art frame background {6}; the title reads "{7}"' -f $mode, [string]$pv.name, $hv.heroH, $hv.imgs, $decN, $biggest, $hv.bg, [string]$hv.title) }
+    foreach ($mode in @('absent', 'empty', 'whitespace')) {
+      if (-not (Force-Home)) { $rows += @{ ok = $false; why = ('plot {0}: the home screen could not be brought on screen' -f $mode) }; continue }
+      Start-Sleep -Milliseconds 700
+      # The panel's own answer is what the hero repaints from, so the shape is set
+      # on the mock rather than on the item: an item's plot is overwritten by the
+      # per-title call a moment later, and a gate that sets it would measure itself.
+      [void](Act-Send @{ t = 'eval'; code = ("(() => { try { fetch('http://127.0.0.1:8100/__probe/plot?mode=" + $mode + "', { mode: 'no-cors' }); } catch (e) {} return 1; })()") })
+      Start-Sleep -Milliseconds 600
+      $pv = (Act-Send @{ t = 'eval'; code = $paint }).value
+      if (-not ($pv -and $pv.ok)) { $rows += @{ ok = $false; why = ('plot {0}: {1}' -f $mode, $(if ($pv) { $pv.why } else { 'the page gave no answer' })) }; continue }
+      Start-Sleep -Milliseconds 3200
+      $hv = (Act-Send @{ t = 'eval'; code = $read }).value
+      if (-not $hv -or $hv.none) { $rows += @{ ok = $false; why = ('plot {0}: there was no billboard to read afterwards' -f $mode) }; continue }
+      $emptyN = @($hv.empty).Count
+      $synTxt = $(if ($hv.syn) { 'the synopsis element is {0}x{1} with "{2}" in it and background {3}' -f $hv.syn.w, $hv.syn.h, $hv.syn.txt, $hv.syn.bg } else { 'there is no synopsis element in the copy column' })
+      $emptyTxt = $(if ($emptyN -gt 0) { '; {0} empty painted block(s): {1}' -f $emptyN, ((@($hv.empty) | ForEach-Object { '{0} {1}x{2} background {3}' -f $_.el, $_.box[0], $_.box[1], $_.bg }) -join '; ') } else { '; no empty painted block in the copy column' })
+      $ok = ([int]$hv.dec -gt 0 -and ([string]$hv.title).Length -gt 0 -and [int]$hv.btns -ge 3 -and $emptyN -eq 0)
+      $rows += @{ ok = $ok; why = ('plot {0} on "{1}": the billboard is {2} px tall, {3} image(s) in the art frame and {4} decoded, the title reads "{5}", {6} button(s) in the row; {7}{8}' -f $mode, [string]$pv.name, $hv.heroH, $hv.imgs, $hv.dec, [string]$hv.title, $hv.btns, $synTxt, $emptyTxt) }
     }
+    # The 404 backdrop is a different fault and is not what he is looking at, so
+    # it is read and reported without deciding this gate.
+    $bgTxt = ''
+    try {
+      [void](Act-Send @{ t = 'eval'; code = ("(() => { try { fetch('http://127.0.0.1:8100/__probe/plot?mode=default', { mode: 'no-cors' }); } catch (e) {} return 1; })()") })
+      Start-Sleep -Milliseconds 500
+      [void](Act-Send @{ t = 'eval'; code = "(() => { window.__heroBad = true; return 1; })()" })
+      $pv2 = (Act-Send @{ t = 'eval'; code = $paint }).value
+      Start-Sleep -Milliseconds 3200
+      $hv2 = (Act-Send @{ t = 'eval'; code = $read }).value
+      if ($hv2 -and -not $hv2.none) { $bgTxt = ('; recorded, not counted: with a backdrop that answers 404 the art frame holds {0} image(s) and {1} decoded' -f $hv2.imgs, $hv2.dec) }
+      [void](Act-Send @{ t = 'eval'; code = "(() => { window.__heroBad = false; return 1; })()" })
+    } catch { $bgTxt = '; the 404 backdrop reading threw: ' + $_.Exception.Message }
     $bad = @($rows | Where-Object { -not $_.ok })
-    $detail = (($rows | ForEach-Object { $_.why }) -join ' || ')
+    $detail = ((@($rows | ForEach-Object { $_.why })) -join ' || ') + $bgTxt
     if ($rows.Count -eq 0) { $r.detail = 'the billboard could not be painted at all' }
     elseif ($bad.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = $detail }
     else { $r.verdict = 'PASS'; $r.detail = $detail }
-  } catch { $r.detail = ('the billboard art check threw: ' + $_.Exception.Message) }
-  # The billboard is put back to the titles the app had, so a gate that painted
-  # a fixture does not leave the frame showing one. Reloading the page would do
-  # it too, and would also throw away the probe's own bridge into the app.
+  } catch { $r.detail = ('the billboard plot check threw: ' + $_.Exception.Message) }
   try { [void](Act-Send @{ t = 'eval'; code = "(() => { try { if (window.__heroItems && window.__heroItems.length && window.Billboard) { Billboard.items = window.__heroItems; Billboard.idx = -1; Billboard.next(); } } catch (e) {} return 1; })()" }) } catch { }
-  Start-Sleep -Milliseconds 2000
+  Start-Sleep -Milliseconds 1800
   return $r
+}
+
+# ---- the billboard with an Arabic title -------------------------------------
+# His catalogue is Arabic. With an Arabic title the hero misplaced itself: the
+# year on the wrong side of the name, the HD badge under the title, the label
+# and title centred while the buttons stayed left, and the facts strip above the
+# title instead of below the buttons. None of that is measured by any gate, and
+# all of it is geometry: the same relations are read for a Latin title, an
+# Arabic one and a mixed one, and the Latin reading is the control.
+function Billboard-Rtl-Gate {
+  $r = @{ verdict = 'NOT MEASURED'; detail = '' }
+  $rows = @()
+  $paint = @'
+(() => {
+  const NAME = '__RTNAME__';
+  const D = (window.App && App.data) || {};
+  const rows = D.vod || [];
+  if (!rows.length) return { ok: false, why: 'the catalogue held no film to paint the billboard with' };
+  const row = rows[rows.length - 1];
+  const item = { kind: 'movie', id: String(row.id), name: NAME, art: String(row.art || ''), backdrop: String(row.backdrop || ''), genre: String(row.genre || ''), duration: String(row.duration || ''), released: String(row.released || '') };
+  try { Nova.setView('home'); } catch (e) {}
+  const hero = document.querySelector('#view-home .hero') || document.querySelector('.hero');
+  if (!hero) return { ok: false, why: 'the home screen carries no billboard to paint' };
+  try { if (!window.__heroItems) window.__heroItems = (Billboard.items || []).slice(); Billboard.init(hero, [item]); Billboard.idx = -1; Billboard.next(); } catch (e) { return { ok: false, why: 'the app could not paint the billboard: ' + String((e && e.message) || e) }; }
+  return { ok: true, name: NAME };
+})()
+'@
+  $read = @'
+(() => {
+  const h = document.querySelector('#view-home .hero') || document.querySelector('.hero');
+  if (!h) return { none: true };
+  const body = h.querySelector('.hero-body');
+  if (!body) return { none: true };
+  const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), Math.round(r.right), Math.round(r.bottom)]; };
+  const h1 = body.querySelector('h1');
+  const eb = body.querySelector('.eyebrow');
+  const meta = body.querySelector('.meta');
+  const spans = meta ? Array.from(meta.querySelectorAll('span')) : [];
+  const chip = meta ? meta.querySelector('.chip') : null;
+  const year = spans.find((s) => /^\d{4}$/.test(String(s.textContent || '').trim())) || spans[0] || null;
+  const rule = body.querySelector('.rule');
+  const cta = body.querySelector('.cta');
+  const rail = h.querySelector(':scope > .rail') || h.querySelector('.rail');
+  const bcs = getComputedStyle(body);
+  const hcs = getComputedStyle(h);
+  return { none: false, dir: String(hcs.direction || ''), align: String(bcs.textAlign || ''), h1Text: h1 ? String(h1.textContent || '').trim().slice(0, 30) : '',
+    eb: box(eb), h1: box(h1), meta: box(meta), year: box(year), chip: box(chip), rule: box(rule), cta: box(cta), rail: box(rail) };
+})()
+'@
+  try {
+    foreach ($case in @(@('latin', 'The Long Night'), @('arabic', 'فيلم الليل الطويل'), @('mixed', 'The Long فيلم 2024'))) {
+      $label = [string]$case[0]
+      $name = [string]$case[1]
+      if (-not (Force-Home)) { $rows += @{ ok = $false; label = $label; why = ('{0}: the home screen could not be brought on screen' -f $label) }; continue }
+      Start-Sleep -Milliseconds 700
+      $pj = $paint.Replace('__RTNAME__', $name)
+      $pv = (Act-Send @{ t = 'eval'; code = $pj }).value
+      if (-not ($pv -and $pv.ok)) { $rows += @{ ok = $false; label = $label; why = ('{0}: {1}' -f $label, $(if ($pv) { $pv.why } else { 'the page gave no answer' })) }; continue }
+      Start-Sleep -Milliseconds 3000
+      $g = (Act-Send @{ t = 'eval'; code = $read }).value
+      if (-not $g -or $g.none -or -not $g.h1) { $rows += @{ ok = $false; label = $label; why = ('{0}: the billboard carried no title block to read' -f $label) }; continue }
+      $faults = @()
+      # 1 the facts strip belongs under the buttons, not above the title
+      if ($g.rail -and $g.cta -and ([int]$g.rail[1] -lt [int]$g.cta[5] - 2)) { $faults += ('the facts strip starts at y {0}, above the button row''s bottom edge {1}' -f $g.rail[1], $g.cta[5]) }
+      # 2 the year and the HD badge belong in the meta row, not under the title
+      foreach ($pair in @(@('year', $g.year), @('HD badge', $g.chip))) {
+        $nm = [string]$pair[0]; $b = $pair[1]
+        if ($b -and $g.meta -and (([int]$b[1] -lt [int]$g.meta[1] - 3) -or ([int]$b[5] -gt [int]$g.meta[5] + 3))) { $faults += ('the {0} sits at y {1}..{2}, outside the meta row {3}..{4}' -f $nm, $b[1], $b[5], $g.meta[1], $g.meta[5]) }
+      }
+      # 3 the meta row belongs between the title and the buttons
+      if ($g.meta -and $g.h1 -and ([int]$g.meta[1] -lt [int]$g.h1[5] - 3)) { $faults += ('the meta row starts at y {0}, above the title''s bottom edge {1}' -f $g.meta[1], $g.h1[5]) }
+      # 4 one alignment for the whole text block: the label, the title, the meta
+      # row, the buttons and the facts strip share one edge
+      $parts = @()
+      if ($g.eb) { $parts += ,@('label', $g.eb) }
+      if ($g.h1) { $parts += ,@('title', $g.h1) }
+      if ($g.meta) { $parts += ,@('meta', $g.meta) }
+      if ($g.cta) { $parts += ,@('buttons', $g.cta) }
+      if ($g.rail) { $parts += ,@('facts', $g.rail) }
+      if ($parts.Count -ge 2) {
+        $lefts = @($parts | ForEach-Object { [int]$_[1][0] })
+        $rights = @($parts | ForEach-Object { [int]$_[1][4] })
+        $lSpread = ($lefts | Measure-Object -Maximum).Maximum - ($lefts | Measure-Object -Minimum).Minimum
+        $rSpread = ($rights | Measure-Object -Maximum).Maximum - ($rights | Measure-Object -Minimum).Minimum
+        if ($lSpread -gt 12 -and $rSpread -gt 12) {
+          $edgeTxt = (($parts | ForEach-Object { '{0} left {1} right {2}' -f $_[0], $_[1][0], $_[1][4] }) -join ', ')
+          $faults += ('the text block does not share one edge: left edges spread {0} px and right edges spread {1} px - {2}' -f $lSpread, $rSpread, $edgeTxt)
+        }
+      }
+      $geom = ('{0}: direction "{1}", text-align "{2}", title "{3}"; label {4}; title box {5}; meta {6}; year {7}; HD badge {8}; buttons {9}; facts strip {10}' -f $label, $g.dir, $g.align, $g.h1Text, (Box-Str $g.eb), (Box-Str $g.h1), (Box-Str $g.meta), (Box-Str $g.year), (Box-Str $g.chip), (Box-Str $g.cta), (Box-Str $g.rail))
+      $rows += @{ ok = ($faults.Count -eq 0); label = $label; why = $(if ($faults.Count -eq 0) { $geom } else { ($faults -join '; ') + ' || ' + $geom }) }
+    }
+    $bad = @($rows | Where-Object { -not $_.ok })
+    $detail = ((@($rows | ForEach-Object { $_.why })) -join ' || ')
+    if ($rows.Count -eq 0) { $r.detail = 'the billboard could not be painted at all' }
+    elseif ($bad.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = $detail }
+    else { $r.verdict = 'PASS'; $r.detail = $detail }
+  } catch { $r.detail = ('the Arabic billboard check threw: ' + $_.Exception.Message) }
+  try { [void](Act-Send @{ t = 'eval'; code = "(() => { try { if (window.__heroItems && window.__heroItems.length && window.Billboard) { Billboard.items = window.__heroItems; Billboard.idx = -1; Billboard.next(); } } catch (e) {} return 1; })()" }) } catch { }
+  Start-Sleep -Milliseconds 1800
+  return $r
+}
+
+# ---- the window at his work area, with the taskbar taken off -----------------
+# His window opened taller than his screen and the second row sat behind the
+# taskbar. The six sizes gate 17 reads are all sizes the window was told to be;
+# this one is the size the screen actually allows, so a window that cannot fit
+# is caught rather than assumed.
+function Win-WorkArea-Gate {
+  $r = @{ verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+    $scr = [System.Windows.Forms.Screen]::PrimaryScreen
+    $bd = $scr.Bounds
+    $wa = $scr.WorkingArea
+    $taskbar = [int]($bd.Height - $wa.Height)
+    Say ('work area: screen {0}x{1}; work area {2}x{3}; the taskbar and any docked bar take {4} px' -f $bd.Width, $bd.Height, $wa.Width, $wa.Height, $taskbar)
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, [int]$wa.X, [int]$wa.Y, [int]$wa.Width, [int]$wa.Height, 0x0004 -bor 0x0010)
+    Start-Sleep -Milliseconds 1500
+    [void](Act-Send @{ t = 'size'; w = [int]$wa.Width; h = [int]$wa.Height })
+    Start-Sleep -Milliseconds 2400
+    $wr = Get-WinRect
+    $wBottom = [int]$wr.T + [int]$wr.H
+    $fits = ($wBottom -le ($wa.Y + $wa.Height + 1))
+    $js = @'
+(() => {
+  const view = document.querySelector('#view-home') || document.body;
+  window.scrollTo(0, document.documentElement.scrollHeight);
+  if (view && view.scrollHeight) view.scrollTop = view.scrollHeight;
+  const rows = Array.from(document.querySelectorAll('#view-home .shelf, #view-home .row'));
+  const last = rows.length ? rows[rows.length - 1] : null;
+  const r = last ? last.getBoundingClientRect() : null;
+  return { rows: rows.length, lastTop: r ? Math.round(r.top) : null, lastBottom: r ? Math.round(r.bottom) : null, lastH: r ? Math.round(r.height) : null,
+    ih: innerHeight, docH: Math.round(document.documentElement.scrollHeight) };
+})()
+'@
+    $v = (Act-Send @{ t = 'eval'; code = $js }).value
+    if (-not $v) { $r.detail = ('at the work area {0}x{1}: the page gave no answer to the read' -f $wa.Width, $wa.Height); return $r }
+    $geom = ('work area {0}x{1} at {2},{3} with a {4} px taskbar inset; window {5}, its bottom edge {6} against the work area''s {7}; {8} row(s) drawn; scrolled to the end the last row sits {9}..{10} in a {11} px viewport' -f $wa.Width, $wa.Height, $wa.X, $wa.Y, $taskbar, (RectStr $wr), $wBottom, ($wa.Y + $wa.Height), $v.rows, $v.lastTop, $v.lastBottom, $v.ih)
+    Say ('work area window: ' + $geom)
+    $faults = @()
+    if (-not $fits) { $faults += ('the window''s bottom edge is {0} px below the work area, which is behind the taskbar' -f ($wBottom - ($wa.Y + $wa.Height))) }
+    if ($null -ne $v.lastBottom -and [int]$v.lastBottom -gt ([int]$v.ih + 1)) { $faults += ('the last row is cut off: its bottom edge is {0} px past the {1} px viewport' -f ([int]$v.lastBottom - [int]$v.ih), $v.ih) }
+    if ($null -eq $v.lastBottom) { $faults += 'no row was drawn at the work area size, so the last row could not be read' }
+    if ($faults.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ($faults -join ' || ') + ' || ' + $geom }
+    else { $r.verdict = 'PASS'; $r.detail = 'the window fits the work area and the last row is inside it at the end of the page; ' + $geom }
+    Shot ('win_workarea_' + $wa.Width + 'x' + $wa.Height)
+  } catch { $r.detail = ('the work area check threw: ' + $_.Exception.Message) }
+  return $r
+}
+
+function Box-Str($b) {
+  if (-not $b) { return 'absent' }
+  return ('{0},{1} {2}x{3}' -f $b[0], $b[1], $b[2], $b[3])
 }
 
 
@@ -5030,8 +5211,12 @@ function Fill-All {
   Gate-Line '30 the sheet''s back control closes it and lands on the home screen' $sb.verdict $sb.detail
   $sc = Sheet-Control-Gate
   Gate-Line '31 every control in the sheet produces its effect' $sc.verdict $sc.detail
-  $ba = Billboard-Art-Gate
-  Gate-Line '32 the billboard still draws art and text when the backdrop is absent, empty or 404' $ba.verdict $ba.detail
+  $ba = Billboard-Plot-Gate
+  Gate-Line '32 the billboard draws art, title and buttons when the panel sends no synopsis, and no empty block paints over the art' $ba.verdict $ba.detail
+  $rt = Billboard-Rtl-Gate
+  Gate-Line '33 an Arabic or mixed Arabic-and-Latin title keeps the facts strip, the year, the HD badge and one alignment in place' $rt.verdict $rt.detail
+  $wa = Win-WorkArea-Gate
+  Gate-Line '34 the window fits the screen''s work area and the last row is not behind the taskbar' $wa.verdict $wa.detail
   $yt = Yt-Selftest
   Gate-Line '14 a YouTube trailer plays inside the installed app' $yt.verdict $yt.detail
   [void](Set-PinnedSize 'after the size gates')

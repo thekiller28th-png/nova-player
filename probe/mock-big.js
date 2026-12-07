@@ -80,6 +80,7 @@ function serveFile(req, res, file, type) {
   fs.createReadStream(file).pipe(res);
 }
 
+let plotMode = 'default';
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1:' + PORT);
   const p = u.pathname, q = u.searchParams;
@@ -127,6 +128,15 @@ const server = http.createServer((req, res) => {
     });
   }
 
+  /* A panel that carries no synopsis for a title is what his provider does, and
+     the billboard draws differently for it. The probe sets the shape it wants
+     next: absent, empty, or whitespace that looks present and is not. */
+  if (p === '/__probe/plot') {
+    const m = String(q.get('mode') || 'default');
+    plotMode = (m === 'absent' || m === 'empty' || m === 'whitespace') ? m : 'default';
+    res.writeHead(200, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
+    return res.end('plot=' + plotMode);
+  }
   if (p === '/player_api.php') {
     if (q.get('username') !== USER || q.get('password') !== PASS) return json(res, { user_info: { auth: 0, status: 'Disabled' } });
     const action = q.get('action');
@@ -149,7 +159,7 @@ const server = http.createServer((req, res) => {
         const realIdx = REAL.indexOf(m.name);
         return json(res, {
           info: { movie_image: m.stream_icon, backdrop_path: [m.stream_icon],
-            plot: m.name + ' - a mock title in the large catalogue.',
+            plot: plotMode === 'absent' ? undefined : plotMode === 'empty' ? '' : plotMode === 'whitespace' ? '   ' : (m.name + ' - a mock title in the large catalogue.'),
             /* A real film carries no provider cast, which is the case that has
                to fall through to TMDB: that is what the cast and actor checks
                are for. Filler titles keep a synthetic cast. */
