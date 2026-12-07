@@ -255,6 +255,15 @@ jobs:
             $atoms = @(& ffprobe -v trace -i $f 2>&1 | Select-String -Pattern "type:'(ftyp|moov|mdat)'" | Select-Object -First 4 | ForEach-Object { ($_.Line -replace '^.*type:', '').Trim() })
             "atom order $m: $($atoms -join ' then ')" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
           }
+          # A live stream for the Live TV player: an HLS playlist with its own
+          # segments, and one raw transport stream for the addresses that ask
+          # for .ts directly. Without these the mock answers 404 and no live
+          # picture can be measured at all.
+          New-Item -ItemType Directory -Force probesrc\mock\media\hls | Out-Null
+          ffmpeg -v error -y -f lavfi -i "testsrc2=size=640x360:rate=25" -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 24 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -f mpegts probesrc\mock\media\live.ts
+          "live.ts $((Get-Item probesrc\mock\media\live.ts).Length) bytes" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+          ffmpeg -v error -y -f lavfi -i "testsrc2=size=640x360:rate=25" -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 24 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -f hls -hls_time 4 -hls_list_size 0 -hls_segment_filename "probesrc\mock\media\hls\seg%d.ts" probesrc\mock\media\hls\index.m3u8
+          "hls: index.m3u8 $((Get-Item probesrc\mock\media\hls\index.m3u8).Length) bytes, $((@(Get-ChildItem probesrc\mock\media\hls\seg*.ts)).Count) segment(s)" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
           # The policy the packaged page ships, verbatim, and whether the app
           # adds a header of its own on top of it.
           $csp = @(Select-String -Path 'probesrc\renderer\index.html' -Pattern 'Content-Security-Policy')

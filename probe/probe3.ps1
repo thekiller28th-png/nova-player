@@ -3868,6 +3868,30 @@ function Mkv-Gates {
   }
   $before = @(Ff-Bundled $ffPath).Count
   Say ('converter: {0} instance(s) of the app''s own ffmpeg before the mkv is played' -f $before)
+  # The media the mock serves, read from where the mock reads it. Existence is
+  # not service, but a missing file would explain everything that follows, so it
+  # is stated before anything is played.
+  $mediaTxt = @()
+  foreach ($m in @('movie.mp4', '32013.mkv', 'live.ts')) {
+    $f = Join-Path (Join-Path $ProbeRoot 'mock\media') $m
+    $there = $false
+    try { $there = (Test-Path $f) } catch { $there = $false }
+    $len = 0
+    $head = ''
+    if ($there) {
+      try { $len = (Get-Item $f).Length } catch { $len = 0 }
+      try {
+        $fs2 = [System.IO.File]::OpenRead($f)
+        $buf = New-Object byte[] 16
+        $got = $fs2.Read($buf, 0, 16)
+        $fs2.Close()
+        $head = ((0..([math]::Max(0, $got - 1)) | ForEach-Object { $buf[$_].ToString('x2') }) -join ' ')
+        $head = $head + '  "' + (([System.Text.Encoding]::ASCII.GetString($buf, 0, $got)) -replace '[^\x20-\x7e]', '.') + '"'
+      } catch { $head = 'unreadable' }
+    }
+    $mediaTxt += ('{0} present {1}, {2} bytes, first 16 bytes {3}' -f $m, $there, $len, $(if ($head) { $head } else { 'none' }))
+    Say ('media on the runner: {0}' -f $mediaTxt[$mediaTxt.Count - 1])
+  }
   try {
     if (-not (Force-Home)) { $remux.detail = 'the home screen could not be brought on screen after three attempts, so the mkv was never played'; $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
     [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1280, 720, 0x0004 -bor 0x0010)
@@ -3954,6 +3978,10 @@ function Mkv-Gates {
       $adv = ([double]$b.t -gt [double]$a.t)
       $painted = ([int]$b.w -gt 0 -and [int]$b.h -gt 0)
       $geom = ('video source "{0}"; currentTime {1} -> {2} (advancing {3}); picture {4}x{5}; paused {6}; readyState {7}; player error {8}; the app''s own ffmpeg was running during playback: {9}' -f $b.src, $a.t, $b.t, $adv, $b.w, $b.h, $b.paused, $b.rs, $b.err, $during)
+      if ($b.diag) {
+        $geom = $geom + (' || the app''s own record of the attempt: status {0}, type "{1}", bytes {2}, engine "{3}", code "{4}"{5}' -f $b.diag.status, $b.diag.type, $b.diag.bytes, $b.diag.engine, $b.diag.code, $(if ($b.diag.detail) { ', detail "' + $b.diag.detail + '"' } else { '' }))
+      }
+      if ($b.errMsg) { $geom = $geom + (' || the video element''s own message: "' + [string]$b.errMsg + '"') }
       if (-not $viaRemux) { $remux.verdict = 'FAIL'; $remux.detail = ('the mkv played without going through the app''s loopback converter, so the fallback this build is for was not what played || ' + $geom) }
       elseif (-not $painted) { $remux.verdict = 'FAIL'; $remux.detail = ('the converter served the stream and no picture was decoded || ' + $geom) }
       elseif (-not $adv) { $remux.verdict = 'FAIL'; $remux.detail = ('the converter served the stream and the clock did not advance || ' + $geom) }
