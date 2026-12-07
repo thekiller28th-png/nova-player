@@ -87,6 +87,15 @@ check('the transport row cannot be squeezed below its controls',
   /\.pl-bottom\{[\s\S]{0,200}min-height:calc\(34px \+ 56px\)/.test(noct) &&
   /\.pl-controls\{[\s\S]{0,120}min-height:44px/.test(noct));
 
+/* the floating bar overlays the top of the window, so the pinned surfaces have
+   to start below it, and the player's own copy has to be light on video */
+check('the sheet clears the floating bar', /body\.nocturne \.detail\{padding-top:82px\}/.test(noct));
+check('the player top row clears the floating bar', /body\.nocturne \.player \.pl-top\{top:82px\}/.test(noct));
+check('the pages clear the floating bar', /body\.nocturne \.view\{padding-top:10px\}/.test(noct));
+check('the player draws its copy in light ink',
+  /body\.nocturne \.player \.pl-title b\{color:#E9EEF5\}/.test(noct) &&
+  /body\.nocturne \.player \.pl-time\{color:rgba\(233,238,245,\.86\)\}/.test(noct));
+
 /* fonts: nothing new is fetched */
 check('no new font family is introduced', !/font-family:[^;{}]*Space Grotesk/i.test(all));
 check('no webfont is imported by the theme', !/@import\s+url/.test(noct));

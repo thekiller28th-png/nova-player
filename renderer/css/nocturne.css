@@ -130,3 +130,18 @@ body.nocturne .topbar{position:relative;z-index:2147482000}
   min-height:44px;
   overflow:visible;
 }
+
+/* The floating bar overlays whatever starts at the top of the window, so the
+   surfaces pinned to the viewport have to start below it: the bar is 58px tall
+   with a 12px top offset, and these keep a 12px gap under it. */
+body.nocturne .detail{padding-top:82px}
+body.nocturne .player .pl-top{top:82px}
+body.nocturne .view{padding-top:10px}
+
+/* The player draws its title, meta and time code with the app's ink tokens,
+   which now resolve to the dark ink meant for light surfaces. On a video the
+   text has to be light, so the player's own copy is set explicitly. */
+body.nocturne .player .pl-title b{color:#E9EEF5}
+body.nocturne .player .pl-title span{color:rgba(233,238,245,.86)}
+body.nocturne .player .pl-time{color:rgba(233,238,245,.86)}
+body.nocturne .player .pl-tip{color:#14161A}
