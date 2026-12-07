@@ -85,7 +85,22 @@ check('the floating bar is positioned and above the sheet and the player',
   /body\.nocturne \.topbar\{position:relative;z-index:2147482000\}/.test(noct));
 check('the transport row cannot be squeezed below its controls',
   /\.pl-bottom\{[\s\S]{0,200}min-height:calc\(34px \+ 56px\)/.test(noct) &&
-  /\.pl-controls\{[\s\S]{0,120}min-height:44px/.test(noct));
+  /\.pl-controls\{[\s\S]{0,120}min-height:54px/.test(noct));
+
+/* the row's frame has to stay taller than what it holds, or it scrolls itself:
+   54px of frame around a 46px content row leaves 4px of air at every size */
+check('the transport row keeps room around its content',
+  /\.pl-controls\{[\s\S]{0,140}min-height:54px[\s\S]{0,80}overflow:visible/.test(noct));
+
+/* the shelf's "See all" is a text link; the button audit walks .ctl, so it
+   must not carry that class, and its look is drawn by .shelf-link instead */
+const views = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'js', 'views.js'), 'utf8');
+check('the shelf See all is a link, not a control',
+  !/class="ctl quiet"/.test(views) && /class="shelf-link" data-goto=/.test(views));
+check('the shelf link keeps the look it had as a quiet control',
+  /\.shelf-link\{[\s\S]{0,600}letter-spacing:\.22em/.test(noct) &&
+  /\.shelf-link\{[\s\S]{0,600}border:1px solid transparent/.test(noct) &&
+  /\.shelf-link\{[\s\S]{0,600}border-radius:2px/.test(noct));
 
 /* the floating bar overlays the top of the window, so the pinned surfaces have
    to start below it, and the player's own copy has to be light on video */

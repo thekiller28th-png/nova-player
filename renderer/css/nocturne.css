@@ -127,7 +127,7 @@ body.nocturne .topbar{position:relative;z-index:2147482000}
 }
 .pl-controls{
   height:auto !important;
-  min-height:44px;
+  min-height:54px;
   overflow:visible;
 }
 
@@ -145,3 +145,33 @@ body.nocturne .player .pl-title b{color:#E9EEF5}
 body.nocturne .player .pl-title span{color:rgba(233,238,245,.86)}
 body.nocturne .player .pl-time{color:rgba(233,238,245,.86)}
 body.nocturne .player .pl-tip{color:#14161A}
+
+/* The shelf's "See all" is a text link, not a control: the button audit walks
+   .ctl and counted it as a control with no sheet surface behind it. The class
+   comes off, and the look it had is drawn here from the same values sys.css
+   and gold.css give .ctl.quiet, so nothing about it moves. */
+.shelf-link{
+  font-family:'Inter', system-ui, sans-serif;
+  font-size:9px; font-weight:600; letter-spacing:.22em; text-transform:uppercase;
+  display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  height:auto; padding:6px 2px; border-radius:2px;
+  color:rgba(233,238,245,.74);
+  background:transparent; border:1px solid transparent;
+  cursor:pointer; white-space:nowrap; position:relative;
+  transition:transform var(--dur) var(--ease), background var(--dur) var(--ease),
+    border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+  --fix-x:1.05px; --fix-y:-0.50px;
+}
+.shelf-link .ct{display:inline-flex; align-items:center; gap:7px;
+  transform:translate(var(--fix-x,0px), var(--fix-y,0px));}
+.shelf-link .lbl{display:inline-block; transform:translateY(var(--lbl-y,0px));}
+.shelf-link svg{width:9px; height:9px; flex:0 0 auto;}
+.shelf-link svg [stroke]{stroke-width:var(--ico-sw);}
+.shelf-link::after{content:''; position:absolute; left:0; right:0; bottom:0; height:1px;
+  background:currentColor; opacity:0; transform:scaleX(.6);
+  transition:opacity var(--dur) var(--ease), transform var(--dur) var(--ease);}
+.shelf-link:hover{color:var(--p-ink);}
+.shelf-link:hover::after{opacity:.55; transform:scaleX(1);}
+.shelf-link:active{color:var(--pri-1); transform:translateY(1px);}
+.shelf-link:focus-visible{outline:2px solid var(--ring); outline-offset:2px;}

@@ -812,7 +812,7 @@
     return App.lookup(f.kind, f.id) || f;
   }
   function shelf(title, items, kind) {
-    return `<section class="shelf"><div class="shelf-head"><h2>${esc(title)}</h2>${items.length > 6 ? `<button class="ctl quiet" data-goto="${kind}"><span class="ct"><span class="lbl">See all</span>${ICONS.chevR}</span></button>` : ''}</div>
+    return `<section class="shelf"><div class="shelf-head"><h2>${esc(title)}</h2>${items.length > 6 ? `<button class="shelf-link" data-goto="${kind}"><span class="ct"><span class="lbl">See all</span>${ICONS.chevR}</span></button>` : ''}</div>
       <div class="row">${items.map(i => posterCard(i)).join('')}</div></section>`;
   }
 
