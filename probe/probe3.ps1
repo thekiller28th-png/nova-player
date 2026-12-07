@@ -3686,42 +3686,45 @@ function Contain-All {
 # is a different title. The Series view is the app's own catalogue, so the card
 # for a named show is found there, marked, and pressed.
 function Open-Series([string]$name) {
+  # The app's own route, not the search box and not the card grid: the search
+  # index is built in the background, and the Series grid is windowed so only
+  # the cards on screen exist in the document. The app holds its catalogue in
+  # App.data.series and opens a sheet through Views.Detail.open, so the id is
+  # read from the catalogue and the sheet is opened the way a click would.
   try {
     if (-not (WinCtl-Goto 'series')) { Say ('series ''{0}'': the Series view could not be brought on screen' -f $name); return $false }
-    Start-Sleep -Milliseconds 2000
-    $js = @'
+    Start-Sleep -Milliseconds 1500
+    $idJs = @'
 (() => {
-  const NM = __NAME__;
-  const cards = Array.from(document.querySelectorAll('#view-series article.poster'));
-  const hit = cards.find(c => String(c.dataset.rtName || '').trim().toLowerCase() === NM.toLowerCase())
-           || cards.find(c => String(c.textContent || '').toLowerCase().indexOf(NM.toLowerCase()) >= 0);
-  document.querySelectorAll('[data-probe-target]').forEach(e => e.removeAttribute('data-probe-target'));
-  if (!hit) return { ok: false, n: cards.length };
-  hit.setAttribute('data-probe-target', '1');
-  hit.scrollIntoView({ block: 'center' });
-  return { ok: true, n: cards.length, id: String(hit.dataset.id || ''), open: String(hit.dataset.open || '') };
+  const NM = __NAME__.toLowerCase();
+  const list = (window.App && App.data && (App.data.series || [])) || [];
+  const hit = list.find(x => String(x.name || '').trim().toLowerCase() === NM)
+           || list.find(x => String(x.name || '').toLowerCase().indexOf(NM) >= 0);
+  return { ok: !!hit, n: list.length, id: hit ? String(hit.id) : '', name: hit ? String(hit.name || '') : '' };
 })()
 '@
-    $js = $js.Replace('__NAME__', ("'" + $name.Replace("'", "''") + "'"))
-    $found = $null
-    for ($k = 0; $k -lt 10; $k++) {
-      $res = Act-Send @{ t = 'eval'; code = $js }
-      if ($res -and $res.ok -and $res.value -and $res.value.ok) { $found = $res.value; break }
-      Start-Sleep -Milliseconds 1200
+    $idJs = $idJs.Replace('__NAME__', ("'" + $name.Replace("'", "''") + "'"))
+    $hit = $null
+    for ($k = 0; $k -lt 15; $k++) {
+      $res = Act-Send @{ t = 'eval'; code = $idJs }
+      if ($res -and $res.ok -and $res.value -and $res.value.ok) { $hit = $res.value; break }
+      Start-Sleep -Milliseconds 1000
     }
-    if (-not $found) {
+    if (-not $hit) {
       $n = 0
       try { $n = [int]$res.value.n } catch { $n = 0 }
-      Say ('series ''{0}'': {1} poster card(s) on the Series view and none of them is it' -f $name, $n)
+      Say ('series ''{0}'': the catalogue holds {1} series and none of them is it' -f $name, $n)
       return $false
     }
-    Say ('series ''{0}'': card {1} found on the Series view after {2} card(s) were read; pressing it' -f $name, $found.id, $found.n)
-    Start-Sleep -Milliseconds 600
-    $pt = Sel-Press-Point '[data-probe-target="1"]'
-    if (-not $pt) { Say ('series ''{0}'': its card could not be pressed' -f $name); return $false }
-    Invoke-Click($pt.X, $pt.Y)
-    $ok = Wait-Until { param($s) $s.detailOpen } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
-    Start-Sleep -Milliseconds 1500
+    Say ('series ''{0}'': catalogue holds {1} series; it is id {2}; opening it through the app''s own sheet' -f $name, $hit.n, $hit.id)
+    $openJs = ("(() => { try { Views.Detail.open('series', '" + $hit.id + "'); return { ok: true }; } catch (e) { return { ok: false, why: String((e && e.message) || e) }; } })()")
+    $op = Act-Send @{ t = 'eval'; code = $openJs }
+    if (-not ($op -and $op.ok -and $op.value.ok)) {
+      Say ('series ''{0}'': the app refused to open the sheet: {1}' -f $name, $(if ($op -and $op.value) { [string]$op.value.why } else { 'no answer' }))
+      return $false
+    }
+    [void](Wait-Until { param($s) $s.detailOpen } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+    Start-Sleep -Milliseconds 2000
     $st = Get-State
     Say ('series ''{0}'': sheet open {1}, showing ''{2}''' -f $name, $st.detailOpen, $st.detailTitle)
     return [bool]$st.detailOpen
@@ -4102,12 +4105,22 @@ function Btn-Read([string]$scope) {
      top bar's navigation items. A cast card is a picture card in the cast list,
      not a button, so it is out of scope as well. */
   const exempt = (b) => b.matches('.wctl button, .nav-item, .cast-card');
+  /* See all is a text link, not a filled control. It is exempt from the surface
+     and read against the app's own link token instead - the nav items - so an
+     exemption that later drifts is caught rather than waved through. */
+  const linkish = (b) => b.matches('.shelf-link');
   const iconOnly = (b) => !String(b.innerText || '').replace(/\s+/g, '');
   const num = (v) => parseFloat(v) || 0;
-  const all = Array.from(host.querySelectorAll('button')).filter(vis).filter(b => !exempt(b));
+  const all = Array.from(host.querySelectorAll('button')).filter(vis).filter(b => !exempt(b) && !linkish(b));
+  const navTok = document.querySelector('#nav .nav-item');
+  const linkTok = navTok ? { color: getComputedStyle(navTok).color, weight: getComputedStyle(navTok).fontWeight } : null;
+  const links = Array.from(host.querySelectorAll('button.shelf-link')).filter(vis).map(b => {
+    const cs = getComputedStyle(b);
+    return { sel: name(b), color: cs.color, weight: cs.fontWeight, bg: cs.backgroundColor };
+  });
   const ref = all.find(b => b.matches('[data-play], .pri, .btn.pri, .vplay')) || null;
   const skipped = Array.from(host.querySelectorAll('button')).filter(vis).filter(exempt).length;
-  const out = { there: true, scope: SCOPE, n: all.length, skipped: skipped, ref: ref ? surf(ref) : null, refSel: ref ? name(ref) : '', diffs: [], notes: [] };
+  const out = { there: true, scope: SCOPE, n: all.length, skipped: skipped, ref: ref ? surf(ref) : null, refSel: ref ? name(ref) : '', diffs: [], notes: [], links: links, linkTok: linkTok };
   if (!ref) return out;
   for (const b of all) {
     if (b === ref) continue;
@@ -4147,8 +4160,17 @@ function Btn-Area([string]$state, [string]$scope, [string]$label, [int]$w, [int]
     $refTxt = ('Play ({0}) is {1} on {2} with {3} corners and {4} text; {5} window-control and nav button(s) are exempt by instruction' -f $v.refSel, $v.ref.bg, $v.ref.border, $v.ref.radius, $v.ref.color, $v.skipped)
     $noteTxt = ''
     if (@($v.notes).Count -gt 0) { $noteTxt = (' Deviations recorded, not failures: ' + ((@($v.notes)) -join '; ') + '.') }
-    if (@($v.diffs).Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: {3} button(s), {4} differ from the Play surface. {5} || {6}{7}' -f $label, $w, $hgt, $v.n, @($v.diffs).Count, $refTxt, ((@($v.diffs)) -join '; '), $noteTxt) }
-    else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2}: all {3} button(s) carry the Play surface. {4}{5}' -f $label, $w, $hgt, $v.n, $refTxt, $noteTxt) }
+    $linkTxt = ''
+    if (@($v.links).Count -gt 0) {
+      $tokTxt = $(if ($v.linkTok) { ('{0} at weight {1}' -f $v.linkTok.color, $v.linkTok.weight) } else { 'no nav item on screen to take the link token from' })
+      $drift = @($v.links | Where-Object { $v.linkTok -and (([string]$_.color -ne [string]$v.linkTok.color) -or ([string]$_.weight -ne [string]$v.linkTok.weight)) })
+      $linkTxt = (' {0} text link(s) are exempt from the surface and read against the link token {1}: {2}.' -f @($v.links).Count, $tokTxt, ((@($v.links | ForEach-Object { $_.sel + ' ' + $_.color + ' at weight ' + $_.weight }) | Select-Object -Unique) -join '; '))
+      if ($drift.Count -gt 0) {
+        $v.diffs = @($v.diffs) + @($drift | ForEach-Object { $_.sel + ': the text link drifted off the link token - ' + $_.color + ' at weight ' + $_.weight + ' against ' + $v.linkTok.color + ' at weight ' + $v.linkTok.weight })
+      }
+    }
+    if (@($v.diffs).Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: {3} button(s), {4} differ from the Play surface. {5}{6} || {7}{8}' -f $label, $w, $hgt, $v.n, @($v.diffs).Count, $refTxt, $linkTxt, ((@($v.diffs)) -join '; '), $noteTxt) }
+    else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2}: all {3} button(s) carry the Play surface. {4}{5}{6}' -f $label, $w, $hgt, $v.n, $refTxt, $linkTxt, $noteTxt) }
   } catch { $r.detail = ('{0} at {1}x{2}: the button surface read threw: {3}' -f $label, $w, $hgt, $_.Exception.Message) }
   return $r
 }
