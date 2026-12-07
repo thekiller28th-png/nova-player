@@ -4233,7 +4233,7 @@ function Sheet-Back-Gate {
   $r = @{ verdict = 'NOT MEASURED'; detail = '' }
   $rows = @()
   try {
-    foreach ($pair in @(@('movies', 'movie'), @('series', 'series'))) {
+    foreach ($pair in @(@('vod', 'movie'), @('series', 'series'))) {
       $list = [string]$pair[0]
       $kind = [string]$pair[1]
       if (-not (Force-Home)) { $rows += @{ ok = $false; why = ('the home screen could not be brought on screen, so the {0} sheet was never opened' -f $kind) }; continue }
@@ -4274,7 +4274,7 @@ function Sheet-Control-Gate {
 (() => {
   const ID = '__ID__';
   const D = (window.App && App.data) || {};
-  const row = (D.movies || []).find(x => String(x.id) === ID) || { kind: 'movie', id: ID };
+  const row = (D.vod || []).find(x => String(x.id) === ID) || { kind: 'movie', id: ID };
   let fav = null;
   try { fav = !!App.isFav(row); } catch (e) { fav = null; }
   const b = document.querySelector('[data-fav="movie"]');
@@ -4283,7 +4283,7 @@ function Sheet-Control-Gate {
 })()
 '@
   try {
-    $mid = Sheet-FirstId 'movies'
+    $mid = Sheet-FirstId 'vod'
     if (-not $mid) { $r.detail = 'the catalogue held no film to open, so no sheet control could be pressed' }
     else {
       # Play
@@ -4405,7 +4405,7 @@ function Billboard-Art-Gate {
 (() => {
   const MODE = '__MODE__';
   const D = (window.App && App.data) || {};
-  const rows = D.movies || [];
+  const rows = D.vod || [];
   if (!rows.length) return { ok: false, why: 'the catalogue held no film to paint the billboard with' };
   /* The last row is a filler title: TMDB resolves nothing for it, so the frame
      can only be filled by what the provider's own fields give the app. */
