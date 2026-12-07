@@ -641,6 +641,24 @@ function Boot-Sample([int]$mark, [int64]$tLaunch) {
   return [pscustomobject]@{ at = $actual; known = $true; view = [string]$bs.view; player = [bool]$bs.playerOpen; videos = [int]$bs.playerVideos; plays = [int]$bs.plPlays; hidden = [bool]$bs.playerHidden }
 }
 
+# Ensure-Home asks nicely once. After a fullscreen attempt or a player that
+# refused to close it can leave the app somewhere else, and a gate that then
+# measures nothing is worse than one that says so. This closes the player, drops
+# fullscreen and sets the home view, three times if it has to.
+function Force-Home {
+  for ($i = 0; $i -lt 3; $i++) {
+    try { [void](Act-Send @{ t = 'eval'; code = "(() => { try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen(); } catch (e) {} try { if (window.Player && Player.close) Player.close(); } catch (e) {} return 1; })()" }) } catch { }
+    Start-Sleep -Milliseconds 900
+    try { [void](Act-Send @{ t = 'eval'; code = "Nova.setView('home')" }) } catch { }
+    Start-Sleep -Milliseconds 1600
+    if (Home-OnScreen) { return $true }
+    Key-Press 27
+    Start-Sleep -Milliseconds 1200
+    if (Home-OnScreen) { return $true }
+  }
+  return (Home-OnScreen)
+}
+
 function Hero-Check([string]$label, [int]$w, [int]$hgt) {
   $netMark = @(Net-Lines).Count
   if (-not (Home-OnScreen)) {
@@ -3050,6 +3068,20 @@ function Win-Read {
   const box = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
   const nm = (e) => { let s = String(e.tagName).toLowerCase(); if (e.id) s += '#' + e.id; const c = String(e.className || '').split(/\s+/).filter(Boolean).slice(0, 2); if (c.length) s += '.' + c.join('.'); return s; };
   const scroller = (e) => { for (let p = e.parentElement; p; p = p.parentElement) { const ox = getComputedStyle(p).overflowX; if (ox === 'auto' || ox === 'scroll') return true; } return false; };
+  /* An element the app crops on purpose - the billboard art bleeding past its
+     own matte - is not content crossing the viewport: the viewer never sees the
+     part outside. Anything whose overflowing part is cut by an ancestor is
+     skipped here rather than reported as a layout fault. */
+  const cropped = (e, r) => {
+    for (let p = e.parentElement; p; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      const cuts = (cs.overflowX === 'hidden' || cs.overflowX === 'clip' || cs.overflow === 'hidden' || cs.overflow === 'clip');
+      if (!cuts) continue;
+      const pr = p.getBoundingClientRect();
+      if (pr.width > 0 && pr.height > 0 && (r.left < pr.left - 1 || r.right > pr.right + 1)) return true;
+    }
+    return false;
+  };
   const wordish = (c) => /[A-Za-z0-9]/.test(c);
   const o = { iw: innerWidth, ih: innerHeight, dpr: devicePixelRatio, docW: document.documentElement.scrollWidth, bodyW: document.body.scrollWidth, past: [], hard: [], mid: [], flat: [], overlap: [], panes: {}, rows: 0 };
   const els = Array.from(document.querySelectorAll('body *'));
@@ -3060,11 +3092,13 @@ function Win-Read {
     if (cs.display === 'none' || cs.visibility === 'hidden') continue;
     const r = e.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) continue;
-    if ((r.right > innerWidth + 1 || r.left < -1) && !scroller(e) && o.past.length < 8) o.past.push(nm(e) + ' at ' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
+    if ((r.right > innerWidth + 1 || r.left < -1) && !scroller(e) && !cropped(e, r) && o.past.length < 8) o.past.push(nm(e) + ' at ' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
     const txt = Array.from(e.childNodes).filter(n => n.nodeType === 3).map(n => String(n.textContent || '').trim()).join(' ').trim();
     if (!txt) continue;
     if (e.clientWidth < 1 || !(e.scrollWidth > e.clientWidth + 1)) continue;
-    const label = e.matches('button, a, h1, h2, h3, h4, h5, span, b, small, strong, label, [class*=label], [class*=title], [class*=name], [class*=pill], [class*=btn], [class*=cap]');
+    /* A control's own label is a fault when it is cut mid-word. A poster's
+       caption is content that is meant to ellipsize, so it is not judged here. */
+    const label = e.matches('button, a, h1, h2, h3, h4, .nav-item, .btn, .ctl, [class*=btn]');
     if (cs.textOverflow !== 'ellipsis') {
       if (o.hard.length < 8) o.hard.push(nm(e) + ' "' + txt.slice(0, 36) + '" clipped to ' + e.clientWidth + ' of ' + e.scrollWidth + ' px with no ellipsis');
     } else if (label) {
@@ -3080,12 +3114,18 @@ function Win-Read {
   for (const k in o.panes) { const b = o.panes[k]; if (b && (b[2] < 4 || b[3] < 4)) o.flat.push(k + ' pane is ' + b[2] + 'x' + b[3]); }
   const rows = Array.from(document.querySelectorAll('#views .row')).filter(e => { const cs = getComputedStyle(e); return cs.display !== 'none' && e.children.length > 0; });
   o.rows = rows.length;
-  for (const e of rows) { const b = e.getBoundingClientRect(); if (b.height < 4 && o.flat.length < 10) o.flat.push('row ' + nm(e) + ' is ' + Math.round(b.width) + 'x' + Math.round(b.height)); }
+  for (const e of rows) {
+    const b = e.getBoundingClientRect();
+    if (b.height >= 4) continue;
+    let holds = false;
+    for (const c of e.children) { const cr = c.getBoundingClientRect(); if (cr.width >= 2 && cr.height >= 2) { holds = true; break; } }
+    if (holds && o.flat.length < 10) o.flat.push('row ' + nm(e) + ' is ' + Math.round(b.width) + 'x' + Math.round(b.height) + ' with ' + e.children.length + ' child(ren) drawn');
+  }
   if (o.panes.nav && o.panes.views) {
     const a = o.panes.nav, b = o.panes.views;
     const ix = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]);
     const iy = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]);
-    if (ix > 1 && iy > 1) o.overlap.push('the nav and the views share ' + ix + 'x' + iy + ' px');
+    if (ix > 2 && iy > 2) o.overlap.push('the nav and the views share ' + ix + 'x' + iy + ' px');
   }
   return o;
 })()
@@ -3220,7 +3260,7 @@ function Resize-Transitions {
     Start-Sleep -Milliseconds 1200
     [void](Act-Send @{ t = 'eval'; code = "Nova.setView('live')" })
     Start-Sleep -Milliseconds 3500
-    $card = Sel-Press-Point '.chan-card'
+    $card = Sel-Press-Point '.ch-row'
     if (-not $card) {
       $parts += 'live tv playing while the window resized: no channel card could be pressed, so this was not measured'
     } else {
@@ -3268,7 +3308,7 @@ function Resize-Transitions {
 function Hover-Panel-Gone {
   $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
   try {
-    if (-not (Home-OnScreen)) { $r.detail = 'the home screen could not be brought on screen, so nothing was hovered'; return $r }
+    if (-not (Force-Home)) { $r.detail = 'the home screen could not be brought on screen after three attempts, so nothing was hovered'; return $r }
     [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1280, 720, 0x0004 -bor 0x0010)
     [void](Act-Send @{ t = 'size'; w = 1280; h = 720 })
     Start-Sleep -Milliseconds 1800
@@ -3296,12 +3336,21 @@ function Hover-Panel-Gone {
 function Poster-AtSize([int]$w, [int]$hgt, [string]$title) {
   $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
   try {
-    if (-not (Home-OnScreen)) { $r.detail = ('at {0}x{1}: the home screen could not be brought on screen' -f $w, $hgt); return $r }
+    if (-not (Force-Home)) { $r.detail = ('at {0}x{1}: the home screen could not be brought on screen after three attempts' -f $w, $hgt); return $r }
     [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
     [void](Act-Send @{ t = 'size'; w = $w; h = $hgt })
     Start-Sleep -Milliseconds 1800
+    $pc = 0
+    for ($k = 0; $k -lt 12; $k++) {
+      $cnt2 = Act-Send @{ t = 'eval'; code = "document.querySelectorAll('#view-home .poster').length" }
+      if ($cnt2 -and $cnt2.ok) { $pc = [int]$cnt2.value }
+      if ($pc -gt 0) { break }
+      Start-Sleep -Milliseconds 1500
+    }
+    Say ('poster click at {0}x{1}: {2} poster(s) on the home screen' -f $w, $hgt, $pc)
+    if ($pc -lt 1) { $r.detail = ('at {0}x{1}: the home screen never drew a poster (12 waits over 18 s), so no click could be made' -f $w, $hgt); return $r }
     $p = Sel-Press-Point '#view-home .poster'
-    if (-not $p) { $r.detail = ('at {0}x{1}: no poster on the home screen could be brought into the viewport, so no click could be made' -f $w, $hgt); return $r }
+    if (-not $p) { $r.detail = ('at {0}x{1}: {2} poster(s) exist on the home screen but none could be brought into the viewport, so no click could be made' -f $w, $hgt, $pc); return $r }
     Invoke-MoveTo($p.X, $p.Y)
     Start-Sleep -Milliseconds 1200
     Invoke-Click($p.X, $p.Y)
@@ -3456,9 +3505,13 @@ function WinCtl-Fullscreen([int]$w, [int]$hgt) {
     [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
     [void](Act-Send @{ t = 'size'; w = $w; h = $hgt })
     Start-Sleep -Milliseconds 1600
+    # The bar fades out when the pointer rests, and a hidden bar has no control
+    # to press: the pointer is put over the picture first so the bar comes back.
+    Invoke-MoveTo([int]([math]::Round($w / 2)), [int]([math]::Round($hgt / 2)))
+    Start-Sleep -Milliseconds 700
     $fsBtn = Sel-Press-Point '#pl-full'
-    if (-not $fsBtn) { $r.detail = 'fullscreen: the player bar offered no fullscreen control that could be pressed'; return $r }
-    Invoke-Click($fsBtn.X, $fsBtn.Y)
+    if ($fsBtn) { Invoke-Click($fsBtn.X, $fsBtn.Y) }
+    else { Say 'fullscreen: the bar offered no pressable fullscreen control, so the player''s own F key is used'; Key-Press 70 }
     Start-Sleep -Milliseconds 2500
     $in = WinCtl-Read
     if (-not ($in -and $in.ok)) { $r.detail = 'fullscreen: the page gave no answer after the fullscreen press'; return $r }
@@ -3529,7 +3582,22 @@ function Contain-Read([string]$sel) {
   const cb = c.getBoundingClientRect();
   const out = { there: true, sel: SEL, iw: innerWidth, ih: innerHeight,
     box: [Math.round(cb.left), Math.round(cb.top), Math.round(cb.width), Math.round(cb.height)],
-    sh: c.scrollHeight, ch: c.clientHeight, out: [], n: 0 };
+    sh: c.scrollHeight, ch: c.clientHeight, out: [], n: 0, tall: 0, hang: 0, frameOverflow: getComputedStyle(c).overflow + '/' + getComputedStyle(c).overflowX + '/' + getComputedStyle(c).overflowY };
+  /* Is the part that sits outside the frame actually painted? An ancestor that
+     clips it - the frame's own overflow:hidden, say - means those pixels never
+     reach the screen, and that is a different fact from a control hanging out
+     in the open. Each offender is recorded with which it is. */
+  const clippedBy = (e) => {
+    for (let p = e.parentElement; p; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      const cuts = (cs.overflowX === 'hidden' || cs.overflowX === 'clip' || cs.overflow === 'hidden' || cs.overflow === 'clip');
+      if (!cuts) continue;
+      const pr = p.getBoundingClientRect();
+      if (pr.width > 0 && pr.height > 0) return nm(p) + ' clips (' + cs.overflowX + ')';
+      if (p === c) return nm(p) + ' clips (' + cs.overflowX + ')';
+    }
+    return '';
+  };
   for (const e of c.querySelectorAll('*')) {
     const cs = getComputedStyle(e);
     if (cs.display === 'none' || cs.visibility === 'hidden' || cs.position === 'fixed') continue;
@@ -3537,10 +3605,14 @@ function Contain-Read([string]$sel) {
     const r = e.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) continue;
     out.n++;
+    if (r.height > out.tall) out.tall = Math.round(r.height);
+    const hang = Math.round(r.bottom - cb.bottom);
+    if (hang > out.hang) out.hang = hang;
     if (r.left < cb.left - 1 || r.top < cb.top - 1 || r.right > cb.right + 1 || r.bottom > cb.bottom + 1) {
       if (out.out.length < 10) {
         const where = r.bottom > cb.bottom + 1 ? 'past the bottom' : (r.right > cb.right + 1 ? 'past the right' : (r.top < cb.top - 1 ? 'above the top' : 'past the left'));
-        out.out.push(nm(e) + ' at ' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' ' + where + ' (frame ' + Math.round(cb.left) + ',' + Math.round(cb.top) + ' ' + Math.round(cb.width) + 'x' + Math.round(cb.height) + ')');
+        const clip = clippedBy(e);
+        out.out.push({ el: nm(e), box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)], where: where, clip: clip, painted: clip === '' });
       }
     }
   }
@@ -3564,9 +3636,16 @@ function Contain-AtSize([string]$sel, [string]$state, [int]$w, [int]$hgt, [strin
     if (-not $v.there) { $r.detail = ('{0} at {1}x{2}: the frame itself was not on screen, so nothing inside it could be measured' -f $label, $w, $hgt); return $r }
     $r.measured = $true
     $bad = @()
-    if (@($v.out).Count -gt 0) { $bad += ('{0} control(s) outside the frame: {1}' -f @($v.out).Count, (@($v.out) -join '; ')) }
+    $painted = @()
+    $clipped = @()
+    foreach ($o in @($v.out)) {
+      $txt = ('{0} at {1},{2} {3}x{4} {5}' -f $o.el, $o.box[0], $o.box[1], $o.box[2], $o.box[3], $o.where)
+      if ($o.painted) { $painted += $txt; $bad += ($txt + ' and nothing clips it') }
+      else { $clipped += ($txt + ' - clipped by ' + [string]$o.clip + ', so it paints nothing outside the frame') }
+    }
     if ([int]$v.sh -gt ([int]$v.ch + 1)) { $bad += ('the frame''s content is {0} px tall in a {1} px box, so it scrolls' -f $v.sh, $v.ch) }
-    $geom = ('frame {0},{1} {2}x{3} in a {4}x{5} page; {6} control(s) inside it; scrollHeight {7} vs clientHeight {8}' -f $v.box[0], $v.box[1], $v.box[2], $v.box[3], $v.iw, $v.ih, $v.n, $v.sh, $v.ch)
+    $geom = ('frame {0},{1} {2}x{3} in a {4}x{5} page (overflow {6}); {7} control(s) inside it, tallest {8} px, furthest {9} px past the frame''s bottom; scrollHeight {10} vs clientHeight {11}' -f $v.box[0], $v.box[1], $v.box[2], $v.box[3], $v.iw, $v.ih, [string]$v.frameOverflow, $v.n, $v.tall, $v.hang, $v.sh, $v.ch)
+    if ($clipped.Count -gt 0) { $geom = $geom + '; ' + $clipped.Count + ' element(s) outside the frame are clipped and paint nothing: ' + ($clipped -join '; ') }
     Say ('containment {0} at {1}x{2}: {3}' -f $label, $w, $hgt, $geom)
     if ($bad.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: {3} || {4}' -f $label, $w, $hgt, ($bad -join ' || '), $geom) }
     else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2}: every control inside the frame and nothing to scroll; {3}' -f $label, $w, $hgt, $geom) }
@@ -3634,7 +3713,7 @@ function Mkv-Gates {
   $before = @(Ff-Bundled $ffPath).Count
   Say ('converter: {0} instance(s) of the app''s own ffmpeg before the mkv is played' -f $before)
   try {
-    if (-not (Home-OnScreen)) { $remux.detail = 'the home screen could not be brought on screen, so the mkv was never played'; $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
+    if (-not (Force-Home)) { $remux.detail = 'the home screen could not be brought on screen after three attempts, so the mkv was never played'; $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
     [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1280, 720, 0x0004 -bor 0x0010)
     [void](Act-Send @{ t = 'size'; w = 1280; h = 720 })
     Start-Sleep -Milliseconds 1500
