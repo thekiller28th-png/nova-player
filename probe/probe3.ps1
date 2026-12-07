@@ -3954,8 +3954,24 @@ function Bar-Read {
       out.push(s + ' "' + txt.slice(0, 30) + '" overlaps the bar by ' + Math.round(ix) + 'x' + Math.round(iy) + ' px');
     }
   }
+  /* The sheet's title, when there is one: it must be inside the page and clear
+     of the bar, not only present. The app draws it as a logo inside the h1, so
+     the h1's own box is the box measured. */
+  let title = null, titleHit = false, titleIn = true;
+  const t = document.querySelector('#detail h1');
+  if (t) {
+    const tr = t.getBoundingClientRect();
+    if (tr.width >= 2 && tr.height >= 2) {
+      title = [Math.round(tr.left), Math.round(tr.top), Math.round(tr.width), Math.round(tr.height)];
+      const ix = Math.min(tr.right, b.right) - Math.max(tr.left, b.left);
+      const iy = Math.min(tr.bottom, b.bottom) - Math.max(tr.top, b.top);
+      if (ix > 2 && iy > 2) titleHit = true;
+      titleIn = (tr.top >= -1 && tr.bottom <= innerHeight + 1 && tr.left >= -1 && tr.right <= innerWidth + 1);
+    }
+  }
   return { there: true, bar: [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)], out: out, iw: innerWidth, ih: innerHeight,
-           backdrop: String(bcs.backdropFilter || 'none'), bg: String(bcs.backgroundColor), scrollY: Math.round(window.scrollY || 0) };
+           backdrop: String(bcs.backdropFilter || 'none'), bg: String(bcs.backgroundColor), scrollY: Math.round(window.scrollY || 0),
+           title: title, titleHit: titleHit, titleIn: titleIn };
 })()
 '@
   return (Act-Send @{ t = 'eval'; code = $js })
@@ -3977,6 +3993,11 @@ function Bar-AtState([string]$state, [int]$w, [int]$hgt) {
     $v = $ev.value
     if (-not $v.there) { $r.detail = ('{0} at {1}x{2}: there is no top bar on this page' -f $state, $w, $hgt); return $r }
     $geom = ('bar {0},{1} {2}x{3} in a {4}x{5} page at rest (scroll {6}); backdrop-filter {7}; background {8}' -f $v.bar[0], $v.bar[1], $v.bar[2], $v.bar[3], $v.iw, $v.ih, $v.scrollY, $v.backdrop, $v.bg)
+    $titleTxt = ''
+    if ($v.title) { $titleTxt = ('; sheet title {0},{1} {2}x{3} inside the page {4}, under the bar {5}' -f $v.title[0], $v.title[1], $v.title[2], $v.title[3], $v.titleIn, $v.titleHit) }
+    if ($v.titleHit) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: the sheet''s title sits under the floating bar || {3}{4}' -f $state, $w, $hgt, $geom, $titleTxt); return $r }
+    if ($v.title -and -not $v.titleIn) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: the sheet''s title is not fully inside the page || {3}{4}' -f $state, $w, $hgt, $geom, $titleTxt); return $r }
+    $geom = $geom + $titleTxt
     if (@($v.out).Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: {3} || {4}' -f $state, $w, $hgt, ((@($v.out)) -join '; '), $geom) }
     else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2}: no text under the bar; {3}' -f $state, $w, $hgt, $geom) }
   } catch { $r.detail = ('{0} at {1}x{2}: the bar read threw: {3}' -f $state, $w, $hgt, $_.Exception.Message) }
@@ -3995,7 +4016,7 @@ function Bar-All {
   $fails = @($rows | Where-Object { $_.verdict -eq 'FAIL' })
   $detail = ('{0} of {1} page-and-size readings passed; ' -f $passes, $rows.Count)
   if ($fails.Count -gt 0) { $detail = $detail + (($fails | ForEach-Object { $_.detail }) -join ' || ') + ' || ' }
-  $detail = $detail + (($rows | Where-Object { $_.verdict -eq 'PASS' } | Select-Object -First 3 | ForEach-Object { $_.detail }) -join ' || ')
+  $detail = $detail + (($rows | Where-Object { $_.verdict -eq 'PASS' } | Select-Object -First 4 | ForEach-Object { $_.detail }) -join ' || ')
   return @{ verdict = $verdict; detail = $detail }
 }
 
