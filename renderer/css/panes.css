@@ -63,7 +63,7 @@
 .ch-row .no{font-family:'Playfair Display','Amiri',serif;font-size:calc(11px * var(--k));color:rgba(233,238,245,.72);text-align:right}
 .ch-row .tile{width:calc(36px * var(--k));height:calc(36px * var(--k));border-radius:calc(7px * var(--k));
   background:linear-gradient(160deg,#1A1D22,#14161A);border:1px solid rgba(212,222,234,.15);
-  box-shadow:inset 0 1px 0 rgba(255,246,233,.10);display:grid;place-items:center;overflow:hidden;flex:0 0 auto}
+  box-shadow:inset 0 1px 0 rgba(244,244,244,.10);display:grid;place-items:center;overflow:hidden;flex:0 0 auto}
 .ch-row .tile img{width:100%;height:100%;object-fit:contain}
 .ch-row .tile span{font-size:calc(8.2px * var(--k));font-weight:600;color:rgba(233,238,245,.82);letter-spacing:.04em}
 .ch-row .mid{min-width:0;display:flex;flex-direction:column;gap:2px}

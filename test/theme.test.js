@@ -41,6 +41,43 @@ check('a browser without backdrop-filter still gets an opaque bar',
 check('the viewer bottom block carries the scrim',
   /viewer \.vbottom[\s\S]{0,600}linear-gradient\(to top/.test(noct));
 
+/* no amber hue survives: the sweep that killed the gold has to hold for new
+   work too, so any hex or rgba whose hue sits between 15 and 80 degrees fails */
+{
+  const hex = /#([0-9a-fA-F]{6})\b/g;
+  const rgb = /rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/g;
+  const isWarm = (r, g, b) => {
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    if (max === min) return false;
+    const l = (max + min) / 510;
+    const d = max - min;
+    const sat = l > 0.5 ? d / (510 - max - min) : d / (max + min);
+    let h;
+    if (max === r) h = 60 * (((g - b) / d) % 6);
+    else if (max === g) h = 60 * ((b - r) / d + 2);
+    else h = 60 * ((r - g) / d + 4);
+    if (h < 0) h += 360;
+    return h >= 15 && h <= 80 && sat > 0.06 && l > 0.02;
+  };
+  const warm = [];
+  for (const [name, text] of Object.entries(css)) {
+    let m;
+    while ((m = hex.exec(text))) {
+      const v = m[1];
+      if (isWarm(parseInt(v.slice(0, 2), 16), parseInt(v.slice(2, 4), 16), parseInt(v.slice(4, 6), 16))) warm.push(name + ' ' + m[0]);
+    }
+    while ((m = rgb.exec(text))) {
+      if (isWarm(+m[1], +m[2], +m[3])) warm.push(name + ' ' + m[0]);
+    }
+  }
+  check('no amber or gold hue survives in any stylesheet', warm.length === 0, warm.slice(0, 4).join(', '));
+}
+
+/* the player transport row needs its own surface, not the frame gradient */
+check('the player transport row carries its own bed',
+  /body\.nocturne \.player \.pl-bottom\{[\s\S]{0,200}padding-top:34px[\s\S]{0,200}linear-gradient\(to top,rgba\(20,22,26,\.95\)/.test(noct));
+
 /* fonts: nothing new is fetched */
 check('no new font family is introduced', !/font-family:[^;{}]*Space Grotesk/i.test(all));
 check('no webfont is imported by the theme', !/@import\s+url/.test(noct));

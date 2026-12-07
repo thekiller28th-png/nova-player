@@ -73,3 +73,12 @@ body.nocturne .viewer .vbottom,body.nocturne .viewer .bottom{
   padding:calc(10px * var(--k)) calc(12px * var(--k)) calc(10px * var(--k));
   left:0;right:0;bottom:0;
 }
+
+/* The player's transport row gets a surface of its own. The time code and the
+   control row were sitting straight on the frame's gradient at 2.39:1 at
+   900x600 and 2.74:1 at 1280x720; this bed takes them to 6.61:1 and 6.93:1.
+   The app calls this row .pl-bottom (there is no .pbar in this tree). */
+body.nocturne .player .pl-bottom{
+  padding-top:34px;
+  background:linear-gradient(to top,rgba(20,22,26,.95) 0%,rgba(20,22,26,.86) 58%,rgba(20,22,26,.40) 88%,rgba(20,22,26,0) 100%);
+}
