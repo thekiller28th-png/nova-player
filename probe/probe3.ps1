@@ -4461,8 +4461,10 @@ function Billboard-Plot-Gate {
       # The panel's own answer is what the hero repaints from, so the shape is set
       # on the mock rather than on the item: an item's plot is overwritten by the
       # per-title call a moment later, and a gate that sets it would measure itself.
-      [void](Act-Send @{ t = 'eval'; code = ("(() => { try { fetch('http://127.0.0.1:8100/__probe/plot?mode=" + $mode + "', { mode: 'no-cors' }); } catch (e) {} return 1; })()") })
-      Start-Sleep -Milliseconds 600
+      [void](Act-Send @{ t = 'eval'; code = ("(() => { window.__plotAck = 'pending'; try { fetch('http://127.0.0.1:8100/__probe/plot?mode=" + $mode + "').then(r => r.text()).then(t => { window.__plotAck = t; }).catch(e => { window.__plotAck = 'fetch failed'; }); } catch (e) { window.__plotAck = 'fetch threw'; } return 1; })()") })
+      Start-Sleep -Milliseconds 700
+      $ack = [string](Act-Send @{ t = 'eval'; code = "String(window.__plotAck || '')" }).value
+      if ($ack -ne ('plot=' + $mode)) { $rows += @{ ok = $false; why = ('plot {0}: the fixture did not take, the mock answered "{1}"' -f $mode, $ack) }; continue }
       $pv = (Act-Send @{ t = 'eval'; code = $paint }).value
       if (-not ($pv -and $pv.ok)) { $rows += @{ ok = $false; why = ('plot {0}: {1}' -f $mode, $(if ($pv) { $pv.why } else { 'the page gave no answer' })) }; continue }
       Start-Sleep -Milliseconds 3200
@@ -4471,8 +4473,13 @@ function Billboard-Plot-Gate {
       $emptyN = @($hv.empty).Count
       $synTxt = $(if ($hv.syn) { 'the synopsis element is {0}x{1} with "{2}" in it and background {3}' -f $hv.syn.w, $hv.syn.h, $hv.syn.txt, $hv.syn.bg } else { 'there is no synopsis element in the copy column' })
       $emptyTxt = $(if ($emptyN -gt 0) { '; {0} empty painted block(s): {1}' -f $emptyN, ((@($hv.empty) | ForEach-Object { '{0} {1}x{2} background {3}' -f $_.el, $_.box[0], $_.box[1], $_.bg }) -join '; ') } else { '; no empty painted block in the copy column' })
+      # The case has to be the case: if the panel still served a synopsis, the
+      # three readings would be the same reading three times and all three would
+      # pass while measuring nothing.
+      $served = ($hv.syn -and ([string]$hv.syn.txt).Length -gt 0)
+      if ($served) { $rows += @{ ok = $false; why = ('plot {0}: the fixture did not take, the synopsis still reads "{1}"' -f $mode, [string]$hv.syn.txt) }; continue }
       $ok = ([int]$hv.dec -gt 0 -and ([string]$hv.title).Length -gt 0 -and [int]$hv.btns -ge 3 -and $emptyN -eq 0)
-      $rows += @{ ok = $ok; why = ('plot {0} on "{1}": the billboard is {2} px tall, {3} image(s) in the art frame and {4} decoded, the title reads "{5}", {6} button(s) in the row; {7}{8}' -f $mode, [string]$pv.name, $hv.heroH, $hv.imgs, $hv.dec, [string]$hv.title, $hv.btns, $synTxt, $emptyTxt) }
+      $rows += @{ ok = $ok; why = ('plot {0} on "{1}" (the mock answered "{2}"): the billboard is {3} px tall, {4} image(s) in the art frame and {5} decoded, the title reads "{6}", {7} button(s) in the row; {8}{9}' -f $mode, [string]$pv.name, $ack, $hv.heroH, $hv.imgs, $hv.dec, [string]$hv.title, $hv.btns, $synTxt, $emptyTxt) }
     }
     # The 404 backdrop is a different fault and is not what he is looking at, so
     # it is read and reported without deciding this gate.
