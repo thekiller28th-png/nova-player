@@ -1351,7 +1351,7 @@ function Shelf-Glide {
     $st = Get-State
     Say ("shelf: the More like this row in the Inception sheet at {0}; {1} row(s) read, {2} with an arrow; arrow opacity {3}, display {4}, class '{5}'; {6} px of overflow" -f $r.size, $st.shelf.wraps, $st.shelf.arrows, $st.shelf.nextOpacity, $st.shelf.nextDisplay, $st.shelf.nextClass, [int]$st.shelf.max)
     $nx = Sel-Point '#detail #more-row .shelf-arrow-next'
-    if (-not $nx) { $r.detail = 'the next arrow cannot be brought inside the page, so there is nothing to press'; return $r }
+    if (-not $nx) { Shot 'shelf_arrow_unreachable'; $r.detail = 'the next arrow cannot be brought inside the page, so there is nothing to press; the state was photographed as shelf_arrow_unreachable'; return $r }
     # The arrow fades in on its own hover, so the pointer is put on it first and
     # the reading is taken again before anything is pressed.
     Invoke-MoveTo($nx.X, $nx.Y)
@@ -3680,6 +3680,54 @@ function Contain-All {
   return @{ verdict = $verdict; detail = (('{0} of {1} frame-and-size readings passed; ' -f $passes, $rows.Count) + ((@($rows | ForEach-Object { $_.detail })) -join ' || ')) }
 }
 
+# A series sheet reached from the Series view. The search box is not used here:
+# its index is built in the background, and when it is not ready the search
+# returns no card and the sheet opens on whatever the home view offered, which
+# is a different title. The Series view is the app's own catalogue, so the card
+# for a named show is found there, marked, and pressed.
+function Open-Series([string]$name) {
+  try {
+    if (-not (WinCtl-Goto 'series')) { Say ('series ''{0}'': the Series view could not be brought on screen' -f $name); return $false }
+    Start-Sleep -Milliseconds 2000
+    $js = @'
+(() => {
+  const NM = __NAME__;
+  const cards = Array.from(document.querySelectorAll('#view-series article.poster'));
+  const hit = cards.find(c => String(c.dataset.rtName || '').trim().toLowerCase() === NM.toLowerCase())
+           || cards.find(c => String(c.textContent || '').toLowerCase().indexOf(NM.toLowerCase()) >= 0);
+  document.querySelectorAll('[data-probe-target]').forEach(e => e.removeAttribute('data-probe-target'));
+  if (!hit) return { ok: false, n: cards.length };
+  hit.setAttribute('data-probe-target', '1');
+  hit.scrollIntoView({ block: 'center' });
+  return { ok: true, n: cards.length, id: String(hit.dataset.id || ''), open: String(hit.dataset.open || '') };
+})()
+'@
+    $js = $js.Replace('__NAME__', ("'" + $name.Replace("'", "''") + "'"))
+    $found = $null
+    for ($k = 0; $k -lt 10; $k++) {
+      $res = Act-Send @{ t = 'eval'; code = $js }
+      if ($res -and $res.ok -and $res.value -and $res.value.ok) { $found = $res.value; break }
+      Start-Sleep -Milliseconds 1200
+    }
+    if (-not $found) {
+      $n = 0
+      try { $n = [int]$res.value.n } catch { $n = 0 }
+      Say ('series ''{0}'': {1} poster card(s) on the Series view and none of them is it' -f $name, $n)
+      return $false
+    }
+    Say ('series ''{0}'': card {1} found on the Series view after {2} card(s) were read; pressing it' -f $name, $found.id, $found.n)
+    Start-Sleep -Milliseconds 600
+    $pt = Sel-Press-Point '[data-probe-target="1"]'
+    if (-not $pt) { Say ('series ''{0}'': its card could not be pressed' -f $name); return $false }
+    Invoke-Click($pt.X, $pt.Y)
+    $ok = Wait-Until { param($s) $s.detailOpen } 25 ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+    Start-Sleep -Milliseconds 1500
+    $st = Get-State
+    Say ('series ''{0}'': sheet open {1}, showing ''{2}''' -f $name, $st.detailOpen, $st.detailTitle)
+    return [bool]$st.detailOpen
+  } catch { Say ('series ''{0}'': the open threw: {1}' -f $name, $_.Exception.Message); return $false }
+}
+
 # ---- the bundled converter: does an mkv actually play, and does the process
 # go away when the player does? ---------------------------------------------
 # The two questions are asked in one playback because both need the same thing:
@@ -3724,7 +3772,7 @@ function Mkv-Gates {
     [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 1280, 720, 0x0004 -bor 0x0010)
     [void](Act-Send @{ t = 'size'; w = 1280; h = 720 })
     Start-Sleep -Milliseconds 1500
-    if (-not (Open-Detail 'Matlock')) { $remux.detail = 'the Matlock series sheet did not open, so its mkv episode was never reached'; $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
+    if (-not (Open-Series 'Matlock')) { $remux.detail = 'the Matlock series sheet could not be opened from the Series view, so its mkv episode was never reached'; $orph.detail = $remux.detail; return @{ remux = $remux; orphan = $orph } }
     Start-Sleep -Milliseconds 1200
     # The episode list is asked for by season after the sheet paints, so it is
     # waited for rather than read once.
