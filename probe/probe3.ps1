@@ -3694,6 +3694,70 @@ function Mkv-Gates {
   return @{ remux = $remux; orphan = $orph }
 }
 
+
+# ---- the Live TV list's row pitch -----------------------------------------
+# The list asks for gapY 0: its rows are meant to sit flush, one slot per row.
+# A defaulted gap put every row on an 80 px pitch inside 58 px slots, so the
+# list looked sparse and the density on screen was wrong without any control
+# leaving a frame. This reads the pitch straight off the rendered rows: the
+# distance between consecutive row tops against the row's own height, plus how
+# many whole rows fit. Flush is the pass; a gap or an overlap is the fault.
+function Pitch-Read {
+  $js = @'
+(() => {
+  const rows = Array.from(document.querySelectorAll('#views .vrow'));
+  if (!rows.length) return { n: 0 };
+  const seen = rows.map(e => { const r = e.getBoundingClientRect(); return { t: Math.round(r.top), b: Math.round(r.bottom), h: Math.round(r.height) }; }).sort((a, b) => a.t - b.t);
+  const d = [];
+  for (let i = 1; i < seen.length; i++) d.push(seen[i].t - seen[i - 1].t);
+  const uniq = Array.from(new Set(d)).sort((a, b) => a - b);
+  let overlap = 0;
+  for (let i = 1; i < seen.length; i++) { if (seen[i].t < seen[i - 1].b - 1) overlap++; }
+  const grid = document.querySelector('#views .vgrid');
+  const hr = grid ? grid.parentElement.getBoundingClientRect() : null;
+  let whole = 0;
+  if (hr) { for (const s of seen) { if (s.t >= hr.top - 1 && s.b <= hr.bottom + 1) whole++; } }
+  return { n: seen.length, pitch: uniq, heights: Array.from(new Set(seen.map(s => s.h))).sort((a, b) => a - b), overlap: overlap, whole: whole, iw: innerWidth, ih: innerHeight };
+})()
+'@
+  return (Act-Send @{ t = 'eval'; code = $js })
+}
+
+function Pitch-AtSize([int]$w, [int]$hgt) {
+  $r = @{ measured = $false; verdict = 'NOT MEASURED'; detail = '' }
+  try {
+    if (-not (WinCtl-Goto 'live')) { $r.detail = ('at {0}x{1}: the Live TV view could not be brought on screen, so the list pitch was not read' -f $w, $hgt); return $r }
+    [void][Ui3]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, $w, $hgt, 0x0004 -bor 0x0010)
+    [void](Act-Send @{ t = 'size'; w = $w; h = $hgt })
+    Start-Sleep -Milliseconds 2200
+    $ev = Pitch-Read
+    if (-not ($ev -and $ev.ok -and $ev.value)) { $r.detail = ('at {0}x{1}: the page gave no answer when the list rows were read' -f $w, $hgt); return $r }
+    $v = $ev.value
+    if ([int]$v.n -lt 2) { $r.detail = ('at {0}x{1}: {2} rendered row(s) in the Live TV list, so a pitch could not be read' -f $w, $hgt, $v.n); return $r }
+    $r.measured = $true
+    $h = 0
+    if (@($v.heights).Count -gt 0) { $h = [int]$v.heights[0] }
+    $p = 0
+    if (@($v.pitch).Count -gt 0) { $p = [int]$v.pitch[0] }
+    $geom = ('{0} row(s) rendered; row height {1} px; pitch between row tops {2} px (distinct pitches: {3}); {4} whole row(s) fit the list; page {5}x{6}' -f $v.n, $h, $p, ((@($v.pitch)) -join '/'), $v.whole, $v.iw, $v.ih)
+    Say ('list pitch at {0}x{1}: {2}' -f $w, $hgt, $geom)
+    if ([int]$v.overlap -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('at {0}x{1}: {2} row(s) overlap the one above them || {3}' -f $w, $hgt, $v.overlap, $geom) }
+    elseif ([math]::Abs($p - $h) -gt 1) { $r.verdict = 'FAIL'; $r.detail = ('at {0}x{1}: the rows are {2} px tall on a {3} px pitch, so the list carries {4} px of gap it never asked for || {5}' -f $w, $hgt, $h, $p, ($p - $h), $geom) }
+    else { $r.verdict = 'PASS'; $r.detail = ('at {0}x{1}: rows are flush on their own height; {2}' -f $w, $hgt, $geom) }
+  } catch { $r.detail = ('at {0}x{1}: the list pitch read threw: {2}' -f $w, $hgt, $_.Exception.Message) }
+  return $r
+}
+
+function Pitch-All {
+  $rows = @()
+  foreach ($s in @(@(1000, 600), @(1024, 640), @(1280, 720), @(1366, 768), @(1920, 1080))) { $rows += (Pitch-AtSize ([int]$s[0]) ([int]$s[1])) }
+  $verdict = 'NOT MEASURED'
+  if (@($rows | Where-Object { $_.verdict -eq 'FAIL' }).Count -gt 0) { $verdict = 'FAIL' }
+  elseif (@($rows | Where-Object { $_.verdict -eq 'PASS' }).Count -eq $rows.Count) { $verdict = 'PASS' }
+  $passes = @($rows | Where-Object { $_.verdict -eq 'PASS' }).Count
+  return @{ verdict = $verdict; detail = (('{0} of {1} sizes passed; ' -f $passes, $rows.Count) + ((@($rows | ForEach-Object { $_.detail })) -join ' || ')) }
+}
+
   # ---- the cache across a launch: is a resolved title resolved again? --------
   $cac = Cache-Across-Launch
   Gate-Line '13 a resolved title is not read again on the next launch' $cac.verdict $cac.detail
@@ -3717,6 +3781,8 @@ function Mkv-Gates {
   Gate-Line '22 no converter outlives the player' $mk.orphan.verdict $mk.orphan.detail
   $ct = Contain-All
   Gate-Line '23 every control stays inside the Live TV viewer, the player bar and the sheet action row' $ct.verdict $ct.detail
+  $pt = Pitch-All
+  Gate-Line '24 the Live TV list sits on its own row pitch, flush, at five sizes' $pt.verdict $pt.detail
   $yt = Yt-Selftest
   Gate-Line '14 a YouTube trailer plays inside the installed app' $yt.verdict $yt.detail
   [void](Set-PinnedSize 'after the size gates')
