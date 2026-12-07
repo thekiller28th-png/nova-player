@@ -271,6 +271,11 @@
     if (dot) dot.classList.toggle('off', !App.user);
     const txt = $('#account-text');
     if (txt) txt.textContent = App.user ? (App.user.username + (App.user.status ? ' - ' + App.user.status : '')) : 'Offline';
+    /* True fullscreen playback is the one state where the window controls must
+       not float: the CSS hides the fixed layer while this class is on. */
+    document.addEventListener('fullscreenchange', () => {
+      document.body.classList.toggle('is-fs', !!document.fullscreenElement);
+    });
     const av = $('#avatar');
     if (av) av.textContent = (App.user && App.user.username ? App.user.username[0] : 'N').toUpperCase();
     buildNav();

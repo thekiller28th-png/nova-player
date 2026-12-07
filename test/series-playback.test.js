@@ -154,6 +154,12 @@ const API = sandbox.window.API;
     && countIn(views, 'episodesHtml(s2 || { episodes: [] }, id, info.name, item.art)') === 1);
   check('the hero play button carries the container too',
     countIn(views, 'data-ext="${esc(first.episodes[0].ext || \'\')}"') === 1);
+  /* A panel numbers specials as season 0. `number || 1` read that as "no
+     season" and silently moved the trailer and the episode dropdown to season
+     1, which is the assumed-season-1 fault in its smallest form. */
+  check('a season numbered 0 is not turned into season 1',
+    countIn(views, 'first.number || 1') === 0
+    && countIn(views, 'first.number == null ? 1 : first.number') === 2);
   check('the click handler reads the container off the row',
     countIn(app, "const ext = playBtn.dataset.ext || '';") === 1);
   check('the click handler passes it on',

@@ -245,6 +245,11 @@
     streamUrl: (kind, id, ext) => nova.streamUrl(kind, id, ext),
     /* The provider's own answer for a stream address, asked once on failure. */
     streamProbe: (url) => nova.streamProbe(url),
+    /* The last resort: a container the engine cannot open, converted by the
+       converter the app carries. Never asked for on a stream that plays. */
+    remux: (req) => nova.remux(req),
+    remuxStop: () => nova.remuxStop(),
+    remuxInfo: () => nova.remuxInfo(),
     /* The key carries the date and the row's own id, so an attempt made
        without them cannot answer the attempt that has them: the second
        attempt is what turns a name-only miss into a name-and-year match. */

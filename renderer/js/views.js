@@ -1387,7 +1387,7 @@
           facts: factsPairs(info, item),
           cta: `
             ${first.episodes.length ? `<button class="btn ctl pri" data-play="episode" data-id="${esc(first.episodes[0].id)}" data-season="${first.number}" data-series="${esc(id)}" data-ext="${esc(first.episodes[0].ext || '')}" data-direct="${esc(first.episodes[0].direct || '')}"><span class="ct">${ICONS.play}<span class="lbl">Play S${first.number} E${first.episodes[0].num}</span></span></button>` : ''}
-            <button class="btn ctl ghost" data-trailer="series" data-id="${esc(id)}" data-season="${esc(String(first.number || 1))}"><span class="ct">${ICONS.play}<span class="lbl">Trailer</span></span></button>
+            <button class="btn ctl ghost" data-trailer="series" data-id="${esc(id)}" data-season="${esc(String(first.number == null ? 1 : first.number))}"><span class="ct">${ICONS.play}<span class="lbl">Trailer</span></span></button>
             <button class="btn ctl ghost" data-fav="series" data-id="${esc(id)}"><span class="ct">${ICONS.heart}<span class="lbl">${App.isFav(item) ? 'In my list' : 'My list'}</span></span></button>`
         })}
         <div class="detail-body-wrap"><div class="detail-cols">
@@ -1412,7 +1412,7 @@
       const seasonDd = host.querySelector('[data-dd-season]');
       if (seasonDd && window.DD && seasons.length) {
         DD.mount(seasonDd, {
-          value: String(first.number || 1),
+          value: String(first.number == null ? 1 : first.number),
           options: seasons.map((s2) => ({ v: String(s2.number), label: 'Season ' + String(s2.number) })),
           onPick: (v) => {
             const s2 = seasons.find((x) => String(x.number) === v);

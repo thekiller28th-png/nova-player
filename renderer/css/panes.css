@@ -15,14 +15,15 @@
 .panes{display:grid;gap:calc(14px * var(--k));align-items:start;padding:calc(4px * var(--k)) 0 0}
 .panes-2{grid-template-columns:calc(176px * var(--k)) minmax(0,1fr)}
 .panes-3{grid-template-columns:calc(176px * var(--k)) minmax(0,1fr) calc(340px * var(--k))}
-@media (max-width:1439px){
-  /* one k, but three panes at 1000 would leave the channel list 200px wide:
-     the viewer drops under the list there and keeps its 340px frame */
-  .panes-3{grid-template-columns:calc(176px * var(--k)) minmax(0,1fr);grid-template-areas:'cats list' 'viewer viewer'}
-  .panes-3 .cat-pane{grid-area:cats}
-  .panes-3 .list-pane{grid-area:list}
-  .panes-3 .view-pane{grid-area:viewer}
-}
+/* Fluid, not stepped. The old rule dropped the viewer under the list below
+   1440, and the list is as tall as the catalogue: measured at 1280x720 the
+   viewer's top edge sat at 1423px, so the preview was a full screen of
+   scrolling away from the channel it describes. It also let the viewer take
+   612px at 1440 while the channel list was left 397.
+   The three columns now hold at every width, and the viewer is bounded by the
+   viewport instead of by k: never under 240, never over 560, 30vw between. */
+.panes-3{grid-template-columns:clamp(150px,calc(176px * var(--k)),320px) minmax(0,1fr) clamp(240px,30vw,560px)}
+.panes-3 .cat-pane,.panes-3 .list-pane,.panes-3 .view-pane{grid-area:auto}
 
 /* ---------- pane headers ---------- */
 .pane-head{font-size:calc(7.4px * var(--k));letter-spacing:.24em;text-transform:uppercase;

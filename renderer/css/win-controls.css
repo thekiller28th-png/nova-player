@@ -66,3 +66,24 @@
 @media (max-width:1279px){
   .t10 .topbar .wctl .ctl.icon:focus-visible{outline-offset:-4px}
 }
+
+/* ===== THE GROUP IS A LAYER, NOT A BAR ITEM =====
+   It disappeared on pages that paint their own full-window surface: with the
+   player open, every one of the three buttons was covered at its own centre
+   point (elementFromPoint returned the player's .pl-error panel, i.e. the
+   player layer above the bar) at 1000, 1280 and 1920. Anything that covers the
+   window covers the bar with it, so the group cannot live inside the bar's
+   flow and hope to stay on top.
+
+   It is now a fixed layer pinned to the window's top-right corner at the
+   highest z-index the app uses, and it takes no drag region of its own. The
+   spacer keeps the bar's own items off the 100px the group occupies, so the
+   nav, the field and the avatar lay out exactly as they did.
+
+   The one state where it is absent is true fullscreen playback: app.js toggles
+   body.is-fs on fullscreenchange, and the browser's fullscreen layer would
+   cover it anyway. */
+.t10 .topbar .wctl-space{flex:0 0 100px;width:100px;margin-right:-16px}
+.t10 .topbar .wctl{position:fixed;top:0;right:0;height:60px;margin:0;padding:0;gap:4px;
+  display:flex;align-items:center;z-index:2147483000;-webkit-app-region:no-drag;app-region:no-drag}
+body.is-fs .wctl{display:none}

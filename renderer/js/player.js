@@ -43,6 +43,11 @@
       /* One record of what this attempt asked for and what came back. It exists
          so a failure can name its cause instead of saying "would not play". */
       this.diag = { kind, id, ext: ext || '', name: this.item.name || '', status: 0, type: '', bytes: 0, engine: '', code: '', detail: '', note: o.url ? 'played the address the panel supplied' : '' };
+      /* The conversion is a last resort, tried once per attempt, and a
+         converted stream has to be told where it began. */
+      this.remuxTried = false;
+      this.remuxAt = null;
+      this.durOverride = 0;
       /* What is playing, in the two words anything outside this file acts on:
          a real trailer, or the film's own preview. Set from the same `source`
          string that chose the caption, so the field and the caption cannot
@@ -224,7 +229,8 @@
         const seek = (e) => {
           const r = bar.getBoundingClientRect();
           const p = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
-          if (video.duration && isFinite(video.duration)) video.currentTime = p * video.duration;
+          const d = this.durationOf();
+          if (d > 0) this.seekTo(p * d);
         };
         let dragging = false;
         bar.addEventListener('mousedown', (e) => { dragging = true; seek(e); });
@@ -247,8 +253,8 @@
         if (/INPUT|SELECT|TEXTAREA/.test(tag)) return;
         switch (e.key) {
           case ' ': case 'k': e.preventDefault(); video.paused ? video.play().catch(() => {}) : video.pause(); break;
-          case 'ArrowRight': e.preventDefault(); if (isFinite(video.duration)) video.currentTime = Math.min(video.duration, video.currentTime + 10); break;
-          case 'ArrowLeft': e.preventDefault(); if (isFinite(video.duration)) video.currentTime = Math.max(0, video.currentTime - 10); break;
+          case 'ArrowRight': e.preventDefault(); this.seekTo(this.clock() + 10); break;
+          case 'ArrowLeft': e.preventDefault(); this.seekTo(this.clock() - 10); break;
           case 'ArrowUp': e.preventDefault(); this.setVolume(video.volume + 0.05); break;
           case 'ArrowDown': e.preventDefault(); this.setVolume(video.volume - 0.05); break;
           case 'm': this.toggleMute(); break;
@@ -266,6 +272,9 @@
 
     attach(url, ext) {
       const video = $('#pl-video', this.host());
+      /* A conversion or a retry replaces the panel that was showing. */
+      const stale = $('.pl-error', this.host());
+      if (stale) stale.remove();
       this.destroyEngines();
       this.recovering = false;
       /* Kept, because try again has to re-open the same kind of stream the
@@ -512,15 +521,83 @@
       const video = $('#pl-video', this.host());
       if (!video) return;
       const fill = $('#pl-fill', this.host()), knob = $('#pl-knob', this.host()), time = $('#pl-time', this.host());
-      const d = video.duration;
-      if (isFinite(d) && d > 0) {
-        const p = (video.currentTime / d) * 100;
+      const d = this.durationOf();
+      const cur = this.clock();
+      if (d > 0) {
+        const p = Math.min(100, (cur / d) * 100);
         if (fill) fill.style.width = p + '%';
         if (knob) knob.style.left = p + '%';
-        if (time) time.textContent = `${fmtDur(video.currentTime)} / ${fmtDur(d)}`;
+        if (time) time.textContent = `${fmtDur(cur)} / ${fmtDur(d)}`;
       } else if (time) {
-        time.textContent = fmtDur(video.currentTime);
+        time.textContent = fmtDur(cur);
       }
+    },
+    /* A converted stream arrives without an index, so the browser cannot report
+       a duration for it. The converter measured one before it started, and a
+       restart at a later second is offset by where that restart began. */
+    durationOf() {
+      const video = $('#pl-video', this.host());
+      const d = video && video.duration;
+      if (isFinite(d) && d > 0) return d;
+      return (this.durOverride && isFinite(this.durOverride)) ? this.durOverride : 0;
+    },
+    clock() {
+      const video = $('#pl-video', this.host());
+      const at = video && isFinite(video.currentTime) ? video.currentTime : 0;
+      return at + (this.remuxAt || 0);
+    },
+    /* A converted stream cannot be seeked inside the element: there is no index
+       to jump through. A seek asks the converter for a fresh one starting at
+       that second, which costs a second or two and no re-encode. */
+    async seekTo(t) {
+      const d = this.durationOf();
+      let to = Number(t) || 0;
+      if (d > 0) to = Math.min(d, Math.max(0, to));
+      if (this.remuxAt == null) {
+        const video = $('#pl-video', this.host());
+        if (video) video.currentTime = to;
+        return;
+      }
+      await this.seekRemux(to);
+    },
+    /* The conversion the app can do for itself: the bytes are fine and only the
+       wrapper is wrong, which is the mkv case. Asked for once per attempt. */
+    async tryRemux(ext, raw) {
+      this.remuxTried = true;
+      this.recovering = true;
+      const S = window.StreamError;
+      this.fail('Converting this stream', 'Your provider serves this one as .' + ext + '. Converting it so it can play here.', { retry: false });
+      let r = null;
+      try {
+        r = await API.remux({ kind: this.diag.kind, id: this.diag.id, ext: ext, url: this.url, at: 0 });
+      } catch (e) { r = { ok: false, reason: e.message }; }
+      if (!this.open) { try { await API.remuxStop(); } catch (e) {} return; }
+      if (!r || !r.ok) {
+        this.recovering = false;
+        this.noteDiag({ remux: (r && r.reason) || 'the converter did not start', bin: (r && r.bin) || '' });
+        const o = S.container(ext, (r && r.reason) || '');
+        this.fail(o.title, o.body, { retry: false, raw: raw });
+        return;
+      }
+      this.noteDiag({ remux: r.mode + ' with the app\'s own converter', bin: r.bin || '', ext: 'mp4' });
+      this.remuxAt = 0;
+      this.durOverride = Number(r.duration) || 0;
+      this.recovering = false;
+      this.attach(r.url, 'mp4');
+    },
+    async seekRemux(t) {
+      const to = Math.max(0, Math.round(Number(t) || 0));
+      let r = null;
+      try {
+        r = await API.remux({ kind: this.diag.kind, id: this.diag.id, ext: this.diag.ext, url: this.url, at: to });
+      } catch (e) { r = { ok: false, reason: e.message }; }
+      if (!this.open) { try { await API.remuxStop(); } catch (e) {} return; }
+      if (!r || !r.ok) { this.noteDiag({ remux: (r && r.reason) || 'the converter did not restart' }); return; }
+      this.remuxAt = to;
+      if (r.duration) this.durOverride = Number(r.duration) + to;
+      this.attach(r.url, 'mp4');
+      const video = $('#pl-video', this.host());
+      if (video) video.currentTime = 0;
     },
     syncBuffer() {
       const video = $('#pl-video', this.host());
@@ -539,9 +616,11 @@
     persist() {
       const video = $('#pl-video', this.host());
       if (!video || this.item.kind === 'live') return;
-      if (!isFinite(video.duration) || video.duration < 30) return;
-      if (video.currentTime < 10) return;
-      App.setProgress(this.item.kind + ':' + this.item.id, video.currentTime, video.duration);
+      const d = this.durationOf();
+      const cur = this.clock();
+      if (!d || !isFinite(d) || d < 30) return;
+      if (cur < 10) return;
+      App.setProgress(this.item.kind + ':' + this.item.id, cur, d);
     },
 
     ended() {
@@ -669,6 +748,7 @@
       L.push('HTTP: ' + (g.status ? g.status : 'no answer') + (g.type ? ' ' + g.type : '') + (g.bytes ? ' ' + g.bytes + ' bytes' : ''));
       L.push('Engine: ' + (g.engine || 'unknown') + (g.code ? ' ' + g.code : ''));
       if (g.detail) L.push('Detail: ' + g.detail);
+      if (g.remux) L.push('Converter: ' + g.remux + (g.bin ? ' (' + g.bin + ')' : ''));
       if (g.note) L.push('Note: ' + g.note);
       return L.join('\n');
     },
@@ -759,6 +839,11 @@
          engine refuses bytes it was given and the container is one no Chromium
          can demux, the panel names the container instead of guessing. */
       const bad = S.containerOutcome(key, this.diag && this.diag.ext, this.diag && this.diag.status);
+      /* A container the engine will not open is the one failure worth trying to
+         convert rather than report: the bytes arrived and only the wrapper is
+         wrong. Once per attempt, so a stream that cannot be converted does not
+         loop. */
+      if (bad && !this.remuxTried) { this.tryRemux(bad, raw); return; }
       const o = bad ? S.container(bad) : S.get(key);
       this.outcome = o.key;
       this.recovering = false;
@@ -1033,6 +1118,11 @@
 
     close() {
       if (!this.open) return;
+      /* Nothing outlives the player: the converter is stopped here as well as
+         by the request ending, so a closed player leaves no ffmpeg running. */
+      try { API.remuxStop(); } catch (e) {}
+      this.remuxAt = null;
+      this.durOverride = 0;
       this.closePicker();
       this.picker = null;
       this.pickerFail = null;

@@ -13,6 +13,7 @@ const tmdb = require('./lib/tmdb');
 const imdb = require('./lib/imdb');
 const imdbRating = require('./lib/imdb-rating-gql.js');
 const shelf = require('./lib/ratings-shelf');
+const { Remuxer, binPath } = require('./lib/remux');
 
 /* IMDb answers 202 with a ~2KB challenge page to a plain GET from some
    networks. A real Chromium reads the same payload, so when the fast path is
@@ -197,6 +198,30 @@ function tmdbKey() {
    127.0.0.1 on a random port with a random path token. Bound to loopback only,
    and every request without the token is refused. */
 let loopback = null;
+/* The converter the app carries for the one case no address can fix: a panel
+   that serves a show as a container Chromium will not open. Resolved by an
+   explicit path inside the app and nowhere else, so a build that lost it says
+   so instead of borrowing the one on the machine's PATH. */
+const remuxer = new Remuxer({ bin: binPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, dir: __dirname }) });
+
+/* The one loopback route that is not a file. The token is already checked by
+   the caller, and the key names a process this app started, so nothing outside
+   what was started for this player is reachable. */
+function serveRemux(req, res, key) {
+  const e = remuxer.get(key);
+  if (!e || e.exited) { res.writeHead(404); return res.end('no stream'); }
+  res.writeHead(200, { 'content-type': 'video/mp4', 'cache-control': 'no-store', 'accept-ranges': 'none' });
+  /* The player moving on or closing ends the request, and the request ending
+     is what kills the process. One owner, so a converter can never outlive the
+     stream it was started for. */
+  let done = false;
+  const stop = () => { if (done) return; done = true; remuxer.stop(key); };
+  req.on('close', stop);
+  res.on('close', stop);
+  res.on('error', stop);
+  e.child.stdout.pipe(res);
+  e.child.stdout.on('error', () => { try { res.end(); } catch (err) {} });
+}
 function startLoopback(cb) {
   const token = crypto.randomBytes(16).toString('hex');
   /* The app's own directory, not just renderer/: the page loads
@@ -210,6 +235,7 @@ function startLoopback(cb) {
     const u = new URL(req.url, 'http://127.0.0.1');
     if (!u.pathname.startsWith('/' + token + '/')) { res.writeHead(403); return res.end('forbidden'); }
     const rel = decodeURIComponent(u.pathname.slice(token.length + 2)) || 'renderer/index.html';
+    if (rel.indexOf('remux/') === 0) return serveRemux(req, res, rel.slice('remux/'.length).replace(/\.mp4$/, ''));
     const file = path.normalize(path.join(root, rel));
     if (!file.startsWith(root)) { res.writeHead(403); return res.end('forbidden'); }
     fs.readFile(file, (e, buf) => {
@@ -722,6 +748,28 @@ function srtToVtt(srt) {
   const body = srt.replace(/\r+/g, '').replace(/^\d+\s*$/gm, '').trim();
   return 'WEBVTT\n\n' + body.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2') + '\n';
 }
+/* The last resort for a container this player cannot open. It is asked for
+   only after a failure that says the bytes arrived and could not be used, and
+   it answers with a loopback address the engine already in the page can play.
+   Every answer carries the binary that was used, so a failure report can say
+   which one it was rather than leaving the gate to guess. */
+ipcMain.handle('stream:remux', async (_e, req) => {
+  const r = req || {};
+  if (!loopback) return { ok: false, reason: 'the app is still starting', bin: remuxer.bin };
+  const at = Math.max(0, Math.round(Number(r.at) || 0));
+  const key = crypto.randomBytes(8).toString('hex');
+  let input = r.url || '';
+  if (!input) {
+    try { input = await streamUrlFor(r.kind || 'movie', r.id, r.ext); }
+    catch (e) { return { ok: false, reason: e.message, bin: remuxer.bin }; }
+  }
+  const started = await remuxer.start(key, { input: input, at: at });
+  if (!started.ok) return { ok: false, reason: started.reason || 'the converter could not start', bin: remuxer.bin, at: at };
+  return { ok: true, url: 'http://127.0.0.1:' + loopback.port + '/' + loopback.token + '/remux/' + key + '.mp4', mode: started.mode, reason: started.reason, bin: started.bin, at: at, duration: (started.info && started.info.duration) || 0 };
+});
+ipcMain.handle('stream:remux-stop', async () => remuxer.stopAll());
+ipcMain.handle('remux:info', async () => remuxer.info());
+
 ipcMain.handle('subs:fetch', async (_e, { url }) => {
   const r = await request(url, { timeout: 20000 });
   let text = r.body.toString('utf8').replace(/^\uFEFF/, '');
@@ -999,7 +1047,7 @@ try { imdb.loadIndex(path.join(app.getPath('userData'), 'imdb-ids.json')); } cat
 /* The playback URLs a title has already been given, each with its own Expires:
    a title played once is played again for a day without a page read. */
 try { imdb.loadUrlStore(path.join(app.getPath('userData'), 'imdb-urls.json')); } catch (e) {}
-app.on('will-quit', () => { try { imdb.saveIndex(); imdb.saveUrlStore(); } catch (e) {} });
+app.on('will-quit', () => { try { remuxer.stopAll(); } catch (e) {} try { imdb.saveIndex(); imdb.saveUrlStore(); } catch (e) {} });
 
 function pageOfNodes(nodes, total) {
   return { contentData: { data: { title: { videoStrip: {

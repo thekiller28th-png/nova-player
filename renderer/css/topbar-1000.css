@@ -35,3 +35,17 @@
   .topbar .searchbox svg{ width:14px; height:14px; }
   .topbar .wctl{ margin-left:0; }
 }
+
+/* ---- the 900 window: the bar was 53px over budget ----
+   Measured at 900x600: the window controls' right edge sat at 953 on a 900
+   viewport, so the close button was off screen. The pill keeps its status dot
+   and gives up its word (the avatar next to it already carries the initial and
+   opens the account), and the nav closes up a little. */
+@media (max-width:1000px){
+  .t10 .topbar .account{width:26px;min-width:26px;padding:0;justify-content:center;gap:0;margin-right:10px}
+  .t10 .topbar .account #account-text{display:none}
+  .t10 .topbar nav{gap:10px;margin-right:10px}
+  .topbar .nav-item{letter-spacing:.10em}
+  .topbar .searchbox{width:120px;min-width:120px;flex:0 1 120px;margin-right:10px}
+  .topbar .brand{margin-right:8px}
+}

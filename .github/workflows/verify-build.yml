@@ -89,6 +89,29 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($v)) { throw 'no TMDB key in secrets' }
           Set-Content -Path tmdb-key.txt -Value $v -NoNewline -Encoding ascii
           "tmdb key present: length $($v.Length)" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+          # The converter the app carries, fetched and pinned here rather than
+          # committed: the win64 build is 128 MB and GitHub refuses a file that
+          # size, so it cannot live in the repo. The tag and the SHA-256 are both
+          # fixed, so this is the same bytes on every run and a moved or tampered
+          # archive fails the build instead of shipping something else. The app
+          # resolves this file by an explicit path inside itself and never from
+          # PATH, so a runner's own ffmpeg cannot stand in for it.
+          $ffUrl = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-06-12-40/ffmpeg-n8.1.4-4-g49be4137df-win64-lgpl-8.1.zip'
+          $ffSha = '8d8012d85e54646f165500f2dd3553e916a9200fa37bdbdce6cf6f35ea1f4dc1'
+          New-Item -ItemType Directory -Force build\ffmpeg | Out-Null
+          Invoke-WebRequest -Uri $ffUrl -OutFile ffmpeg.zip -UseBasicParsing
+          $got = (Get-FileHash ffmpeg.zip -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $ffSha) { throw "the converter archive is not the one this build pins: got $got" }
+          Expand-Archive -Path ffmpeg.zip -DestinationPath ffx -Force
+          $exe = Get-ChildItem ffx -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          if (-not $exe) { throw 'the converter archive held no ffmpeg.exe' }
+          Copy-Item $exe.FullName build\ffmpeg\ffmpeg.exe -Force
+          $lic = Get-ChildItem ffx -Recurse -Filter LICENSE.txt | Select-Object -First 1
+          if (-not $lic) { throw 'the converter archive held no LICENSE.txt, which the LGPL requires us to ship' }
+          Copy-Item $lic.FullName build\ffmpeg\LICENSE.txt -Force
+          $len = (Get-Item build\ffmpeg\ffmpeg.exe).Length
+          if ($len -lt 50MB) { throw "the converter is $len bytes, too small to be real" }
+          "converter $($got.Substring(0,12)) -> $len bytes" | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
           npm install --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { throw 'npm install failed' }
           node scripts\build-trending.js
