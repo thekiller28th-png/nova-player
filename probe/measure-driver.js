@@ -659,6 +659,22 @@ const PROBE = `(() => {
       const meta = cap.querySelector('span');
       const ttl = cap.querySelector('b');
       const chipEl = [...cap.querySelectorAll('*')].find((e) => e !== ttl && e !== meta && String(e.textContent || '').trim());
+      /* How many lines a run of text actually draws, read from the range's own
+         client rects. Dividing the box height by lineHeight gave 15 lines in a
+         15 px box when lineHeight computed to 'normal', which parseFloat reads
+         as NaN: the old reading was an artefact of that fallback, not a fact
+         about the caption. */
+      const lineCount = (el) => {
+        if (!el) return null;
+        try {
+          const rng = document.createRange();
+          rng.selectNodeContents(el);
+          const rects = [...rng.getClientRects()].filter((r) => r.height > 0);
+          if (rects.length) return new Set(rects.map((r) => Math.round(r.top))).size;
+        } catch (e) {}
+        const lh = parseFloat(getComputedStyle(el).lineHeight);
+        return lh ? Math.max(1, Math.round(el.getBoundingClientRect().height / lh)) : null;
+      };
       const cb = cap.getBoundingClientRect();
       const mb = meta ? meta.getBoundingClientRect() : null;
       const tb = ttl ? ttl.getBoundingClientRect() : null;
@@ -668,12 +684,14 @@ const PROBE = `(() => {
         capW: Math.round(cb.width), capH: Math.round(cb.height),
         title: ttl ? String(ttl.textContent || '').trim().slice(0, 80) : '',
         titleH: tb ? Math.round(tb.height) : null,
-        titleLines: (tb && ct) ? Math.round(tb.height / (parseFloat(ct.lineHeight) || 1)) : null,
+        titleLines: lineCount(ttl),
+        titleLineHeight: ct ? String(ct.lineHeight) : '',
         titleCut: ttl ? (ttl.scrollWidth > ttl.clientWidth + 1) : null,
         titleEllipsis: ct ? (String(ct.textOverflow || '') === 'ellipsis') : null,
         titleClamp: ct ? String(ct.webkitLineClamp || ct.lineClamp || '') : '',
         metaH: mb ? Math.round(mb.height) : null,
-        metaLines: mb ? Math.round(mb.height / (parseFloat(cs.lineHeight) || 1)) : null,
+        metaLines: lineCount(meta),
+        metaLineHeight: cs ? String(cs.lineHeight) : '',
         metaOverflow: meta ? (meta.scrollWidth > meta.clientWidth + 1) : null,
         metaText: meta ? String(meta.textContent || '').trim().slice(0, 60) : '',
         chip: chipEl ? String(chipEl.textContent || '').trim().slice(0, 24) : '' };

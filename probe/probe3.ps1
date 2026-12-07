@@ -1336,10 +1336,57 @@ function Shelf-Glide {
     $r.size = (RectStr (Get-WinRect))
     if (-not (Open-Detail 'Inception')) { $r.detail = 'the Inception sheet did not open, so its More like this row was not measured'; return $r }
     Start-Sleep -Milliseconds 2500
+    # The arrow is read in two states and both are recorded. At rest the sheet
+    # sits at its start and its last row is below the fold, which is what a
+    # detail sheet with content under it looks like; that state is recorded, not
+    # judged. The state the arrow can actually be pressed in is the sheet
+    # scrolled to its end, and that is where the clearance is measured.
+    $jsGeom = @'
+(() => {
+  const d = document.querySelector('#detail');
+  if (!d) return { ok: false, why: 'no sheet' };
+  const a = document.querySelector('#detail #more-row .shelf-arrow-next');
+  const w = document.querySelector('#detail #more-row .shelf-wrap');
+  const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height), bottom: Math.round(b.bottom), right: Math.round(b.right) }; };
+  const ab = a ? a.getBoundingClientRect() : null;
+  return { ok: true, scrollTop: Math.round(d.scrollTop), clientH: Math.round(d.clientHeight), scrollH: Math.round(d.scrollHeight), iw: innerWidth, ih: innerHeight,
+    arrow: r(a), row: r(w),
+    arrowInside: !!(ab && ab.top >= 0 && ab.left >= 0 && ab.bottom <= innerHeight && ab.right <= innerWidth && ab.bottom <= d.getBoundingClientRect().bottom && ab.top >= d.getBoundingClientRect().top),
+    belowArrow: ab ? Math.round(innerHeight - ab.bottom) : null,
+    rowBelow: w ? Math.round(innerHeight - w.getBoundingClientRect().bottom) : null,
+    sheetBottom: Math.round(d.getBoundingClientRect().bottom) };
+})()
+'@
+    [void](Act-Send @{ t = 'eval'; code = '(() => { const d = document.querySelector("#detail"); if (d) d.scrollTop = 0; return true; })()' })
+    Start-Sleep -Milliseconds 700
+    $rest = Act-Send @{ t = 'eval'; code = $jsGeom }
+    if ($rest -and $rest.ok -and $rest.value.ok) {
+      $rv = $rest.value
+      $r.rest = ('at rest with the sheet at its start (scrollTop {0} of {1}, {2} px of sheet in a {3} px window): the next arrow box is {4},{5} {6}x{7}, its bottom {8} against the sheet''s own bottom {9}; it is {10} inside the viewport; the More like this row ends {11} px below it; {12} px of the sheet is below the fold. That is a sheet with content under the row, and it is recorded, not judged.' -f $rv.scrollTop, $rv.scrollH, $rv.clientH, $rv.ih, $rv.arrow.x, $rv.arrow.y, $rv.arrow.w, $rv.arrow.h, $rv.arrow.bottom, $rv.sheetBottom, $(if ($rv.arrowInside) { 'fully' } else { 'not' }), $rv.rowBelow, ($rv.scrollH - $rv.clientH))
+      Say ('shelf, at rest: ' + $r.rest)
+    } else { $r.rest = 'the sheet did not answer when its at-rest geometry was read'; Say ('shelf, at rest: ' + $r.rest) }
+    [void](Act-Send @{ t = 'eval'; code = '(() => { const d = document.querySelector("#detail"); if (!d) return false; d.scrollTop = d.scrollHeight; return true; })()' })
+    Start-Sleep -Milliseconds 900
+    $endSt = Act-Send @{ t = 'eval'; code = $jsGeom }
+    if (-not ($endSt -and $endSt.ok -and $endSt.value.ok)) { $r.detail = ('the sheet did not answer when it was scrolled to its end: ' + $r.rest); return $r }
+    $ev = $endSt.value
+    if (-not $ev.arrow) { $r.detail = ('scrolled to the end of the sheet there is no next arrow on the More like this row; ' + $r.rest); return $r }
+    $r.end = ('scrolled to the end (scrollTop {0} of {1}): the next arrow box is {2},{3} {4}x{5}, inside the viewport: {6}; {7} px under the arrow''s bottom edge and {8} px under the row; the sheet''s own bottom is {9}' -f $ev.scrollTop, $ev.scrollH, $ev.arrow.x, $ev.arrow.y, $ev.arrow.w, $ev.arrow.h, $(if ($ev.arrowInside) { 'yes' } else { 'no' }), $ev.belowArrow, $ev.rowBelow, $ev.sheetBottom)
+    Say ('shelf, scrolled to the end: ' + $r.end)
+    if (-not $ev.arrowInside) {
+      $r.verdict = 'FAIL'
+      $r.detail = ('at {0}: scrolled to the end of the sheet the next arrow is still not inside the page: its box {1},{2} {3}x{4}, the sheet''s bottom {5}, the page {6}x{7}. {8}' -f $r.size, $ev.arrow.x, $ev.arrow.y, $ev.arrow.w, $ev.arrow.h, $ev.sheetBottom, $ev.iw, $ev.ih, $r.rest)
+      return $r
+    }
+    if ([int]$ev.belowArrow -lt 20) {
+      $r.verdict = 'FAIL'
+      $r.detail = ('at {0}: scrolled to the end of the sheet the next arrow has only {1} px under its bottom edge, and a control that sits on the window edge is not clear of it; {2}' -f $r.size, $ev.belowArrow, $r.end)
+      return $r
+    }
     $st = Get-State
     $rowBox = $st.rects.mltRow
     if (-not $rowBox) { Act-Wheel -360; Start-Sleep -Milliseconds 900; $st = Get-State; $rowBox = $st.rects.mltRow }
-    if (-not $rowBox) { $r.detail = 'the More like this row never came on screen inside the sheet'; return $r }
+    if (-not $rowBox) { $r.detail = ('the More like this row never came on screen inside the sheet; ' + $r.end); return $r }
     # Put the row back at its start without pressing anything. This is
     # positioning for the measurement, not part of it, and it is printed so the
     # numbers can be read with it in view.
@@ -1469,7 +1516,7 @@ function Shelf-Glide {
     elseif ($stall -ge 6 -and $worstAt -ge 90) { $r.verdict = 'FAIL' }
     elseif ($remainingAtPress -le 4) { $r.verdict = 'NOT MEASURED'; $r.detail = ('the press landed with only {0} px of the glide left, so a stall cannot be told from a tail || ' -f $remainingAtPress) + $r.detail }
     else { $r.verdict = 'PASS' }
-    $r.detail = ('in the More like this row of the Inception sheet at {0}: ' -f $r.size) + $r.detail
+    $r.detail = ('in the More like this row of the Inception sheet at {0}: ' -f $r.size) + $r.detail + ' || ' + $r.rest + ' || ' + $r.end
   } catch {
     $r.detail = ('the shelf glide check threw: ' + $_.Exception.Message)
   } finally {
@@ -4149,7 +4196,11 @@ function Btn-Read([string]$scope) {
   if (!host) return { there: false, scope: SCOPE };
   const vis = (e) => { const cs = getComputedStyle(e); const r = e.getBoundingClientRect(); return cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.01 && r.width >= 2 && r.height >= 2; };
   const name = (e) => { let s = String(e.tagName).toLowerCase(); if (e.id) s += '#' + e.id; const c = String(e.className || '').split(/\s+/).filter(Boolean).slice(0, 3); if (c.length) s += '.' + c.join('.'); const d = e.dataset && e.dataset.win ? '[data-win=' + e.dataset.win + ']' : ''; return s + d; };
-  const surf = (e) => { const cs = getComputedStyle(e); return { bg: cs.backgroundColor, border: cs.borderTopColor, radius: cs.borderTopLeftRadius, color: cs.color }; };
+  /* The surface is the fill, the rim, the corner and the ink. The fill is the
+     colour and the gradient together: the platinum surface is a gradient over a
+     flat colour, so reading the colour alone would call a button with no
+     gradient a match. */
+  const surf = (e) => { const cs = getComputedStyle(e); const b = e.getBoundingClientRect(); return { bg: cs.backgroundColor, img: cs.backgroundImage, border: cs.borderTopColor, bw: cs.borderTopWidth, radius: cs.borderTopLeftRadius, color: cs.color, w: Math.round(b.width), h: Math.round(b.height) }; };
   /* Two kinds of button are meant to look different and are not judged here:
      the window's minimise, maximise and close, and the top bar's navigation
      items. Both carry .ctl; neither is an action button. */
@@ -4172,7 +4223,8 @@ function Btn-Read([string]$scope) {
   });
   const ref = all.find(b => b.matches('[data-play], .pri, .btn.pri, .vplay')) || null;
   const skipped = Array.from(host.querySelectorAll('button')).filter(vis).filter(exempt).length;
-  const out = { there: true, scope: SCOPE, n: all.length, skipped: skipped, ref: ref ? surf(ref) : null, refSel: ref ? name(ref) : '', diffs: [], notes: [], links: links, linkTok: linkTok };
+  const out = { there: true, scope: SCOPE, n: all.length, skipped: skipped, ref: ref ? surf(ref) : null, refSel: ref ? name(ref) : '', diffs: [], notes: [], links: links, linkTok: linkTok,
+    ctl: Array.from(host.querySelectorAll('button')).filter(vis).filter(b => !exempt(b) && !linkish(b)).map((b) => { const s = surf(b); return { sel: name(b), w: s.w, h: s.h, fill: s.bg + (s.img && s.img !== 'none' ? ' + ' + s.img : ''), rim: s.border + ' ' + s.bw, radius: s.radius, ink: s.color }; }) };
   /* A round reference - the viewer's own Play button - is a deliberate round
      control, so the corners of the others are not measured against it; the fill,
      the rim and the ink still are. */
@@ -4183,8 +4235,8 @@ function Btn-Read([string]$scope) {
     if (b === ref) continue;
     const s = surf(b);
     const diff = [];
-    if (s.bg !== out.ref.bg) diff.push('fill ' + s.bg + ' not ' + out.ref.bg);
-    if (s.border !== out.ref.border) diff.push('border ' + s.border + ' not ' + out.ref.border);
+    if (s.bg !== out.ref.bg || s.img !== out.ref.img) diff.push('fill ' + s.bg + (s.img && s.img !== 'none' ? ' + ' + s.img : ' (no gradient)') + ' not ' + out.ref.bg + (out.ref.img && out.ref.img !== 'none' ? ' + ' + out.ref.img : ' (no gradient)'));
+    if (s.border !== out.ref.border) diff.push('rim ' + s.border + ' not ' + out.ref.border);
     if (s.radius !== out.ref.radius) {
       /* a round icon button is conforming: the heart is a circle by his request */
       if (iconOnly(b) && String(s.radius).indexOf('%') >= 0) { /* conforming */ }
@@ -4215,7 +4267,14 @@ function Btn-Area([string]$state, [string]$scope, [string]$label, [int]$w, [int]
     $v = $ev.value
     if (-not $v.there) { $r.detail = ('{0} at {1}x{2}: that area is not on screen' -f $label, $w, $hgt); return $r }
     if (-not $v.ref) { $r.detail = ('{0} at {1}x{2}: no Play button in this area to take as the surface ({3} other button(s) are there)' -f $label, $w, $hgt, $v.n); return $r }
-    $refTxt = ('Play ({0}) is {1} on {2} with {3} corners and {4} text; {5} window-control and nav button(s) are exempt by instruction' -f $v.refSel, $v.ref.bg, $v.ref.border, $v.ref.radius, $v.ref.color, $v.skipped)
+    $refTxt = ('Play ({0}) is {1}{2} on {3} with {4} corners and {5} text; {6} window-control and nav button(s) are exempt by instruction' -f $v.refSel, $v.ref.bg, $(if ($v.ref.img -and [string]$v.ref.img -ne 'none') { ' + ' + [string]$v.ref.img } else { ' (no gradient)' }), $v.ref.border, $v.ref.radius, $v.ref.color, $v.skipped)
+    # Every control's own four values, by selector: size, fill (colour and
+    # gradient), rim, corner and ink. The viewer's three controls are read this
+    # way so the numbers are on the record and not taken from anyone's word.
+    $ctlTxt = ''
+    if (@($v.ctl).Count -gt 0 -and $label -like '*viewer*') {
+      $ctlTxt = (' Each control read by selector: ' + ((@($v.ctl | ForEach-Object { '{0} {1}x{2}; fill {3}; rim {4}; corner {5}; ink {6}' -f $_.sel, $_.w, $_.h, $_.fill, $_.rim, $_.radius, $_.ink })) -join ' | ') + '.')
+    }
     $noteTxt = ''
     if (@($v.notes).Count -gt 0) { $noteTxt = (' Deviations recorded, not failures: ' + ((@($v.notes)) -join '; ') + '.') }
     $linkTxt = ''
@@ -4231,8 +4290,8 @@ function Btn-Area([string]$state, [string]$scope, [string]$label, [int]$w, [int]
         $v.diffs = @($v.diffs) + @($drift | ForEach-Object { $_.sel + ': the text link drifted off the link token - ' + $_.color + ' at weight ' + $_.weight + ' against ' + $v.linkTok.color + ' at weight ' + $v.linkTok.weight })
       }
     }
-    if (@($v.diffs).Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: {3} button(s), {4} differ from the Play surface. {5}{6} || {7}{8}' -f $label, $w, $hgt, $v.n, @($v.diffs).Count, $refTxt, $linkTxt, ((@($v.diffs)) -join '; '), $noteTxt) }
-    else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2}: all {3} button(s) carry the Play surface. {4}{5}{6}' -f $label, $w, $hgt, $v.n, $refTxt, $linkTxt, $noteTxt) }
+    if (@($v.diffs).Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2}: {3} button(s), {4} differ from the Play surface. {5}{6}{9} || {7}{8}' -f $label, $w, $hgt, $v.n, @($v.diffs).Count, $refTxt, $linkTxt, ((@($v.diffs)) -join '; '), $noteTxt, $ctlTxt) }
+    else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2}: all {3} button(s) carry the Play surface. {4}{5}{6}{7}' -f $label, $w, $hgt, $v.n, $refTxt, $linkTxt, $noteTxt, $ctlTxt) }
   } catch { $r.detail = ('{0} at {1}x{2}: the button surface read threw: {3}' -f $label, $w, $hgt, $_.Exception.Message) }
   return $r
 }
