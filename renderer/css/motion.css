@@ -37,12 +37,18 @@ body.bar-scrolled .topbar .nav-item.on::after{bottom:10px}
 /* ---------- 08 page change: current 200ms in, new 320ms spring + 24px ---------- */
 .view{will-change:opacity,transform}
 
-/* ---------- 07 player: bar 200ms out + 10px rise, out 160ms, in 200ms ---------- */
-.player .pl-top,.player .pl-bottom{transition:opacity 200ms var(--m-out), transform 200ms var(--m-out)}
+/* ---------- 07 player: bar 200ms out, out 160ms, in 200ms ----------
+   The top strip fades in place and never carries a transform. Its title is
+   position:fixed in the bottom-left corner, and ANY transform on an ancestor -
+   even the identity matrix a finished slide leaves behind - makes that ancestor
+   the containing block for a fixed box: the title would ride the strip at the
+   top for the length of the animation and snap to the corner the moment the
+   transform cleared. That was the flash on every play. The bottom bar has no
+   fixed child, so it keeps its 10px rise. */
+.player .pl-top{transition:opacity 200ms var(--m-out);transform:none}
+.player .pl-bottom{transition:opacity 200ms var(--m-out), transform 200ms var(--m-out);transform:translateY(10px)}
 .player:not(.show-ui) .pl-top,.player:not(.show-ui) .pl-bottom{transition-duration:160ms;transition-timing-function:var(--m-in)}
-.player.show-ui .pl-top,.player.show-ui .pl-bottom{transform:none}
-.player .pl-top{transform:translateY(-10px)}
-.player .pl-bottom{transform:translateY(10px)}
+.player.show-ui .pl-bottom{transform:none}
 .player{transition:opacity 240ms var(--m-out)}
 .player.closing{opacity:0;transition:opacity 200ms var(--m-in)}
 
