@@ -3483,7 +3483,10 @@ function WinCtl-Read {
   }
   const t = document.querySelector('#toast');
   if (t) { const cs = getComputedStyle(t); out.toast = cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.01; }
-  out.menu = document.querySelectorAll('.cat-dd .dd-open, .cat-dd [role=listbox], .cat-dd.open').length;
+  /* Open means open: the component marks it with is-open and aria-expanded, and
+     a closed .cat-dd still contains its [role=listbox], so the old selector
+     counted a menu on any page that had one without anything being pressed. */
+  out.menu = document.querySelectorAll('.cat-dd.is-open, .cat-dd .dd-head[aria-expanded="true"], .dd-menu.is-open').length;
   return out;
 })()
 '@
@@ -3524,13 +3527,28 @@ function WinCtl-Goto([string]$state) {
         Start-Sleep -Milliseconds 700
       }
       'menu' {
+        # The app's categories are an always-visible column on movies, series and
+        # live, so there is no category menu to open and nothing was ever closed.
+        # The one dropdown that really opens is the season picker in a show's
+        # sheet, so this state presses that and reads the menu's own open marks.
         [void](Ensure-Home)
-        [void](Act-Send @{ t = 'eval'; code = "Nova.setView('movies')" })
-        Start-Sleep -Milliseconds 2600
-        $trig = Act-Send @{ t = 'eval'; code = "(() => { const t = document.querySelector('.cat-dd button, .cat-dd .dd-trigger, [data-cat-toggle]'); if (!t) return 'none'; t.click(); return 'clicked'; })()" }
-        Start-Sleep -Milliseconds 900
-        $mv = WinCtl-Read
-        if (-not ($mv -and $mv.ok) -or [int]$mv.value.menu -lt 1) { $ok = $false }
+        $sid = Sheet-FirstId 'series'
+        if (-not $sid) { $ok = $false }
+        else {
+          $why = Sheet-Open-ById 'series' $sid
+          if ($why) { $ok = $false }
+          else {
+            Start-Sleep -Milliseconds 1200
+            $sp = Sel-Press-Point '#detail [data-dd-season]'
+            if (-not $sp) { $ok = $false }
+            else {
+              Invoke-Click($sp.X, $sp.Y)
+              Start-Sleep -Milliseconds 900
+              $mv = WinCtl-Read
+              if (-not ($mv -and $mv.ok) -or [int]$mv.value.menu -lt 1) { $ok = $false }
+            }
+          }
+        }
       }
       default { $ok = $false }
     }
@@ -3560,7 +3578,7 @@ function WinCtl-AtSize([int]$w, [int]$hgt, [string]$state) {
     }
     $extra = ''
     if ($state -eq 'toast') { $extra = ('; the toast was showing {0}' -f $v.toast) }
-    if ($state -eq 'menu') { $extra = ('; the category menu was open {0}' -f ([int]$v.menu -ge 1)) }
+    if ($state -eq 'menu') { $extra = ('; the season picker was open {0} ({1} open menu(s) by the component''s own marks)' -f ([int]$v.menu -ge 1), [int]$v.menu) }
     if ($bad.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = ('{0} at {1}x{2} (page {3}x{4}): {5}{6}' -f $state, $w, $hgt, $v.iw, $v.ih, ($bad -join ' || '), $extra) }
     else { $r.verdict = 'PASS'; $r.detail = ('{0} at {1}x{2} (page {3}x{4}): {5}{6}' -f $state, $w, $hgt, $v.iw, $v.ih, ($lines -join '; '), $extra) }
   } catch { $r.detail = ('{0} at {1}x{2}: the window control read threw: {3}' -f $state, $w, $hgt, $_.Exception.Message) }
@@ -4798,7 +4816,7 @@ function Hero-Chart-Gate {
     # The app carries no release year on a film at all (lib/item-shape.js
     # movie() has no released field), so a year in a film hero's meta row cannot
     # appear however the fixture is built. Recorded, not counted.
-    $detail = $detail + ' || note: films carry no release year in this app, so the year the chart gave is not in the meta row; the year check in the matcher only applies to series.'
+    $detail = $detail + ' || note: a film carries a release year only when the panel sends one, so the year in the hero''s meta row is the panel''s, not the chart''s; the matcher''s year check applies where a year exists.'
     if ($rows.Count -eq 0) { $r.detail = ('neither case could be set up: ' + $detail) }
     elseif ($bad.Count -gt 0) { $r.verdict = 'FAIL'; $r.detail = $detail }
     elseif ($nm.Count -gt 0) { $r.verdict = 'NOT MEASURED'; $r.detail = $detail }
