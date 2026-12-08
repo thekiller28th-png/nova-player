@@ -97,6 +97,14 @@ const CHART_VOD = CHART.map((c, i) => ({
   added: String(now() - 86400), category_id: '20', container_extension: 'mp4', custom_sid: '', direct_source: '',
   releasedate: '2015-01-01'
 })));
+/* The series side of the same fixture. A show that is on the TV chart is a
+   legitimate chart match, so the two chart cases have to empty the series too:
+   with Breaking Bad in the library the featured-title gate could not tell "the
+   app found a chart title" from "the app found the one I meant". */
+const SERIES_NOISE = SERIES.map((s, i) => (i < REAL_SERIES.length
+  ? Object.assign({}, s, { name: 'Show ' + String(i + 1).padStart(3, '0'), releaseDate: '2021-05-01', cast: 'M. Okafor, L. Brandt', director: 'Ana Vidal' })
+  : s));
+function SERIESROWS() { return catalogueMode === 'default' ? SERIES : SERIES_NOISE; }
 function VODROWS() {
   if (catalogueMode === 'charts') return CHART_VOD;
   if (catalogueMode === 'noise') return CHART_VOD.slice(CHART.length);
@@ -180,7 +188,7 @@ const server = http.createServer((req, res) => {
       case 'get_vod_categories': return json(res, VOD_CATS);
       case 'get_vod_streams': return json(res, cat ? VODROWS().filter((s) => s.category_id === cat) : VODROWS());
       case 'get_series_categories': return json(res, SERIES_CATS);
-      case 'get_series': return json(res, cat ? SERIES.filter((s) => s.category_id === cat) : SERIES);
+      case 'get_series': return json(res, cat ? SERIESROWS().filter((s) => s.category_id === cat) : SERIESROWS());
       case 'get_vod_info': {
         const m = VODROWS().find((x) => String(x.stream_id) === String(q.get('vod_id'))) || VODROWS()[0];
         const realIdx = REAL.indexOf(m.name);
@@ -200,7 +208,7 @@ const server = http.createServer((req, res) => {
         });
       }
       case 'get_series_info': {
-        const s = SERIES.find((x) => String(x.series_id) === String(q.get('series_id'))) || SERIES[0];
+        const s = SERIESROWS().find((x) => String(x.series_id) === String(q.get('series_id'))) || SERIESROWS()[0];
         /* One episode of the first series is a real mkv, so the app's own
            converter has something to remux: a panel that never offers a
            container other than mp4 cannot exercise the fallback at all. */

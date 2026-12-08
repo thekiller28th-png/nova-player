@@ -4255,7 +4255,10 @@ function Sheet-Back-Gate {
       $closed = ($st -and -not $st.detailOpen)
       $view = $(if ($st) { [string]$st.view } else { '' })
       $homeOn = Home-OnScreen
-      $rows += @{ ok = ($closed -and $view -eq 'home' -and $homeOn); why = ('{0} sheet: pressed its back control at {1},{2}; sheet closed {3}; the view is "{4}"; the home screen is on screen {5}' -f $kind, $bp.X, $bp.Y, $closed, $view, $homeOn) }
+      # The app names the home view 'view-home', not 'home': the first run of
+      # this gate read every case correctly and still failed on the string.
+      $onHome = ($view -eq 'home' -or $view -eq 'view-home')
+      $rows += @{ ok = ($closed -and $onHome -and $homeOn); why = ('{0} sheet: pressed its back control at {1},{2}; sheet closed {3}; the view is "{4}"; the home screen is on screen {5}' -f $kind, $bp.X, $bp.Y, $closed, $view, $homeOn) }
       if (-not $closed) { [void](Close-Sheet) }
     }
     $bad = @($rows | Where-Object { -not $_.ok })
@@ -4664,6 +4667,14 @@ function Win-WorkArea-Gate {
 # is on any chart and the app must fall back to his own featured title and
 # still draw a hero. Which path ran is read from the element the app sets
 # (data-hero-source) and from the app's own [hero] log line.
+function Hero-Log-Lines {
+  $lines = @()
+  foreach ($f in @(Get-ChildItem -Path $out -Filter 'boot-*.out' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime)) {
+    $lines += @(Get-Content -LiteralPath $f.FullName -ErrorAction SilentlyContinue | Where-Object { $_ -match '\[hero\] hero source=' })
+  }
+  return $lines
+}
+
 function Hero-Chart-Gate {
   $r = @{ verdict = 'NOT MEASURED'; detail = '' }
   $rows = @()
@@ -4684,7 +4695,7 @@ function Hero-Chart-Gate {
   const btns = body ? body.querySelectorAll('.cta button').length : 0;
   return { none: false, cat: cat, source: String(ds.heroSource || ''), chart: String(ds.heroChart || ''),
     rank: String(ds.heroChartRank || ''), score: String(ds.heroScore || ''),
-    title: t ? String(t.textContent || '').trim() : '',
+    title: t ? (String(t.textContent || '').trim() || (t.querySelector('img') ? String(t.querySelector('img').getAttribute('alt') || '').trim() : '')) : '',
     meta: meta ? String(meta.textContent || '').replace(/\s+/g, ' ').trim() : '',
     btns: btns, imgs: imgs.length, dec: dec };
 })()
@@ -4697,6 +4708,7 @@ function Hero-Chart-Gate {
     foreach ($c in $cases) {
       $mode = [string]$c.mode
       $want = [int]$c.want
+      $before = @(Hero-Log-Lines).Count
       # The panel's own answer is the fixture, so the shape is set on the mock.
       [void](Act-Send @{ t = 'eval'; code = ("(() => { window.__catAck = 'pending'; try { fetch('http://127.0.0.1:8100/__probe/catalogue?mode=" + $mode + "').then(r => r.text()).then(t => { window.__catAck = t; }).catch(e => { window.__catAck = 'fetch failed'; }); } catch (e) { window.__catAck = 'fetch threw'; } return 1; })()") })
       Start-Sleep -Milliseconds 700
@@ -4728,11 +4740,10 @@ function Hero-Chart-Gate {
       Start-Sleep -Milliseconds 1500
       $logLine = ''
       try {
-        $lines = @()
-        foreach ($f in @(Get-ChildItem -Path $out -Filter 'boot-*.out' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime)) {
-          $lines += @(Get-Content -LiteralPath $f.FullName -ErrorAction SilentlyContinue | Where-Object { $_ -match '\[hero\] hero source=' })
-        }
-        if ($lines.Count -gt 0) { $logLine = [string]$lines[$lines.Count - 1] }
+        $lines = @(Hero-Log-Lines)
+        # Only a line this case wrote counts: a stale one would report the
+        # previous case's path as if it were this one's.
+        if ($lines.Count -gt $before) { $logLine = [string]$lines[$lines.Count - 1] }
       } catch { }
       $reason = ''
       if ($logLine -match 'reason=([a-z\-]+)') { $reason = [string]$Matches[1] }
