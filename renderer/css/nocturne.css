@@ -188,7 +188,7 @@ body.nocturne #detail .more-row{margin-bottom:120px}
    in the sheet's own chrome, wearing the same platinum surface as Play, with the
    word on it. */
 body.nocturne .detail-back{top:94px;left:18px;width:auto;min-width:0;height:34px;padding:0 15px 0 12px;
-  border-radius:999px;display:inline-flex;align-items:center;gap:8px}
+  border-radius:10px;display:inline-flex;align-items:center;gap:8px}
 body.nocturne .detail-back .lbl{font-size:10px;font-weight:600;letter-spacing:.18em;text-transform:uppercase}
 body.nocturne .detail-back svg{width:14px;height:14px;stroke:currentColor}
 body.nocturne .detail-back:active{transform:translateY(1px)}

@@ -536,7 +536,7 @@ button{background:none;border:0;cursor:pointer}
 #detail{overflow-y:auto;overflow-x:hidden}
 #detail .detail-body-wrap{position:relative;z-index:2}
 .detail-hero{position:relative;width:100%;height:clamp(300px,46vh,470px);overflow:hidden}
-.detail-hero-art{position:absolute;inset:0}
+.detail-hero-art{position:absolute;inset:0;pointer-events:none}
 .detail-hero-art img{width:100%;height:100%;object-fit:cover;object-position:50% 22%}
 .detail-hero.is-poster .detail-hero-art img{filter:blur(38px) saturate(1.15) brightness(.92);transform:scale(1.3)}
 /* The artwork has to dissolve into the page, not stop at a line: a long ramp
@@ -555,10 +555,15 @@ button{background:none;border:0;cursor:pointer}
   background-position:50% 20%;background-size:cover;filter:blur(90px) saturate(1.3);opacity:.16}
 .detail-hero-inner{position:absolute;left:0;right:0;bottom:0;z-index:2;max-width:1180px;margin:0 auto;
   padding:0 46px;display:grid;grid-template-columns:196px minmax(0,1fr);gap:34px;align-items:end}
-.detail-hero .detail-poster{width:196px;aspect-ratio:2/3;border-radius:10px;overflow:hidden;position:relative;
+/* The poster is the sheet's decoration and must never be a pointer target: at
+   narrow widths it sits over the head, and it was the topmost element at the
+   Trailer and My list buttons' own centres, so those two could not be pressed
+   at all. It also paints below the head now, so the controls win twice over. */
+.detail-hero .detail-poster{width:196px;aspect-ratio:2/3;border-radius:10px;overflow:hidden;position:relative;z-index:1;
+  pointer-events:none;
   box-shadow:0 30px 70px -26px rgba(0,0,0,.95),0 0 0 1px rgba(255,255,255,.06);transform:translateY(26px);background:var(--panel)}
-.detail-hero .detail-poster img{width:100%;height:100%;object-fit:cover}
-.detail-head{padding-bottom:34px;min-width:0}
+.detail-hero .detail-poster img,.detail-hero .detail-poster .art-fallback{width:100%;height:100%;object-fit:cover;pointer-events:none}
+.detail-head{padding-bottom:34px;min-width:0;position:relative;z-index:2}
 .detail-head h1{font-family:'Playfair Display',serif;font-size:clamp(30px,3.6vw,50px);line-height:1.02;font-weight:600;letter-spacing:-.01em;margin:0 0 10px;max-width:20ch;text-shadow:0 2px 26px rgba(0,0,0,.6)}
 .detail-head .detail-caps{margin-top:0;margin-bottom:12px}
 .detail-head .detail-meta{margin-bottom:16px}
