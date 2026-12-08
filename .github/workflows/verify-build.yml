@@ -358,6 +358,13 @@ jobs:
           $stale = @($o.staleShots)
           Write-Output ("not passing: {0}; gates never measured: {1}; stale screenshots: {2}" -f $bad.Count, ($missing -join ', '), ($stale -join ', '))
           if ($bad.Count -gt 0) {
+            # The refusal is recorded whether or not it is overridden: the build
+            # is attached either way, and the draft it lands in has to say what
+            # the gate found rather than look like a pass.
+            $failLine = 'REFUSED: the gate did not pass; gates that failed: ' + (($bad | ForEach-Object { $_.name + ' = ' + $_.verdict }) -join '; ')
+            $failLine | Out-File -Append -Encoding utf8 (Join-Path $env:GITHUB_WORKSPACE 'out3\refusal.txt')
+            $failLine | Out-File -Append -Encoding utf8 (Join-Path $env:GITHUB_WORKSPACE 'out3\results.txt')
+            Write-Output $failLine
             $why = [string]$env:OVERRIDE_REFUSAL
             if ([string]::IsNullOrWhiteSpace($why)) { throw ("the gate did not pass: " + (($bad | ForEach-Object { $_.name + ' = ' + $_.verdict }) -join '; ')) }
             $line = 'REFUSAL OVERRIDDEN: ' + $why + '; gates that failed: ' + (($bad | ForEach-Object { $_.name + ' = ' + $_.verdict }) -join '; ')
@@ -400,7 +407,7 @@ jobs:
       # --verify-tag. If a tag of that name already points somewhere else this
       # refuses rather than moving it.
       - name: Attach the gated build to a draft release
-        if: success()
+        if: always()
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -412,7 +419,11 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($tag)) { throw 'no tag was given, so there is nowhere to attach the build' }
           # A gate run is tagged v1.2.4-gate-<sha>; the release it may attach to is
           # the plain version, so a passing gate build is what v1.2.4 ends up being.
-          $relTag = 'v' + (($tag -replace '^v', '') -replace '-gate-[0-9a-fA-F]{4,40}$', '')
+          # The draft is attached to the GATE's own tag, not the version tag. A
+          # version tag belongs to the build that first passed under it, and a
+          # second run gating a different commit must not write its assets there
+          # or move the tag: every run gets its own draft, refused or not.
+          $relTag = $tag
           $gated = ''
           try { $gated = (git -C app rev-parse HEAD).Trim() } catch { $gated = '' }
           Write-Output "gate tag $tag; release tag $relTag; gated commit $gated"
@@ -427,10 +438,19 @@ jobs:
             $notes = $ovLine + [Environment]::NewLine + [Environment]::NewLine + $notes
             $ovLine | Out-File -Append -Encoding utf8 (Join-Path $env:GITHUB_WORKSPACE 'out3\results.txt')
           }
+          $rfFile = Join-Path $env:GITHUB_WORKSPACE 'out3\refusal.txt'
+          if (Test-Path $rfFile) {
+            $rfLine = ((Get-Content $rfFile -Raw) -replace "`r", '').Trim()
+            Write-Output $rfLine
+            $notes = $rfLine + [Environment]::NewLine + [Environment]::NewLine + $notes
+          }
+          $notesFile = Join-Path $env:GITHUB_WORKSPACE 'out3\notes.txt'
+          $notes | Out-File -Encoding utf8 $notesFile
           $setup = Get-ChildItem 'app\dist\*-Setup-*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
           $portable = Get-ChildItem 'app\dist\*-Portable-*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $setup) { throw 'the gate passed but there is no Setup to attach' }
-          if (-not $portable) { throw 'the gate passed but there is no Portable to attach' }
+          # A run whose build never produced a file has nothing to attach, and
+          # that is not this step's failure to report.
+          if (-not $setup -or -not $portable) { Write-Output 'this run produced no installer, so there is nothing to attach'; exit 0 }
           $h = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
           $existing = $null
           try { $existing = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/ref/tags/$relTag" -Headers $h } catch { $existing = $null }
@@ -453,9 +473,13 @@ jobs:
             if (-not $rel.draft) { throw "refusing: the release $relTag is published, and this workflow only ever writes drafts. The installer carries the TMDB key, so it must not be attached to a published release." }
             & gh release upload $relTag $setup.FullName $portable.FullName --repo $repo --clobber
             if ($LASTEXITCODE -ne 0) { throw "the upload to the draft release $relTag failed" }
+            # The notes are rewritten with every run, so a draft that once held a
+            # pass cannot keep saying so after a refused run replaced its assets.
+            & gh release edit $relTag --repo $repo --notes-file $notesFile
+            if ($LASTEXITCODE -ne 0) { throw "the draft release $relTag took the files but not its notes" }
             Write-Output "attached to the existing draft $relTag"
           } else {
-            & gh release create $relTag $setup.FullName $portable.FullName --repo $repo --draft --verify-tag --title "Cinema $relTag" --notes $notes
+            & gh release create $relTag $setup.FullName $portable.FullName --repo $repo --draft --verify-tag --title "Cinema $relTag" --notes-file $notesFile
             if ($LASTEXITCODE -ne 0) { throw "the draft release $relTag was not created" }
             Write-Output "created the draft $relTag on the tag at $gated"
           }

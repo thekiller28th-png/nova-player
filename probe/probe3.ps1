@@ -4271,6 +4271,11 @@ function Sheet-Back-Gate {
 }
 
 function Sheet-Control-Gate {
+  # Every selector here is scoped to #detail. Unscoped, [data-trailer="movie"]
+  # and [data-fav="movie"] match the home page's own cards first, which sit
+  # under the open sheet, and a press aimed at one of those lands on the sheet
+  # that covers it: that is what made this gate report the sheet's controls as
+  # unreachable on a build where they were fine.
   $r = @{ verdict = 'NOT MEASURED'; detail = '' }
   $rows = @()
   $favJs = @'
@@ -4280,7 +4285,7 @@ function Sheet-Control-Gate {
   const row = (D.vod || []).find(x => String(x.id) === ID) || { kind: 'movie', id: ID };
   let fav = null;
   try { fav = !!App.isFav(row); } catch (e) { fav = null; }
-  const b = document.querySelector('[data-fav="movie"]');
+  const b = document.querySelector('#detail [data-fav="movie"]');
   const lbl = b ? String((b.querySelector('.lbl') || b).textContent || '').trim() : '';
   return { fav: fav, label: lbl, there: !!b };
 })()
@@ -4296,7 +4301,7 @@ function Sheet-Control-Gate {
       if ($why) { $rows += @{ ok = $false; why = ('Play: ' + $why) } }
       else {
         Start-Sleep -Milliseconds 800
-        $pp = Sel-Press-Point '[data-play="movie"]'
+        $pp = Sel-Press-Point '#detail [data-play="movie"]'
         if (-not $pp) { $rows += @{ ok = $false; why = 'Play: the sheet carried no play control a press could reach' } }
         else {
           Invoke-Click($pp.X, $pp.Y)
@@ -4315,7 +4320,7 @@ function Sheet-Control-Gate {
       if ($why) { $rows += @{ ok = $false; why = ('Trailer: ' + $why) } }
       else {
         Start-Sleep -Milliseconds 800
-        $tp = Sel-Press-Point '[data-trailer="movie"]'
+        $tp = Sel-Press-Point '#detail [data-trailer="movie"]'
         if (-not $tp) { $rows += @{ ok = $false; why = 'Trailer: the sheet carried no trailer control a press could reach' } }
         else {
           Invoke-Click($tp.X, $tp.Y)
@@ -4346,7 +4351,7 @@ function Sheet-Control-Gate {
         Start-Sleep -Milliseconds 900
         $jsF = $favJs.Replace('__ID__', $mid)
         $before = (Act-Send @{ t = 'eval'; code = $jsF }).value
-        $fp = Sel-Press-Point '[data-fav="movie"]'
+        $fp = Sel-Press-Point '#detail [data-fav="movie"]'
         if (-not $fp) { $rows += @{ ok = $false; why = 'My list: the sheet carried no list control a press could reach' } }
         else {
           Invoke-Click($fp.X, $fp.Y)
@@ -4354,7 +4359,7 @@ function Sheet-Control-Gate {
           $after = (Act-Send @{ t = 'eval'; code = $jsF }).value
           $flipped = ($before -and $after -and $before.fav -ne $after.fav)
           $rows += @{ ok = [bool]$flipped; why = ('My list: pressed at {0},{1}; the app''s own record went from {2} ("{3}") to {4} ("{5}")' -f $fp.X, $fp.Y, $(if ($before) { $before.fav } else { 'unknown' }), $(if ($before) { $before.label } else { '' }), $(if ($after) { $after.fav } else { 'unknown' }), $(if ($after) { $after.label } else { '' })) }
-          if ($flipped) { $fp2 = Sel-Press-Point '[data-fav="movie"]'; if ($fp2) { Invoke-Click($fp2.X, $fp2.Y); Start-Sleep -Milliseconds 900 } }
+          if ($flipped) { $fp2 = Sel-Press-Point '#detail [data-fav="movie"]'; if ($fp2) { Invoke-Click($fp2.X, $fp2.Y); Start-Sleep -Milliseconds 900 } }
         }
         [void](Close-Sheet)
       }
@@ -4367,7 +4372,7 @@ function Sheet-Control-Gate {
       if ($why) { $rows += @{ ok = $false; why = ('Season row: ' + $why) } }
       else {
         Start-Sleep -Milliseconds 1200
-        $sp = Sel-Press-Point '[data-dd-season]'
+        $sp = Sel-Press-Point '#detail [data-dd-season]'
         if (-not $sp) { $rows += @{ ok = $false; why = 'Season row: the series sheet carried no season control a press could reach' } }
         else {
           Invoke-Click($sp.X, $sp.Y)
@@ -4727,6 +4732,14 @@ function Hero-Chart-Gate {
       }
       if ($cat -ne $want) { $rows += @{ ok = $false; nm = $true; why = ('{0}: the catalogue did not reload; the app still holds {1} film(s) and the fixture served {2}' -f $mode, $cat, $want) }; continue }
       if (-not (Force-Home)) { $rows += @{ ok = $false; nm = $true; why = ('{0}: the home screen could not be brought on screen' -f $mode) }; continue }
+      # The hero is re-decided by a home render, and the app leaves a scrolled
+      # page alone, so after gate 34 the page is still scrolled and the hero is
+      # never repainted: the first run of this gate read a pick from before the
+      # fixture was set. Scroll to the top and ask for the render.
+      [void](Act-Send @{ t = 'eval'; code = "(() => { try { const v = document.getElementById('view-home'); if (v) v.scrollTop = 0; } catch (e) {} return 1; })()" })
+      Start-Sleep -Milliseconds 500
+      $repaint = [string]((Act-Send @{ t = 'eval'; code = "(() => { try { if (window.Views && Views.home) { Views.home(); return 'views-home'; } } catch (e) { return 'views threw'; } try { if (window.App && App.refreshHome) { App.refreshHome(); return 'refresh'; } } catch (e) { return 'refresh threw'; } return 'none'; })()" }).value)
+      Start-Sleep -Milliseconds 900
       # The chart is fetched after the first paint, so the hero is read until it
       # says which path chose it rather than once, at whatever moment.
       $hv = $null
@@ -4734,7 +4747,9 @@ function Hero-Chart-Gate {
       while ((Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 1500
         $hv = (Act-Send @{ t = 'eval'; code = $read }).value
-        if ($hv -and -not $hv.none -and [string]$hv.source -ne '' -and [int]$hv.cat -eq $want) { break }
+        # A repaint is what makes the reading this case's reading: without a new
+        # [hero] line the element still carries the previous pick.
+        if ($hv -and -not $hv.none -and [string]$hv.source -ne '' -and [int]$hv.cat -eq $want -and (@(Hero-Log-Lines).Count -gt $before)) { break }
       }
       if (-not $hv -or $hv.none) { $rows += @{ ok = $false; nm = $true; why = ('{0}: there was no billboard to read afterwards' -f $mode) }; continue }
       Start-Sleep -Milliseconds 1500
