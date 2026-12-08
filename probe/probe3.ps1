@@ -4348,7 +4348,7 @@ function Sheet-Control-Gate {
         else {
           Invoke-Click($fp.X, $fp.Y)
           Start-Sleep -Milliseconds 1200
-          $after = (Act-Send @{ t = 'eval', code = $jsF }).value
+          $after = (Act-Send @{ t = 'eval'; code = $jsF }).value
           $flipped = ($before -and $after -and $before.fav -ne $after.fav)
           $rows += @{ ok = [bool]$flipped; why = ('My list: pressed at {0},{1}; the app''s own record went from {2} ("{3}") to {4} ("{5}")' -f $fp.X, $fp.Y, $(if ($before) { $before.fav } else { 'unknown' }), $(if ($before) { $before.label } else { '' }), $(if ($after) { $after.fav } else { 'unknown' }), $(if ($after) { $after.label } else { '' })) }
           if ($flipped) { $fp2 = Sel-Press-Point '[data-fav="movie"]'; if ($fp2) { Invoke-Click($fp2.X, $fp2.Y); Start-Sleep -Milliseconds 900 } }

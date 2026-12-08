@@ -62,6 +62,24 @@ jobs:
           ref: main
           path: probesrc
 
+      # A syntax fault in the probe is not a gate failure, and it must not cost a
+      # whole build to find: one run built the installer, installed it, and then
+      # died on a comma where a semicolon belonged in a hashtable literal. Both
+      # probe scripts are parsed here, before anything is compiled.
+      - name: The probe scripts parse
+        shell: pwsh
+        run: |
+          $errs = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'probesrc/probe/probe3.ps1'), [ref]$null, [ref]$errs)
+          if ($errs -and $errs.Count -gt 0) {
+            $errs | ForEach-Object { "probe3.ps1 LINE {0}: {1}" -f $_.Extent.StartLineNumber, $_.Message } | Out-File -Append -Encoding utf8 C:\probe\out3\results.txt
+            $errs | ForEach-Object { Write-Host ("probe3.ps1 LINE {0}: {1}" -f $_.Extent.StartLineNumber, $_.Message) }
+            throw 'the probe script does not parse'
+          }
+          Write-Host 'probe3.ps1 parses'
+          node --check probesrc/probe/mock-big.js
+          Write-Host 'mock-big.js parses'
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
